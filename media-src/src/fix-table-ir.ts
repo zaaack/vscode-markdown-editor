@@ -153,13 +153,20 @@ export function fixTableIr() {
       if (tablePanel.style.display !== 'block') {
         tablePanel.style.display = 'block'
       }
-      const clickRect = clickEl.getBoundingClientRect()
+      const tableEl = clickEl.closest('table') || clickEl
+      const tableRect = tableEl.getBoundingClientRect()
       const rootRect = eventRoot.getBoundingClientRect()
-      const aboveTop = clickRect.top - rootRect.top - 25
-      // If there isn't room above the cell (e.g., a table on line 1), place the
-      // panel below the cell instead of clipping it off the top edge.
-      const topOffset =
-        aboveTop < 4 ? clickRect.bottom - rootRect.top + 4 : aboveTop
+      const aboveTop = tableRect.top - rootRect.top - 25
+      let topOffset = aboveTop
+      if (aboveTop < 4) {
+        const firstRow = tableEl.querySelector('tr')
+        const firstRowBottom = firstRow
+          ? firstRow.getBoundingClientRect().bottom - rootRect.top + 4
+          : tableRect.bottom - rootRect.top + 4
+        // Keep the panel in one consistent spot per table (below row 1 when
+        // at the top edge, or pinned inside the viewport if scrolled past row 1).
+        topOffset = firstRowBottom >= 4 ? firstRowBottom : 4
+      }
       tablePanel.style.top = topOffset + eventRoot.scrollTop + 'px'
       // Keep tooltips inside the viewport: left buttons extend right (__ne/__se)
       // and flip downward (__s/__se) when the panel sits near the top edge.
