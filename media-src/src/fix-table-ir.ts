@@ -9,13 +9,13 @@ import { lang } from './lang'
 
 const tablePanelId = 'fix-table-ir-wrapper'
 let disableVscodeHotkeys = false
-const i18n: any = window.VditorI18n || {}
 export function fixTableIr() {
   const eventRoot = vditor.vditor.ir.element
 
   function insertTablePanel() {
     let tablePanel = eventRoot.querySelector<HTMLDivElement>(`#${tablePanelId}`)
     if (!tablePanel) {
+      const i18n: any = window.VditorI18n || {}
       tablePanel = document.createElement('div')
       tablePanel.id = tablePanelId
       eventRoot.appendChild(tablePanel)
