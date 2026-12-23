@@ -1,6 +1,7 @@
 /**
  * Corrects the markdown that Vditor's converter (Lute) writes.
  */
+import { removeInlineHtml, renderInlineHtml } from './inline-html'
 
 /**
  * In a table, a `|` splits the cell even inside inline code, so it must be written `\|`.
@@ -101,8 +102,8 @@ function markSoftBreaks(html: string): string {
       range.selectNodeContents(block)
       range.setStartAfter(lineFeed)
       const isLast = !range.toString().trim() && !range.cloneContents().querySelector('img')
-      // After a <br> tag or the title of a GitHub alert, there is a real line break
-      if (isLast || /(<br\s*\/?>|^\s*\[!\w+\])\s*$/i.test(before)) continue
+      // After the title of a GitHub alert, there is a real line break
+      if (isLast || /^\s*\[!\w+\]\s*$/i.test(before)) continue
       const mark = document.createElement('span')
       mark.dataset.softBreak = ''
       lineFeed.replaceWith(mark)
@@ -119,6 +120,55 @@ function restoreSoftBreaks(html: string): string {
     /(<span data-soft-break[^>]*>(?:[^<\n]|<wbr>)*?)(?:&nbsp;|[ \u00a0])((?:[^<\n]|<wbr>)*<\/span>)/g,
     '$1\n$2'
   )
+}
+
+const decodedTwice =
+  /(<div [^>]*data-type="(?:html|code|math)-block"[^>]*>(?:<span[^>]*>(?:[^<]|<wbr>)*<\/span>)*<pre[^>]*><code[^>]*>|<code [^>]*data-type="html-inline"[^>]*>)([^]*?)(?=<\/code>)/g
+/** Code marked by its indentation, in ir mode: see protectCode(). */
+const indentedBlock = /^<div (?=[^>]*data-type="code-block")(?=[^>]*vditor-ir)[^>]*><pre/
+
+const escapeEntities = (source: string) => source.replace(/&amp;/g, '&amp;amp;')
+
+/**
+ * Lute decodes the source of html, code and formula blocks once too often when it reads the
+ * editor: `&lt;` was saved as `<`, and `&nbsp;` as a space. The same goes for html tags in
+ * the text in wysiwyg mode. In ir mode, the <code> of these has no type.
+ */
+const escapeSources = (html: string) =>
+  html.replace(decodedTwice, (found, start: string, source: string) =>
+    indentedBlock.test(start) ? found : start + escapeEntities(source)
+  )
+
+const htmlPreviews =
+  /<div [^>]*data-type="html-block"[^>]*><pre[^>]*><code[^>]*>((?:[^<]|<wbr>)*)<\/code><\/pre><pre [^>]*__preview"[^>]*>/g
+const endOfPreview = '</pre></div>'
+
+/**
+ * After the source of an html block, Lute writes the same html, for the preview. A tag that
+ * is closed in another block, such as `<small>`, would then apply to all that follows it in
+ * the editor, and be saved in the file with it. Closes the tags within each preview.
+ */
+function closePreviews(html: string): string {
+  if (!html.includes('data-type="html-block"')) return html
+  // In this document nothing is loaded nor run
+  const preview = document.implementation.createHTMLDocument('').createElement('pre')
+  let result = ''
+  let done = 0
+  for (const block of html.matchAll(htmlPreviews)) {
+    const start = block.index + block[0].length
+    if (block.index < done) continue
+    const source = readText(block[1].replace(/<wbr>/g, ''))
+    // The source may have the end of a preview in it
+    const known = [(window as any).Lute.Sanitize(source), source].find((text) =>
+      html.startsWith(text + endOfPreview, start)
+    )
+    const end = known === undefined ? html.indexOf(endOfPreview, start) : start + known.length
+    if (end < 0) break
+    preview.innerHTML = html.slice(start, end)
+    result += html.slice(done, start) + preview.innerHTML
+    done = end
+  }
+  return result + html.slice(done)
 }
 
 const definitionBlocks = /(<div [^>]*data-type="link-ref-defs-block"[^>]*>)(.*?)<\/div>/gs
@@ -362,7 +412,7 @@ function protectCode(html: string, isIr: boolean): string {
     const longest = Math.max(2, ...(code.match(/`+/g) || []).map((mark) => mark.length))
     const fence = '`'.repeat(longest + 1)
     const info = `<span class="vditor-ir__marker vditor-ir__marker--info" data-type="code-block-info">${indentedCode}</span>`
-    return `${open}<span data-type="code-block-open-marker">${fence}</span>${info}${start}${text}${end}<span data-type="code-block-close-marker">${fence}</span>`
+    return `${open}<span data-type="code-block-open-marker">${fence}</span>${info}${start}${escapeEntities(text)}${end}<span data-type="code-block-close-marker">${fence}</span>`
   })
 }
 
@@ -559,11 +609,19 @@ export function fixMarkdown() {
   }
 
   const fixInput = (html: string) =>
-    writeHardBreaks(restoreSoftBreaks(escapePipesInTableCode(separateDefinitions(html))))
+    writeHardBreaks(
+      restoreSoftBreaks(
+        escapePipesInTableCode(separateDefinitions(escapeSources(removeInlineHtml(html))))
+      )
+    )
 
   const fixOutput = (html: string, source: () => string) =>
-    markSoftBreaks(
-      markHardBreaks(restoreDefinitions(removeTitleOfImageReferences(html), source))
+    renderInlineHtml(
+      markSoftBreaks(
+        markHardBreaks(
+          restoreDefinitions(removeTitleOfImageReferences(closePreviews(html)), source)
+        )
+      )
     )
 
   wrap(['Md2VditorIRDOM', 'Md2VditorDOM'], (markdown, convert) => {

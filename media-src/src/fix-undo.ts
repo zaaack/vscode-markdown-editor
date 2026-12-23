@@ -1,3 +1,5 @@
+import { withoutShownTags } from './inline-html'
+
 /**
  * Vditor adds the changes to the undo history after a delay. Before that delay:
  * - typing just after the document is opened, or the mode changed, could not be undone;
@@ -11,7 +13,7 @@ export function fixUndo() {
   let recordedMode = ''
 
   const withoutCaret = (text: string) =>
-    text.replace('<wbr>', '').replace(/ vditor-ir__node--expand/g, '')
+    withoutShownTags(text).replace('<wbr>', '').replace(/ vditor-ir__node--expand/g, '')
   const isRecorded = () => {
     const { undoStack, lastText } = undo[editor.currentMode]
     const { element } = editor[editor.currentMode]
