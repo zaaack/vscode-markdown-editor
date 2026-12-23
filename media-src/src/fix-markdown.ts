@@ -122,6 +122,38 @@ function restoreSoftBreaks(html: string): string {
   )
 }
 
+const htmlPreviews =
+  /<div [^>]*data-type="html-block"[^>]*><pre[^>]*><code[^>]*>((?:[^<]|<wbr>)*)<\/code><\/pre><pre [^>]*__preview"[^>]*>/g
+const endOfPreview = '</pre></div>'
+
+/**
+ * After the source of an html block, Lute writes the same html, for the preview. A tag that
+ * is closed in another block, such as `<small>`, would then apply to all that follows it in
+ * the editor, and be saved in the file with it. Closes the tags within each preview.
+ */
+function closePreviews(html: string): string {
+  if (!html.includes('data-type="html-block"')) return html
+  // In this document nothing is loaded nor run
+  const preview = document.implementation.createHTMLDocument('').createElement('pre')
+  let result = ''
+  let done = 0
+  for (const block of html.matchAll(htmlPreviews)) {
+    const start = block.index + block[0].length
+    if (block.index < done) continue
+    const source = readText(block[1].replace(/<wbr>/g, ''))
+    // The source may have the end of a preview in it
+    const known = [(window as any).Lute.Sanitize(source), source].find((text) =>
+      html.startsWith(text + endOfPreview, start)
+    )
+    const end = known === undefined ? html.indexOf(endOfPreview, start) : start + known.length
+    if (end < 0) break
+    preview.innerHTML = html.slice(start, end)
+    result += html.slice(done, start) + preview.innerHTML
+    done = end
+  }
+  return result + html.slice(done)
+}
+
 const definitionBlocks = /(<div [^>]*data-type="link-ref-defs-block"[^>]*>)(.*?)<\/div>/gs
 /** Stands for the caret (`<wbr>`) in the text of a definition. */
 const caret = '\ue000'
@@ -567,7 +599,9 @@ export function fixMarkdown() {
   const fixOutput = (html: string, source: () => string) =>
     renderInlineHtml(
       markSoftBreaks(
-        markHardBreaks(restoreDefinitions(removeTitleOfImageReferences(html), source))
+        markHardBreaks(
+          restoreDefinitions(removeTitleOfImageReferences(closePreviews(html)), source)
+        )
       )
     )
 

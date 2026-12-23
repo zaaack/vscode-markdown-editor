@@ -1,7 +1,7 @@
 // Editor features that depend on Vditor, jQuery and user-event, checked in a real browser.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inEditor, keepsAll, modes, options } = require('./helpers/in-editor')
+const { inBoth, inEditor, keepsAll, modes, options } = require('./helpers/in-editor')
 
 // The names are written out in full: VS Code's Testing view reads them from the source.
 
@@ -544,6 +544,36 @@ describe('the way of writing is kept', options, () => {
       await editor.placeCaretAfter('ab')
       await editor.type('XY')
       assert.equal(await editor.lastEdit(), '```\nabXY\n    \nc\n```\n')
+    })
+  )
+})
+
+describe('html blocks do not spread to what follows (#110)', options, () => {
+  const small = (last) =>
+    `<small id="footnotes">\n\n1. Their names: Adam, Enoch<\n2. Narrated ${last}\n3. Read more <a href="https://e.com/a#b">(Why?)</a>\n\nEdited on 23/12/2024\n</small>\n`
+  test('small around several blocks', keepsAll(small('by end')))
+  test('small, typing after it', keepsAll(small('by') + '\nend\n'))
+  test('b, i and a', keepsAll('<b>\n\na\n\n<i>\n\n- b\n\n<a href="u">\n\nend\n\n</a>\n'))
+  test('div', keepsAll('<div align="center">\n\n# a\n\nend\n\n</div>\n\nb\n'))
+  test('table', keepsAll('<table>\n<tr>\n\n<td>a</td>\n\n</tr>\n</table>\n\nend\n\n- b\n'))
+  test('table that is not closed', keepsAll('<table>\n<tr><td>\n\nend\n\n- b\n'))
+  test('b in p', keepsAll('<p align="center">\n  <b>a\n</p>\n\nend\n\n- b\n'))
+  test('pre at the end of a div', keepsAll('<div>\n<pre>a</pre></div>\n\nend\n\n<div><pre>b</pre></div>\n'))
+  test('comment that is not closed', keepsAll('end\n\n<!-- a\n\nb\n'))
+  test('script and events', keepsAll('<div onclick="a()"><script>b("<b>")</script>c & <img src="e" onerror="f()"></div>\n\nend\n'))
+  test('in a list', keepsAll('- end\n\n  <small>\n\n  a\n\n  </small>\n- b\n\nc\n'))
+  test('in a quote', keepsAll('> <small>\n>\n> end\n>\n> </small>\n\nc\n'))
+  test(
+    'typing the tag',
+    inBoth('a\n\nb\n\n- c\n', async (editor) => {
+      await editor.placeCaretAfter('a')
+      await editor.page.keyboard.press('Enter')
+      await editor.type('<small>')
+      const markdown = 'a\n\n<small>\n\nb\n\n- c\n'
+      assert.equal(await editor.lastEdit(), markdown)
+      await editor.placeCaretAfter('c')
+      await editor.type('Z')
+      assert.equal(await editor.lastEdit(), markdown.replace('c', 'cZ'))
     })
   )
 })
