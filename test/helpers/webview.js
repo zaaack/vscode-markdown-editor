@@ -82,6 +82,13 @@ async function openEditor(browser, files, markdown) {
     placeCaretAfter: (text) =>
       tab.evaluate(
         ([selector, text]) => {
+          const { currentMode, sv } = window.vditor.vditor
+          if (currentMode === 'sv') {
+            const at = sv.element.value.indexOf(text) + text.length
+            sv.element.focus()
+            sv.element.setSelectionRange(at, at)
+            return
+          }
           const walker = document.createTreeWalker(
             [...document.querySelectorAll(selector)].find((el) => el.offsetParent),
             NodeFilter.SHOW_TEXT

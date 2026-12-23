@@ -265,6 +265,27 @@ describe('Shift+Enter adds a hard line break', options, () => {
   test('in a list', gives('- abcd\n- x\n', 'abcd', '- abcd\\\n  Z\n- x\n'))
   test('in a quote', gives('> abcd\n', 'abcd', '> abcd\\\n> Z\n'))
   test('in a document that uses two spaces', gives('a  \nb\n\ncd\n', 'cd', 'a  \nb\n\ncd  \nZ\n'))
+  const cells = '| abcd |\n| ---- |\n| x |\n'
+  test('at the end of a table cell', gives(cells, 'abcd', '| abcd<br>Z |\n| --------- |\n| x         |\n'))
+  test('inside a table cell', gives(cells, 'ab', '| ab<br>Zcd |\n| --------- |\n| x         |\n'))
+  test('in the last cell of a table', gives('| a |\n| - |\n| xy |\n', 'xy', '| a       |\n| ------- |\n| xy<br>Z |\n'))
+  test('at the end of a heading, it starts a paragraph', gives('# abcd\n\nx\n', 'abcd', '# abcd\n\nZ\n\nx\n'))
+  test('at the end of a small heading', gives('###### abcd\n\nx\n', 'abcd', '###### abcd\n\nZ\n\nx\n'))
+  test('inside a heading, the rest goes to a paragraph', gives('# abcd\n\nx\n', 'ab', '# ab\n\nZcd\n\nx\n'))
+  test(
+    'nothing is added to the file before typing',
+    inEditor('', async (editor) => {
+      for (const mode of ['ir', 'wysiwyg']) {
+        for (const markdown of ['abcd\n\nx\n', '- abcd\n- x\n', '- abcd\n  - x\n', '> abcd\n']) {
+          await editor.page.evaluate((markdown) => window.vditor.setValue(markdown), markdown)
+          await editor.switchTo(mode)
+          await editor.placeCaretAfter('abcd')
+          await editor.page.keyboard.press('Shift+Enter')
+          assert.equal(await editor.markdown(), markdown, mode)
+        }
+      }
+    })
+  )
   test('in code it stays a simple one', gives('```\nabcd\n```\n', 'ab', '```\nab\nZcd\n```\n'))
   test(
     'the caret goes to the new line',
@@ -284,6 +305,85 @@ describe('Shift+Enter adds a hard line break', options, () => {
       await editor.placeCaretAfter('abcd')
       await editor.page.keyboard.press('Shift+Enter')
       assert.ok((await caretTop()) > before + 10)
+    })
+  )
+})
+
+describe('undo', options, () => {
+  /** Runs `check` in every mode, without waiting for Vditor to record the document. */
+  const inEveryMode = (check) =>
+    inEditor('abcd\n\nx\n', async (editor) => {
+      for (const mode of modes) {
+        await editor.page.evaluate(() => window.vditor.setValue('abcd\n\nx\n', true))
+        await editor.switchTo(mode)
+        await editor.placeCaretAfter('abcd')
+        await check(editor, mode)
+      }
+    })
+  const undo = (editor) => editor.page.keyboard.press('Control+z')
+  const redo = (editor) => editor.page.keyboard.press('Control+y')
+  test(
+    'just after opening the document and typing',
+    inEveryMode(async (editor, mode) => {
+      await editor.type('Z')
+      assert.equal(await editor.markdown(), 'abcdZ\n\nx\n', mode)
+      await undo(editor)
+      assert.equal(await editor.markdown(), 'abcd\n\nx\n', mode)
+      await redo(editor)
+      assert.equal(await editor.markdown(), 'abcdZ\n\nx\n', mode)
+    })
+  )
+  test(
+    'only the last change',
+    inEveryMode(async (editor, mode) => {
+      await editor.type('Y')
+      await editor.page.waitForTimeout(1000)
+      await editor.type('Z')
+      await undo(editor)
+      assert.equal(await editor.markdown(), 'abcdY\n\nx\n', mode)
+      await undo(editor)
+      assert.equal(await editor.markdown(), 'abcd\n\nx\n', mode)
+    })
+  )
+  test(
+    'keeps what was typed in the other mode',
+    inEditor('abcd\n\nx\n', async (editor) => {
+      await editor.placeCaretAfter('abcd')
+      await editor.type('Y')
+      await editor.page.waitForTimeout(1000)
+      await editor.switchTo('wysiwyg')
+      await editor.placeCaretAfter('abcdY')
+      await editor.type('Z')
+      await editor.switchTo('ir')
+      await editor.placeCaretAfter('abcdYZ')
+      await editor.type('!')
+      await undo(editor)
+      assert.equal(await editor.markdown(), 'abcdYZ\n\nx\n')
+    })
+  )
+  test(
+    'moving the caret is not a change',
+    inEveryMode(async (editor, mode) => {
+      await editor.type('Z')
+      await editor.page.waitForTimeout(1000)
+      await editor.page.keyboard.press('ArrowLeft')
+      await editor.page.keyboard.press('ArrowLeft')
+      await undo(editor)
+      assert.equal(await editor.markdown(), 'abcd\n\nx\n', mode)
+    })
+  )
+  test(
+    'Shift+Enter',
+    inEditor('abcd\n\nx\n', async (editor) => {
+      for (const mode of ['ir', 'wysiwyg']) {
+        await editor.page.evaluate(() => window.vditor.setValue('abcd\n\nx\n', true))
+        await editor.switchTo(mode)
+        await editor.placeCaretAfter('abcd')
+        await editor.page.keyboard.press('Shift+Enter')
+        await editor.type('Z')
+        await undo(editor)
+        assert.equal(await editor.markdown(), 'abcd\n\nx\n', mode)
+      }
     })
   )
 })

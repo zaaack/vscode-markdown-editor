@@ -55,6 +55,7 @@ function markHardBreaks(html: string): string {
     .replace(newBreaks, (found) => (found === '<br />' ? '<br data-hard-break="">' : found))
     // The browser only shows the caret on an empty last line if a <br> ends it
     .replace(/(<br data-hard-break=""><wbr>)\s*(?=<\/(p|li)>)/g, '$1<br>')
+    .replace(/(<br \/><wbr>)(?=<\/t[dh]>)/g, '$1<br>')
 }
 
 function writeHardBreaks(html: string): string {
@@ -490,15 +491,39 @@ function insertHardBreak(event: KeyboardEvent) {
   const range = selection.getRangeAt(0)
   const container = range.commonAncestorContainer
   const element = container instanceof Element ? container : container.parentElement
-  if (!element?.closest('p, li') || element.closest('code, td, th')) return
+  if (!element || element.closest('code')) return
+  const cell = element.closest('td, th')
+  const heading = element.closest('h1, h2, h3, h4, h5, h6')
+  // In ir mode, Vditor already ends the heading
+  if (heading ? element.closest('.vditor-ir') : !element.closest('p, li, td, th')) return
 
   event.preventDefault()
   event.stopPropagation()
   range.deleteContents()
-  const br = document.createElement('br')
-  br.dataset.hardBreak = ''
-  range.insertNode(br)
-  range.setStartAfter(br)
+  if (heading) {
+    // A heading is always on one line: what follows goes to a new paragraph
+    range.setEndAfter(heading.lastChild || heading)
+    const paragraph = document.createElement('p')
+    paragraph.dataset.block = '0'
+    paragraph.append(...Array.from(range.extractContents().childNodes))
+    if (!paragraph.textContent.trim()) paragraph.innerHTML = '<br>'
+    heading.after(paragraph)
+    range.setStart(paragraph, 0)
+  } else {
+    const br = document.createElement('br')
+    if (!cell) br.dataset.hardBreak = ''
+    range.insertNode(br)
+    range.setStartAfter(br)
+    if (cell) {
+      const rest = document.createRange()
+      rest.selectNodeContents(cell)
+      rest.setStartAfter(br)
+      // The browser only shows the caret on an empty last line if a <br> ends it
+      if (!rest.toString().trim() && !rest.cloneContents().querySelector('br, img')) {
+        cell.append(document.createElement('br'))
+      }
+    }
+  }
   range.collapse(true)
   selection.removeAllRanges()
   selection.addRange(range)
@@ -573,7 +598,12 @@ export function fixMarkdown() {
   wrap(['Md2HTML'], convertFootnotes)
   const wrapSave = (name: string, isIr: boolean) =>
     wrap([name], (html, convert) => {
-      let markdown = convert(keepStyle(protectCode(fixInput(html), isIr)))
+      // Line breaks that end a block, when nothing is typed yet after Shift+Enter
+      const content = html.replace(
+        /(?:<br data-hard-break="">\s*)+(?:<br>\s*)?(?=<\/(?:p|li)>|<[uo]l[\s>])/g,
+        ''
+      )
+      let markdown = convert(keepStyle(protectCode(fixInput(content), isIr)))
       if (/<blockquote[^]*<blockquote/.test(html)) markdown = cleanNestedQuotes(markdown)
       return writeStyle(cleanFootnotes(markdown, isIr ? '' : '   '))
     })
