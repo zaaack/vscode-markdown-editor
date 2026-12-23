@@ -27,10 +27,16 @@ const isInside = (folder, fsPath) => {
 /**
  * @param {object} options
  * @param {string[]} [options.workspaceFolders] opened folders
- * @param {object} [options.config] `markdown-editor.*` settings
+ * @param {object} [options.config] `markdown-editor.*` user settings
+ * @param {object} [options.workspaceConfig] same, set by the opened project
  * @param {string} [options.activeFile] file shown in the active text editor
  */
-function startExtension({ workspaceFolders = [], config = {}, activeFile } = {}) {
+function startExtension({
+  workspaceFolders = [],
+  config = {},
+  workspaceConfig = {},
+  activeFile,
+} = {}) {
   const extensionUri = file('/extension')
   const commands = {}
   const writes = []
@@ -100,7 +106,13 @@ function startExtension({ workspaceFolders = [], config = {}, activeFile } = {})
       workspaceFolders: folders.length ? folders : undefined,
       getWorkspaceFolder: (uri) =>
         folders.find((folder) => isInside(folder.uri.fsPath, uri.fsPath)),
-      getConfiguration: () => ({ get: (key) => config[key] }),
+      getConfiguration: () => ({
+        get: (key) => workspaceConfig[key] ?? config[key],
+        inspect: (key) => ({
+          globalValue: config[key],
+          workspaceValue: workspaceConfig[key],
+        }),
+      }),
       openTextDocument: async (uri) => openDocument(uri),
       onDidCloseTextDocument: event,
       onDidChangeTextDocument: event,
