@@ -289,7 +289,6 @@ describe('Shift+Enter adds a hard line break', options, () => {
 })
 
 describe('link definitions are kept', options, () => {
-  // The definitions are last: Vditor moves them to the end of the file
   test('title', keepsAll('[a][r] end\n\n[r]: http://e.com "Title"\n'))
   test('no title', keepsAll('[a][r] end\n\n[r]: http://e.com\n'))
   test('title in single quotes', keepsAll("[a][r] end\n\n[r]: http://e.com 'A \"title\"'\n"))
@@ -298,16 +297,7 @@ describe('link definitions are kept', options, () => {
   test('url with a space', keepsAll('[a][r] end\n\n[r]: <http://e.com/a b> "Title"\n'))
   test('several', keepsAll('[a][r] [b][s] end\n\n[r]: u "One"\n[s]: v\n[unused]: w "Three"\n'))
   test('same label twice', keepsAll('[a][r] end\n\n[r]: u "One"\n[r]: v "Two"\n'))
-  test(
-    'in a quote',
-    inEditor('> [a][r]\n>\n> [r]: u "Title"\n', async (editor) => {
-      // Without typing: Vditor then moves the definition out of the quote
-      for (const mode of ['ir', ...modes]) {
-        await editor.switchTo(mode)
-        assert.equal(await editor.markdown(), '> [a][r]\n>\n> [r]: u "Title"\n', mode)
-      }
-    })
-  )
+  test('in a quote', keepsAll('> [a][r] end\n>\n> [r]: u "Title"\n'))
   test('image', keepsAll('![i][r] end\n\n[r]: u "Title"\n'))
   test('image without a reference', keepsAll('![i](u "Title") end\n'))
   test('example in a code block', keepsAll('[a][r] end\n\n```\n[r]: u "Code"\n```\n\n[r]: u "Title"\n'))
@@ -330,6 +320,58 @@ describe('link definitions are kept', options, () => {
   test('typing in the title', typed('[a][r]\n\n[r]: u "Ti"\n', '"Ti', 'tle', '[a][r]\n\n[r]: u "Title"\n'))
   test('typing in the url', typed('[a][r]\n\n[r]: ab "T"\n', ': ab', 'cd', '[a][r]\n\n[r]: abcd "T"\n'))
   test('adding a title', typed('[a][r]\n\n[r]: u\n', ']: u', ' "Title"', '[a][r]\n\n[r]: u "Title"\n'))
+})
+
+describe('link definitions and footnotes stay in place', options, () => {
+  test('link definition', keepsAll('[a][r] end\n\n[r]: u "Title"\n\nafter\n'))
+  test('first in the file', keepsAll('[r]: u\n\n[a][r] end\n'))
+  test('before a title', keepsAll('[a][r] end\n\n[r]: u\n\n## after\n'))
+  test('several, together', keepsAll('[a][r] end\n\n[r]: u\n[s]: v\n\nafter\n'))
+  test('several, separated', keepsAll('[a][r] end\n\n[r]: u\n\n[s]: v\n\nafter\n'))
+  test('several, in different places', keepsAll('[a][r]\n\n[r]: u\n\n[b][s] end\n\n[s]: v\n\nafter\n'))
+  test('in a list', keepsAll('- [a][r] end\n\n  [r]: u\n- b\n'))
+  test('used in a list and in a table', keepsAll('| [b][r] |\n| ------ |\n| [c][r] |\n\n- [a][r] end\n\n[r]: u\n\nafter\n'))
+  test('footnote', keepsAll('a[^1] end\n\n[^1]: note\n\nafter\n'))
+  test('footnotes, together', keepsAll('a[^1] b[^long] end\n\n[^1]: one\n[^long]: two\n\nafter\n'))
+  test('footnotes, separated', keepsAll('a[^1] b[^long] end\n\n[^1]: one\n\n[^long]: two\n\nafter\n'))
+  test('footnote on several lines', keepsAll('a[^1] end\n\n[^1]: one\n\n    two\n\n    ```\n    code\n\n      more\n    ```\n\nafter\n'))
+  test('footnote in a quote', keepsAll('> a[^1] end\n>\n> [^1]: one\n>\n>     two\n>\n> three\n\nafter\n'))
+  test('footnotes and link definitions', keepsAll('a[^1] [a][r] end\n\n[^1]: note [b][r]\n\n[r]: u\n\n---\n\nafter\n'))
+  test('typing in a footnote', keepsAll('a[^1] [a][r]\n\n[^1]: note [b][r] end\n\nafter\n\n[r]: u\n'))
+  test('code that looks like a footnote', keepsAll('end\n\n```\n[^1]: a\n       b\n[r]: u\nb\n```\n'))
+  test(
+    'list in a footnote',
+    inEditor('a[^1]\n\n[^1]: - b\n    - c\n\nafter\n', async (editor) => {
+      for (const mode of modes) {
+        await editor.switchTo(mode)
+        // Vditor puts the list on its own line
+        assert.match(await editor.markdown(), /^a\[\^1\]\n\n\[\^1\]: (\n {4})?- b\n {4}- c\n\nafter\n$/, mode)
+      }
+    })
+  )
+  test(
+    'link typed in the text',
+    inEditor('end\n\n[r]: u\n\nafter\n', async (editor) => {
+      for (const mode of ['ir', 'wysiwyg']) {
+        await editor.page.evaluate(() => window.vditor.setValue('end\n\n[r]: u\n\nafter\n'))
+        await editor.switchTo(mode)
+        await editor.placeCaretAfter('end')
+        await editor.type(' [a][r] b')
+        assert.equal(await editor.lastEdit(), 'end [a][r] b\n\n[r]: u\n\nafter\n', mode)
+        const links = `.vditor-${mode} [data-type="link-ref"]`
+        assert.equal(await editor.page.locator(links).count(), 1, mode)
+      }
+    })
+  )
+  test(
+    'code block being typed above',
+    inEditor('end\n\n[r]: u\n\nafter\n', async (editor) => {
+      await editor.placeCaretAfter('end')
+      await editor.page.keyboard.press('Enter')
+      await editor.type('```')
+      assert.match(await editor.lastEdit(), /^end\n\n```[^]*\n\n\[r\]: u\n\nafter\n$/)
+    })
+  )
 })
 
 test(

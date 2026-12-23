@@ -204,3 +204,9 @@ body.vmd-table-nowrap .vditor-reset table th {
 #fix-table-ir-wrapper {
   white-space: normal;
 }
+
+/* Vditor leaves no space between the link definitions and the text that follows. */
+[data-type='link-ref-defs-block']
+  + :not([data-type='link-ref-defs-block']):not(#fix-table-ir-wrapper) {
+  margin-top: 16px;
+}

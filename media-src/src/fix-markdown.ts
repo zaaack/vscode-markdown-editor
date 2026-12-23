@@ -181,6 +181,106 @@ function removeTitleOfImageReferences(html: string): string {
   )
 }
 
+const linkDefinitions = "[data-type='link-ref-defs-block']"
+const footnotes = "[data-type='footnotes-block']"
+
+/** Whether the document has empty lines between its link definitions, and its footnotes. */
+let looseDefinitions = false
+let looseFootnotes = true
+
+function findSpacing(markdown: string) {
+  const text = withoutCodeBlocks(markdown.replace(/\r\n/g, '\n'))
+  looseDefinitions =
+    /^[ >]*\[(?!\^)[^\]\n]+\]: .*\n[ >]*\n[ >]*\[(?!\^)[^\]\n]+\]: /m.test(text)
+  looseFootnotes = !/^[ >]*\[\^[^\]\n]+\]: .*\n[ >]*\[\^[^\]\n]+\]: /m.test(text)
+}
+
+/**
+ * On every key press, Vditor moves all the link definitions and the footnotes to the end of
+ * the document, and duplicates those of a quote or a list. Hides them from it: they stay in
+ * place, and withDefinitions() gives them to the converter.
+ */
+function keepDefinitionsInPlace(element: HTMLElement) {
+  const nothing = document.createDocumentFragment().querySelectorAll('*')
+  element.querySelectorAll = ((selector: string) =>
+    selector === linkDefinitions || selector === footnotes
+      ? nothing
+      : Element.prototype.querySelectorAll.call(element, selector)) as any
+}
+
+/**
+ * Converts a part of the document along with the definitions that are elsewhere in it, as
+ * a link or a footnote is only recognized if it is defined.
+ */
+function withDefinitions(html: string, convert: (html: string) => string): string {
+  const { currentMode } = vditor.vditor
+  const element = currentMode === 'sv' ? null : vditor.vditor[currentMode].element
+  const elsewhere = element
+    ? Array.from(
+        Element.prototype.querySelectorAll.call(element, `${linkDefinitions}, ${footnotes}`),
+        (block: Element) => block.outerHTML
+      ).filter((block) => !html.includes(block))
+    : []
+  if (!elsewhere.length) return convert(html)
+  const separator = '<p data-block="0">\ue001</p>'
+  const converted = convert(html + separator + elsewhere.join('').replace(/<wbr>/g, ''))
+  const end = converted.indexOf(separator)
+  // Not found if `html` has an unfinished block, such as code, that takes all that follows
+  return end < 0 ? convert(html) : converted.slice(0, end)
+}
+
+/** Lute writes no empty line after the link definitions. */
+function separateDefinitions(html: string): string {
+  return html.replace(definitionBlocks, (_block, open, content, offset: number) => {
+    const next = html.slice(offset + _block.length)
+    const isBeforeDefinition = /^<div [^>]*data-type="link-ref-defs-block"/.test(next)
+    const isLast = !next || next.startsWith('</') || next.startsWith('<div id=')
+    const isSeparate = !isLast && (looseDefinitions || !isBeforeDefinition)
+    return `${open}${content.trimEnd()}\n${isSeparate ? '\n' : ''}</div>`
+  })
+}
+
+/**
+ * In footnotes, Lute fills empty lines with spaces, always separates the notes, and indents
+ * the lines too much in wysiwyg mode, which nests the lists.
+ */
+function cleanFootnotes(markdown: string, extraIndent: string): string {
+  if (!markdown.includes('[^')) return markdown
+  const start = /^((?:[ >]|[-*+] |\d+[.)] )*)\[\^[^\]]+\]: ?/
+  const lines: string[] = []
+  let fence = ''
+  let margin = -1 // Width of what comes before the current footnote, -1 out of footnotes
+  for (const line of markdown.split('\n')) {
+    const found = !fence && line.match(start)
+    if (found) {
+      const isNext = margin === found[1].length && !lines[lines.length - 1].replace(/[ >]/g, '')
+      if (isNext && !looseFootnotes) lines.pop()
+      margin = found[1].length
+      lines.push(line)
+      continue
+    }
+    if (margin >= 0) {
+      const before = line.slice(0, margin)
+      const text = line.slice(margin)
+      if (!text.trim()) {
+        lines.push(before.trimEnd())
+        continue
+      }
+      if (text.startsWith('    ')) {
+        const indent = '    ' + extraIndent
+        lines.push(before + (text.startsWith(indent) ? '    ' + text.slice(indent.length) : text))
+        continue
+      }
+      margin = -1
+    }
+    const mark = line.match(/^[ >]*(```+|~~~+)/)?.[1]
+    if (mark && !fence) fence = mark
+    else if (mark?.startsWith(fence)) fence = ''
+    lines.push(line)
+  }
+  return lines.join('\n')
+}
+
 /** Shift+Enter: Vditor adds a line feed, which markdown does not render as a line break. */
 function insertHardBreak(event: KeyboardEvent) {
   if (event.key !== 'Enter' || !event.shiftKey || event.isComposing) return
@@ -210,6 +310,7 @@ function insertHardBreak(event: KeyboardEvent) {
 /** Loads `markdown` in place of the current document. */
 export function setMarkdown(markdown: string, clearUndo = false) {
   hardBreak = findHardBreak(markdown)
+  findSpacing(markdown)
   vditor.setValue(markdown, clearUndo)
 }
 
@@ -228,10 +329,11 @@ export function fixMarkdown() {
   lute.SetSoftBreak2HardBreak(false)
   for (const mode of [vditor.vditor.ir, vditor.vditor.wysiwyg]) {
     mode.element.parentElement.addEventListener('keydown', insertHardBreak, true)
+    keepDefinitionsInPlace(mode.element)
   }
 
   const fixInput = (html: string) =>
-    writeHardBreaks(restoreSoftBreaks(escapePipesInTableCode(html)))
+    writeHardBreaks(restoreSoftBreaks(escapePipesInTableCode(separateDefinitions(html))))
 
   const fixOutput = (html: string, source: () => string) =>
     markSoftBreaks(
@@ -248,7 +350,7 @@ export function fixMarkdown() {
   // Refresh of the current block on every key press
   const wrapRefresh = (name: string, toMarkdown: string) =>
     wrap([name], (html, convert) =>
-      fixOutput(convert(fixInput(html)), () => {
+      fixOutput(withDefinitions(html, (html) => convert(fixInput(html))), () => {
         // Existing definitions, with the caret, then those just typed as a paragraph
         const existing = [...html.matchAll(definitionBlocks)].map((block) => readText(block[2]))
         const others = lute[toMarkdown](html.replace(definitionBlocks, ''))
@@ -257,8 +359,7 @@ export function fixMarkdown() {
     )
   wrapRefresh('SpinVditorIRDOM', 'VditorIRDOM2Md')
   wrapRefresh('SpinVditorDOM', 'VditorDOM2Md')
-  wrap(
-    ['VditorIRDOM2Md', 'VditorIRDOM2HTML', 'VditorDOM2Md', 'VditorDOM2HTML'],
-    (html, convert) => convert(fixInput(html))
-  )
+  wrap(['VditorIRDOM2HTML', 'VditorDOM2HTML'], (html, convert) => convert(fixInput(html)))
+  wrap(['VditorIRDOM2Md'], (html, convert) => cleanFootnotes(convert(fixInput(html)), ''))
+  wrap(['VditorDOM2Md'], (html, convert) => cleanFootnotes(convert(fixInput(html)), '   '))
 }
