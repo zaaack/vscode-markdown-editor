@@ -23,6 +23,24 @@ const inEditor = (markdown, check) => async (t) => {
   }
 }
 
+const modes = ['wysiwyg', 'ir', 'sv', 'wysiwyg', 'ir']
+
+/** Checks that `markdown` stays as is when typing after "end" and changing mode. */
+const keepsAll = (markdown) =>
+  inEditor(markdown, async (editor) => {
+    assert.equal(await editor.markdown(), markdown)
+    let end = 'end'
+    for (const mode of ['ir', ...modes]) {
+      await editor.switchTo(mode)
+      assert.equal(await editor.markdown(), markdown.replace('end', end), mode)
+      if (mode === 'sv') continue
+      await editor.placeCaretAfter(end)
+      await editor.type('Z')
+      end += 'Z'
+      assert.equal(await editor.lastEdit(), markdown.replace('end', end), mode)
+    }
+  })
+
 // The names are written out in full: VS Code's Testing view reads them from the source.
 
 describe('GitHub alerts are saved as they were written', options, () => {
@@ -50,7 +68,7 @@ describe('pipes in the code of a table stay escaped', options, () => {
       assert.deepEqual(row(await editor.lastEdit()), [`| ${cell} | endXY |`])
       // Nothing may be lost either when going from one mode to the other
       let end = 'endXY'
-      for (const mode of ['wysiwyg', 'ir', 'sv', 'wysiwyg', 'ir']) {
+      for (const mode of modes) {
         await editor.switchTo(mode)
         assert.deepEqual(row(await editor.markdown()), [`| ${cell} | ${end} |`], mode)
         if (mode === 'sv') continue
@@ -81,6 +99,191 @@ describe('pipes in the code of a table stay escaped', options, () => {
       await editor.placeCaretAfter('end')
       await editor.type('X')
       assert.equal(await editor.lastEdit(), '`x | y` endX\n')
+    })
+  )
+})
+
+describe('hard line breaks are kept', options, () => {
+  test('backslash', keepsAll('a\\\nend\n'))
+  test('two spaces', keepsAll('a  \nend\n'))
+  test('before the caret line', keepsAll('end\\\na\\\nb\n'))
+  test('several in a row, with a backslash', keepsAll('a\\\n\\\nend\n'))
+  test('in a list', keepsAll('- a\\\n  end\n- b\n'))
+  test('in a quote', keepsAll('> a\\\n> end\n'))
+  test('in bold and before bold', keepsAll('**a\\\nb**\\\n**c** end\n'))
+  test('before an image', keepsAll('end\\\n![i](u)\n'))
+  test('two spaces, with code that ends in backslashes', keepsAll('a  \nend\n\n```sh\nx \\\n  y \\\n  z\n```\n'))
+  test('simple line breaks stay simple', keepsAll('a\nend\n'))
+  test('a final backslash stays alone', keepsAll('end\n\na\\\n'))
+  test('br tags do not change', keepsAll('a<br>end\n'))
+  test(
+    'in a title on two lines',
+    inEditor('a\\\nb\n===\n\nend\n', async (editor) => {
+      for (const mode of modes) {
+        await editor.switchTo(mode)
+        // Vditor changes the length of the underline
+        assert.match(await editor.markdown(), /^a\\\nb\n=+\n\nend\n$/, mode)
+      }
+    })
+  )
+  test(
+    'nothing is left when the last line is deleted',
+    inEditor('a\\\nb\n', async (editor) => {
+      await editor.placeCaretAfter('b')
+      await editor.page.keyboard.press('Backspace')
+      assert.equal((await editor.lastEdit()).trimEnd(), 'a')
+    })
+  )
+  test(
+    'after an undo',
+    inEditor('a\\\nend\n', async (editor) => {
+      await editor.placeCaretAfter('end')
+      await editor.type('X')
+      assert.equal(await editor.lastEdit(), 'a\\\nendX\n')
+      await editor.page.waitForTimeout(1000) // Vditor waits before it records a change
+      await editor.page.keyboard.press('Control+z')
+      assert.equal(await editor.markdown(), 'a\\\nend\n')
+    })
+  )
+  test(
+    'when the file changes outside the editor',
+    inEditor('a\\\nb\n', async (editor) => {
+      const content = 'c  \nd\n'
+      await editor.page.evaluate((content) => {
+        window.postMessage({ command: 'update', content }, '*')
+      }, content)
+      await editor.page.waitForFunction(() => window.vditor.getValue().startsWith('c'))
+      assert.equal(await editor.markdown(), content)
+    })
+  )
+  test(
+    'when pasted',
+    inEditor('end\n', async (editor) => {
+      await editor.placeCaretAfter('end')
+      await editor.page.evaluate(() => {
+        const clipboardData = new DataTransfer()
+        clipboardData.setData('text/plain', 'a\\\nb')
+        const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+        document.querySelector('.vditor-ir .vditor-reset').dispatchEvent(event)
+      })
+      assert.equal(await editor.lastEdit(), 'enda\\\nb\n')
+    })
+  )
+})
+
+describe('a simple line break is shown as a space', options, () => {
+  /** Lines shown by the first block of the editor. */
+  const lines = (editor) =>
+    editor.page.evaluate(() => {
+      const isShown = (element) => element.offsetParent
+      const root = [...document.querySelectorAll('.vditor-reset[contenteditable]')].find(isShown)
+      const range = document.createRange()
+      const walker = document.createTreeWalker(root.firstElementChild, NodeFilter.SHOW_TEXT)
+      const tops = []
+      while (walker.nextNode()) {
+        const { data, parentElement } = walker.currentNode
+        if (!data.trim() || parentElement.closest('.vditor-ir__marker')) continue
+        range.selectNodeContents(walker.currentNode)
+        for (const { top } of range.getClientRects()) {
+          if (tops.every((other) => Math.abs(other - top) > 10)) tops.push(top)
+        }
+      }
+      return tops.length
+    })
+  const shows = (markdown, expected) =>
+    inEditor(markdown, async (editor) => {
+      for (const mode of ['ir', 'wysiwyg', 'ir']) {
+        await editor.switchTo(mode)
+        assert.equal(await lines(editor), expected, mode)
+        await editor.placeCaretAfter('end')
+        await editor.type('Z')
+        assert.equal(await lines(editor), expected, `${mode}, after typing`)
+      }
+    })
+  test('simple', shows('a\nb end\n', 1))
+  test('backslash', shows('a\\\nb end\n', 2))
+  test('two spaces', shows('a  \nb end\n', 2))
+  test('in a list', shows('- a\n  b end\n', 1))
+  test('in a quote', shows('> a\n> b end\n', 1))
+  test('in bold', shows('**a\nb** end\n', 1))
+  test('after a br tag', shows('a<br>\nb end\n', 2))
+  test('after the title of an alert', shows('> [!NOTE]\n> b end\n', 2))
+  test(
+    'in the preview',
+    inEditor('a\nb\\\nc\n', async (editor) => {
+      const html = await editor.page.evaluate(() => window.vditor.getHTML())
+      assert.equal(html, '<p>a\nb<br />\nc</p>\n')
+    })
+  )
+  test(
+    'text typed around it',
+    inEditor('ab\ncd\n', async (editor) => {
+      for (const mode of ['ir', 'wysiwyg']) {
+        await editor.switchTo(mode)
+        await editor.placeCaretAfter('ab')
+        await editor.type('X')
+        await editor.page.keyboard.press('ArrowRight')
+        await editor.type('Y')
+        await editor.page.keyboard.press('Backspace')
+        await editor.placeCaretAfter('cd')
+        for (let i = 0; i < 2; i++) await editor.page.keyboard.press('ArrowLeft')
+        await editor.type('V')
+        await editor.page.keyboard.press('Backspace')
+      }
+      assert.equal(await editor.lastEdit(), 'abXX\ncd\n')
+    })
+  )
+})
+
+describe('Backspace after a simple line break joins the lines', options, () => {
+  const joins = (mode) =>
+    inEditor('ab\ncd\n', async (editor) => {
+      await editor.switchTo(mode)
+      await editor.placeCaretAfter('cd')
+      for (let i = 0; i < 2; i++) await editor.page.keyboard.press('ArrowLeft')
+      await editor.page.keyboard.press('Backspace')
+      assert.equal(await editor.lastEdit(), 'abcd\n')
+    })
+  test('ir', joins('ir'))
+  test('wysiwyg', joins('wysiwyg'))
+})
+
+describe('Shift+Enter adds a hard line break', options, () => {
+  const gives = (markdown, after, expected) =>
+    inEditor(markdown, async (editor) => {
+      for (const mode of ['ir', 'wysiwyg']) {
+        await editor.page.evaluate((markdown) => window.vditor.setValue(markdown), markdown)
+        await editor.switchTo(mode)
+        await editor.placeCaretAfter(after)
+        await editor.page.keyboard.press('Shift+Enter')
+        await editor.type('Z')
+        assert.equal(await editor.lastEdit(), expected, mode)
+      }
+    })
+  test('inside a line', gives('abcd\n', 'ab', 'ab\\\nZcd\n'))
+  test('at the end of a paragraph', gives('abcd\n\nx\n', 'abcd', 'abcd\\\nZ\n\nx\n'))
+  test('in a list', gives('- abcd\n- x\n', 'abcd', '- abcd\\\n  Z\n- x\n'))
+  test('in a quote', gives('> abcd\n', 'abcd', '> abcd\\\n> Z\n'))
+  test('in a document that uses two spaces', gives('a  \nb\n\ncd\n', 'cd', 'a  \nb\n\ncd  \nZ\n'))
+  test('in code it stays a simple one', gives('```\nabcd\n```\n', 'ab', '```\nab\nZcd\n```\n'))
+  test(
+    'the caret goes to the new line',
+    inEditor('abcd\n', async (editor) => {
+      const caretTop = () =>
+        editor.page.evaluate(() => {
+          const range = getSelection().getRangeAt(0).cloneRange()
+          const mark = document.createElement('span')
+          mark.textContent = '|'
+          range.insertNode(mark)
+          const { top } = mark.getBoundingClientRect()
+          mark.remove()
+          return top
+        })
+      await editor.placeCaretAfter('abcd')
+      const before = await caretTop()
+      await editor.placeCaretAfter('abcd')
+      await editor.page.keyboard.press('Shift+Enter')
+      assert.ok((await caretTop()) > before + 10)
     })
   )
 })

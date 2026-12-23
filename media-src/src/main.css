@@ -192,3 +192,9 @@ body.vmd-table-nowrap .vditor-reset table th {
   margin: 0;
   cursor: pointer;
 }
+
+/* A simple line break in the file is only a space, as in any markdown preview. The file
+   keeps it: see markSoftBreaks in fix-markdown.ts. */
+[data-soft-break] {
+  white-space: normal;
+}
