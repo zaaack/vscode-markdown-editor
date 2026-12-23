@@ -198,3 +198,9 @@ body.vmd-table-nowrap .vditor-reset table th {
 [data-soft-break] {
   white-space: normal;
 }
+
+/* The hidden table buttons are part of the document (see fix-table-ir.ts). Without this,
+   the line feeds of their html show as empty lines. */
+#fix-table-ir-wrapper {
+  white-space: normal;
+}

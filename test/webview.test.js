@@ -288,6 +288,64 @@ describe('Shift+Enter adds a hard line break', options, () => {
   )
 })
 
+describe('link definitions are kept', options, () => {
+  // The definitions are last: Vditor moves them to the end of the file
+  test('title', keepsAll('[a][r] end\n\n[r]: http://e.com "Title"\n'))
+  test('no title', keepsAll('[a][r] end\n\n[r]: http://e.com\n'))
+  test('title in single quotes', keepsAll("[a][r] end\n\n[r]: http://e.com 'A \"title\"'\n"))
+  test('title in parentheses', keepsAll('[a][r] end\n\n[r]: http://e.com (Title)\n'))
+  test('special characters', keepsAll('[a][r] end\n\n[r]: http://e.com?a=1&b=2 "A \\"b\\" & <i>é</i> $1"\n'))
+  test('url with a space', keepsAll('[a][r] end\n\n[r]: <http://e.com/a b> "Title"\n'))
+  test('several', keepsAll('[a][r] [b][s] end\n\n[r]: u "One"\n[s]: v\n[unused]: w "Three"\n'))
+  test('same label twice', keepsAll('[a][r] end\n\n[r]: u "One"\n[r]: v "Two"\n'))
+  test(
+    'in a quote',
+    inEditor('> [a][r]\n>\n> [r]: u "Title"\n', async (editor) => {
+      // Without typing: Vditor then moves the definition out of the quote
+      for (const mode of ['ir', ...modes]) {
+        await editor.switchTo(mode)
+        assert.equal(await editor.markdown(), '> [a][r]\n>\n> [r]: u "Title"\n', mode)
+      }
+    })
+  )
+  test('image', keepsAll('![i][r] end\n\n[r]: u "Title"\n'))
+  test('image without a reference', keepsAll('![i](u "Title") end\n'))
+  test('example in a code block', keepsAll('[a][r] end\n\n```\n[r]: u "Code"\n```\n\n[r]: u "Title"\n'))
+  test(
+    'title on the next line',
+    inEditor('[a][r]\n\n[r]: u\n  "Title"\n', async (editor) => {
+      assert.equal(await editor.markdown(), '[a][r]\n\n[r]: u "Title"\n')
+    })
+  )
+  const typed = (before, after, text, expected) =>
+    inEditor(before, async (editor) => {
+      for (const mode of ['ir', 'wysiwyg']) {
+        await editor.page.evaluate((before) => window.vditor.setValue(before), before)
+        await editor.switchTo(mode)
+        await editor.placeCaretAfter(after)
+        await editor.type(text)
+        assert.equal(await editor.lastEdit(), expected, mode)
+      }
+    })
+  test('typing in the title', typed('[a][r]\n\n[r]: u "Ti"\n', '"Ti', 'tle', '[a][r]\n\n[r]: u "Title"\n'))
+  test('typing in the url', typed('[a][r]\n\n[r]: ab "T"\n', ': ab', 'cd', '[a][r]\n\n[r]: abcd "T"\n'))
+  test('adding a title', typed('[a][r]\n\n[r]: u\n', ']: u', ' "Title"', '[a][r]\n\n[r]: u "Title"\n'))
+})
+
+test(
+  'no empty space appears when typing after a click',
+  options,
+  inEditor('Some [text][r]\n\n[r]: u\n', async (editor) => {
+    const definition = editor.page.locator('.vditor-ir [data-type="link-ref-defs-block"]')
+    const top = async () => (await definition.boundingBox()).y
+    const before = await top()
+    await editor.page.click('.vditor-ir .vditor-reset p')
+    await editor.type('X')
+    await editor.lastEdit()
+    assert.equal(await top(), before)
+  })
+)
+
 describe('table buttons', options, () => {
   const gives = (button, expected) =>
     inEditor('| a | b |\n| - | - |\n| 1 | 2 |\n', async (editor) => {

@@ -29,9 +29,12 @@ function escapePipesInTableCode(html: string): string {
 /** How the document writes its hard line breaks: a backslash or two spaces. */
 let hardBreak: '\\' | '  ' | undefined
 
+const withoutCodeBlocks = (markdown: string) =>
+  markdown.replace(/^[ >]*(```+|~~~+)[^]*?^[ >]*\1/gm, '')
+
 function findHardBreak(markdown: string) {
   // Lines of code often end with a backslash
-  const text = markdown.replace(/^[ >]*(```+|~~~+)[^]*?^[ >]*\1/gm, '')
+  const text = withoutCodeBlocks(markdown)
   const backslashes = text.match(/[^\\\s]\\\r?\n(?=.*\S)/g)?.length || 0
   const spaces = text.match(/\S {2,}\r?\n(?=.*\S)/g)?.length || 0
   if (!backslashes && !spaces) return undefined
@@ -68,6 +71,9 @@ function writeHardBreaks(html: string): string {
   })
 }
 
+const notText =
+  'pre, code, .vditor-ir__marker, [data-render], [data-type="link-ref-defs-block"]'
+
 /**
  * The editor keeps the line feeds of the file, and shows them as line breaks. Marks those
  * that markdown renders as a space, see [data-soft-break] in main.css.
@@ -82,7 +88,7 @@ function markSoftBreaks(html: string): string {
   for (const text of texts) {
     const block = text.parentElement?.closest('p, li, h1, h2, h3, h4, h5, h6')
     if (!block || !text.data.includes('\n')) continue
-    if (text.parentElement.closest('pre, code, .vditor-ir__marker, [data-render]')) continue
+    if (text.parentElement.closest(notText)) continue
     const range = document.createRange()
     let rest = text
     for (let at = rest.data.indexOf('\n'); at >= 0; at = rest.data.indexOf('\n')) {
@@ -111,6 +117,67 @@ function restoreSoftBreaks(html: string): string {
   return html.replace(
     /(<span data-soft-break[^>]*>(?:[^<\n]|<wbr>)*?)(?:&nbsp;|[ \u00a0])((?:[^<\n]|<wbr>)*<\/span>)/g,
     '$1\n$2'
+  )
+}
+
+const definitionBlocks = /(<div [^>]*data-type="link-ref-defs-block"[^>]*>)(.*?)<\/div>/gs
+/** Stands for the caret (`<wbr>`) in the text of a definition. */
+const caret = '\ue000'
+
+/** Finds the link definitions of a text: `[label]: url "title"`. */
+function findDefinitions(text: string) {
+  const label = /\[((?:\\.|[^[\]\\])+)\]/
+  const url = /<[^<>\n]*>|[^\s<]\S*/
+  const title = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)/
+  const definition = new RegExp(
+    // It may be in a list or a quote, and its title may be on the next line
+    `^[ \\t>*+\\d.)-]*${label.source}:\\s*(${url.source})(?:(?:[ \\t]+|[ \\t]*\\n[ \\t>]*)(${title.source}${caret}?))?[ \\t]*$`,
+    'gm'
+  )
+  return [...text.matchAll(definition)].map(([, label, url, title]) => ({
+    label: label.split(caret).join(''),
+    url: url.split(caret).join('').replace(/^<(.*)>$/, '$1'),
+    text: `[${label}]: ${url}${title ? ' ' + title : ''}`,
+  }))
+}
+
+/**
+ * Lute drops the title of link definitions, and the `<>` around their url. Takes them
+ * back from `source`, the text that was converted to `html`.
+ */
+function restoreDefinitions(html: string, source: () => string): string {
+  if (!html.includes('data-type="link-ref-defs-block"')) return html
+  const definitions = findDefinitions(source())
+  return html.replace(definitionBlocks, (_block, open: string, content: string) => {
+    const lines = readText(content).split('\n').map((line) => {
+      const [, label, url] = line.split(caret).join('').match(/^\[(.+?)\]: ?(.*)$/) || []
+      const sameLabel = definitions.filter((definition) => definition.label === label)
+      const found = sameLabel.find((definition) => definition.url === url) || sameLabel[0]
+      if (!found) return line
+      definitions.splice(definitions.indexOf(found), 1)
+      return found.text
+    })
+    return `${open}${writeText(lines.join('\n'))}</div>`
+  })
+}
+
+function readText(html: string): string {
+  const template = document.createElement('template')
+  template.innerHTML = html.replace(/<wbr>/g, caret)
+  return template.content.textContent
+}
+
+function writeText(text: string): string {
+  const element = document.createElement('div')
+  element.textContent = text
+  return element.innerHTML.replace(caret, '<wbr>')
+}
+
+/** In `![text][label]`, Lute adds the title of the definition, which ends up in the text. */
+function removeTitleOfImageReferences(html: string): string {
+  return html.replace(
+    /(<span class="vditor-ir__marker vditor-ir__marker--link">\[[^<]*\]<\/span>)<span class="vditor-ir__marker vditor-ir__marker--title">[^<]*<\/span>/g,
+    '$1'
   )
 }
 
@@ -166,15 +233,30 @@ export function fixMarkdown() {
   const fixInput = (html: string) =>
     writeHardBreaks(restoreSoftBreaks(escapePipesInTableCode(html)))
 
+  const fixOutput = (html: string, source: () => string) =>
+    markSoftBreaks(
+      markHardBreaks(restoreDefinitions(removeTitleOfImageReferences(html), source))
+    )
+
   wrap(['Md2VditorIRDOM', 'Md2VditorDOM'], (markdown, convert) => {
     // The first hard break may be pasted, or typed in sv mode
     hardBreak = hardBreak || findHardBreak(markdown)
-    return markSoftBreaks(markHardBreaks(convert(markdown)))
+    return fixOutput(convert(markdown), () =>
+      withoutCodeBlocks(markdown.replace(/\r\n/g, '\n'))
+    )
   })
   // Refresh of the current block on every key press
-  wrap(['SpinVditorIRDOM', 'SpinVditorDOM'], (html, convert) =>
-    markSoftBreaks(markHardBreaks(convert(fixInput(html))))
-  )
+  const wrapRefresh = (name: string, toMarkdown: string) =>
+    wrap([name], (html, convert) =>
+      fixOutput(convert(fixInput(html)), () => {
+        // Existing definitions, with the caret, then those just typed as a paragraph
+        const existing = [...html.matchAll(definitionBlocks)].map((block) => readText(block[2]))
+        const others = lute[toMarkdown](html.replace(definitionBlocks, ''))
+        return [...existing, withoutCodeBlocks(others)].join('\n')
+      })
+    )
+  wrapRefresh('SpinVditorIRDOM', 'VditorIRDOM2Md')
+  wrapRefresh('SpinVditorDOM', 'VditorDOM2Md')
   wrap(
     ['VditorIRDOM2Md', 'VditorIRDOM2HTML', 'VditorDOM2Md', 'VditorDOM2HTML'],
     (html, convert) => convert(fixInput(html))
