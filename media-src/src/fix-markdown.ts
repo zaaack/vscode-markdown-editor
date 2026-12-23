@@ -294,6 +294,193 @@ function convertFootnotes(text: string, convert: (text: string) => string): stri
   return convert(text.replace(between, `$1$2${separator}`)).replace(/\ue002|%EE%80%82/gi, '')
 }
 
+/** How the document writes what Lute only writes in one way. */
+const style = {
+  lineBreakTag: '<br>',
+  checked: '[x]',
+  nestedQuote: '> >',
+  /** Whether an empty line follows the code blocks of quotes and lists. */
+  spaceAfterCode: true,
+  /** Urls written `<url>`, which Lute writes `[url](url)`. */
+  autolinks: new Set<string>(),
+}
+
+function findStyle(markdown: string) {
+  const text = withoutCodeBlocks(markdown)
+  const count = (pattern: RegExp) => text.match(pattern)?.length || 0
+  const tags = ['<br>', '<br/>', '<br />'].map((tag) => ({ tag, times: text.split(tag).length }))
+  style.lineBreakTag = tags.reduce((a, b) => (b.times > a.times ? b : a)).tag
+  style.checked = count(/^[ >]*(?:[-*+]|\d+[.)]) \[X\] /gm) > count(/^[ >]*(?:[-*+]|\d+[.)]) \[x\] /gm) ? '[X]' : '[x]'
+  style.nestedQuote = count(/^ *>>/gm) > count(/^ *> >/gm) ? '>>' : '> >'
+  style.spaceAfterCode = hasSpaceAfterCode(markdown)
+  style.autolinks.clear()
+  addAutolinks(text)
+}
+
+function hasSpaceAfterCode(markdown: string): boolean {
+  const lines = markdown.split(/\r?\n/)
+  let fence = ''
+  let balance = 0
+  lines.forEach((line, index) => {
+    const [, margin, marks, info] = line.match(/^((?:[ >]|[-*+] |\d+[.)] )*)(`{3,}|~{3,})(.*)$/) || []
+    if (!marks) return
+    if (!fence) {
+      fence = marks
+    } else if (marks.startsWith(fence) && !info.trim()) {
+      fence = ''
+      const next = lines[index + 1]
+      if (margin && next) balance += /^[ >]*$/.test(next) ? 1 : -1
+    }
+  })
+  return balance >= 0
+}
+
+function addAutolinks(text: string) {
+  for (const [, url] of text.matchAll(/<([a-z][a-z\d+.-]+:[^\s<>]*|[^\s<>@]+@[^\s<>]+)>/gi)) {
+    style.autolinks.add(url)
+  }
+}
+
+// Characters that hold a place during the conversion, and never reach the file
+const emptyLine = '\ue003'
+const endOfBlankLine = '\ue004'
+const checkedBox = '\ue005'
+const uncheckedBox = '\ue006'
+const indentedCode = '\ue007'
+
+const codeBlocks =
+  /(<div [^>]*data-type="code-block"[^>]*>)((?:<span[^>]*>[^<]*<\/span>)*)(<pre[^>]*><code[^>]*>)((?:[^<]|<wbr>)*)(<\/code><\/pre>(?:<pre [^>]*vditor-ir__preview[^>]*>[^]*?<\/pre>)?)/g
+
+/** Keeps what Lute loses in code blocks, both when it saves and when it refreshes a block. */
+function protectCode(html: string, isIr: boolean): string {
+  return html.replace(codeBlocks, (_block, open, markers, start, code: string, end) => {
+    // It shortens the lines made of spaces
+    const text = code.replace(/^(?=.)[ \t]*(<wbr>)?[ \t]*$/gm, `$&${endOfBlankLine}`)
+    if (!isIr || markers) return open + markers + start + text + end
+    // In ir mode, it writes code marked by its indentation as plain text
+    const longest = Math.max(2, ...(code.match(/`+/g) || []).map((mark) => mark.length))
+    const fence = '`'.repeat(longest + 1)
+    const info = `<span class="vditor-ir__marker vditor-ir__marker--info" data-type="code-block-info">${indentedCode}</span>`
+    return `${open}<span data-type="code-block-open-marker">${fence}</span>${info}${start}${text}${end}<span data-type="code-block-close-marker">${fence}</span>`
+  })
+}
+
+/** Undoes protectCode() in the content of the editor. */
+function unprotectCode(html: string): string {
+  return html
+    .replace(
+      /<span data-type="code-block-open-marker">(`+)<\/span><span [^>]*data-type="code-block-info">[^<]*\ue007[^<]*<\/span>([^]*?)<span data-type="code-block-close-marker">\1<\/span>/g,
+      '$2'
+    )
+    .replace(/ class="language-\ue007"/g, '')
+    .replace(/[\ue004\ue007]/g, '')
+}
+
+/** Prepares the content of the editor so that Lute saves it as it was written. */
+function keepStyle(html: string): string {
+  return (
+    html
+      .replace(/<(t[dh])[\s>].*?<\/\1>/gs, (cell) =>
+        // The last <br> of a cell only lets the browser show an empty line
+        cell
+          .replace(/<br>(?=<\/t[dh]>$)/, '')
+          .replace(/<br>/g, style.lineBreakTag.replace('<', '&lt;').replace('>', '&gt;'))
+      )
+      .replace(/<input [^>]*type="checkbox"[^>]*>/g, (box) =>
+        / checked/.test(box) ? checkedBox : uncheckedBox
+      )
+      // In ir mode, Lute adds an empty line before the tables, and none in a list
+      .replace(
+        /([^>]|<\/[a-z1-6]+>|<hr[^>]*>|<wbr>)(?=<table data-block="0")/g,
+        `$1<p data-block="0">${emptyLine}</p>`
+      )
+      // It writes none after a table at the end of an item
+      .replace(
+        /<\/table>(?=(?:<\/li><\/[uo]l>)*<\/li><li[^>]*><p)/g,
+        `$&<p data-block="0">${emptyLine}</p>`
+      )
+      // It writes none after the code blocks of quotes and lists
+      .replace(
+        /<div [^>]*data-type="code-block"[^>]*>(?:(?!<\/pre>(?:<span [^>]*>`*<\/span>)?<\/div>)[^])*<\/pre>(?:<span [^>]*>`*<\/span>)?<\/div>(?=<(?!p data-block="0">\ue003)[a-z]|(?:<\/li><\/[uo]l>)*<\/li><li)/g,
+        (block) =>
+          style.spaceAfterCode ? `${block}<p data-block="0">${emptyLine}</p>` : block
+      )
+      .replace(
+        /<span data-type="a"[^>]*><span [^>]*>\[<\/span><span class="vditor-ir__link">([^<]*)<\/span><span [^>]*>\]<\/span><span [^>]*>\(<\/span><span [^>]*>([^<]*)<\/span><span [^>]*>\)<\/span><\/span>/g,
+        writeAutolink
+      )
+      .replace(/<a href="([^"]*)">([^<]*)<\/a>/g, (link, url, text) =>
+        writeAutolink(link, text, url)
+      )
+  )
+}
+
+function writeAutolink(link: string, text: string, url: string): string {
+  const isSame = url === text || url === `mailto:${text}`
+  return isSame && style.autolinks.has(readText(text)) ? `&lt;${text}&gt;` : link
+}
+
+/** Finishes the work of keepStyle() and protectCode() in the markdown. */
+function writeStyle(markdown: string): string {
+  return (
+    markdown
+      .replace(
+        /((?:^[ >]*\n)*)^([ >]*)\ue003 *\n((?:[ >]*\n)*)/gm,
+        (_lines, before: string, margin: string, after: string) =>
+          (before || after).match(/^.*\n/)?.[0] || `${margin.trimEnd()}\n`
+      )
+      .replace(/\ue005/g, style.checked)
+      .replace(/\ue006/g, '[ ]')
+      .replace(
+        /^([^`\n]*)(`{3,})\u200b?\ue007\n((?:.*\n)*?)[^`\n]*\2$/gm,
+        (_block, before: string, _fence, code: string) =>
+          code
+            .replace(/\n$/, '')
+            .split('\n')
+            .map((line, index) => {
+              const margin = index ? line.slice(0, before.length) : before
+              const text = line.slice(before.length)
+              return text ? `${margin}    ${text}` : margin.trimEnd()
+            })
+            .join('\n')
+      )
+      .replace(/[\ue003\ue004\ue007]/g, '')
+  )
+}
+
+/** Lute writes `>>` for a quote in a quote, and ends it with empty lines. */
+function cleanNestedQuotes(markdown: string): string {
+  const depthOf = (text: string) => text.split('>').length - 1
+  const space = (margin: string) =>
+    style.nestedQuote === '>>' ? margin : margin.replace(/>(?=>)/g, '> ')
+  let fence = ''
+  let fenceDepth = 0
+  const lines = markdown.split('\n').map((line) => {
+    if (fence) {
+      // What follows the marks of the quote is code
+      const margin = line.match(new RegExp(`^(?:[^>]*>){${fenceDepth}}`))?.[0] || ''
+      const code = line.slice(margin.length)
+      if (code.trim().startsWith(fence) && !code.trim().replace(/[`~]/g, '')) fence = ''
+      const isStuck = margin && code.startsWith('>')
+      return { text: space(margin) + (isStuck ? ' ' : '') + code, depth: 0, isEmpty: false }
+    }
+    const margin = line.match(/^(?:[ >]|[-*+] |\d+[.)] )*/)[0]
+    const text = line.slice(margin.length)
+    fence = text.match(/^(```+|~~~+)/)?.[1] || ''
+    fenceDepth = depthOf(margin)
+    return { text: space(margin) + text, depth: fenceDepth, isEmpty: !text && fenceDepth > 0 }
+  })
+  for (let i = lines.length - 1; i > 0; i--) {
+    const { depth, isEmpty } = lines[i]
+    // `depth` is 0 in code: an empty line that follows it can only end the quote
+    const endsQuote = depth > (lines[i + 1]?.depth || 0) && !startsCode(lines[i + 1]?.text)
+    if (isEmpty && endsQuote && lines[i - 1].text.includes('>')) lines.splice(i, 1)
+  }
+  return lines.map((line) => line.text).join('\n')
+}
+
+const startsCode = (text = '') => /^(?:[ >]|[-*+] |\d+[.)] )*(```|~~~)/.test(text)
+
 /** Shift+Enter: Vditor adds a line feed, which markdown does not render as a line break. */
 function insertHardBreak(event: KeyboardEvent) {
   if (event.key !== 'Enter' || !event.shiftKey || event.isComposing) return
@@ -324,6 +511,7 @@ function insertHardBreak(event: KeyboardEvent) {
 export function setMarkdown(markdown: string, clearUndo = false) {
   hardBreak = findHardBreak(markdown)
   findSpacing(markdown)
+  findStyle(markdown)
   vditor.setValue(markdown, clearUndo)
 }
 
@@ -356,26 +544,39 @@ export function fixMarkdown() {
   wrap(['Md2VditorIRDOM', 'Md2VditorDOM'], (markdown, convert) => {
     // The first hard break may be pasted, or typed in sv mode
     hardBreak = hardBreak || findHardBreak(markdown)
+    addAutolinks(withoutCodeBlocks(markdown))
     return fixOutput(convertFootnotes(markdown, convert), () =>
       withoutCodeBlocks(markdown.replace(/\r\n/g, '\n'))
     )
   })
   // Refresh of the current block on every key press
   const wrapRefresh = (name: string, toMarkdown: string) =>
-    wrap([name], (html, convert) =>
-      fixOutput(withDefinitions(html, (html) => convertFootnotes(fixInput(html), convert)), () => {
+    wrap([name], (html, convert) => {
+      // Links typed as `<url>`
+      if (html.includes('&lt;')) addAutolinks(readText(html))
+      return fixOutput(withDefinitions(html, (html) =>
+        unprotectCode(
+          convertFootnotes(protectCode(fixInput(html), name.includes('IR')), convert)
+        )
+      ), () => {
         // Existing definitions, with the caret, then those just typed as a paragraph
         const existing = [...html.matchAll(definitionBlocks)].map((block) => readText(block[2]))
         const others = lute[toMarkdown](html.replace(definitionBlocks, ''))
         return [...existing, withoutCodeBlocks(others)].join('\n')
       })
-    )
+    })
   wrapRefresh('SpinVditorIRDOM', 'VditorIRDOM2Md')
   wrapRefresh('SpinVditorDOM', 'VditorDOM2Md')
   wrap(['VditorIRDOM2HTML', 'VditorDOM2HTML'], (html, convert) =>
     convertFootnotes(fixInput(html), convert)
   )
   wrap(['Md2HTML'], convertFootnotes)
-  wrap(['VditorIRDOM2Md'], (html, convert) => cleanFootnotes(convert(fixInput(html)), ''))
-  wrap(['VditorDOM2Md'], (html, convert) => cleanFootnotes(convert(fixInput(html)), '   '))
+  const wrapSave = (name: string, isIr: boolean) =>
+    wrap([name], (html, convert) => {
+      let markdown = convert(keepStyle(protectCode(fixInput(html), isIr)))
+      if (/<blockquote[^]*<blockquote/.test(html)) markdown = cleanNestedQuotes(markdown)
+      return writeStyle(cleanFootnotes(markdown, isIr ? '' : '   '))
+    })
+  wrapSave('VditorIRDOM2Md', true)
+  wrapSave('VditorDOM2Md', false)
 }

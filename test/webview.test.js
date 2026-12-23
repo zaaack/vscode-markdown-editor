@@ -427,6 +427,91 @@ describe('text in brackets before a footnote is kept', options, () => {
   )
 })
 
+describe('the way of writing is kept', options, () => {
+  test('link between angle brackets', keepsAll('a <https://e.com/a_b*c?d=1&e=2> end\n'))
+  test('email between angle brackets', keepsAll('a <me@e.com> end\n'))
+  test('link with its url as text', keepsAll('a [https://e.com](https://e.com) end\n'))
+  test('link between angle brackets in a table', keepsAll('| <https://e.com> |\n| --------------- |\n| b               |\n\nend\n'))
+  test(
+    'link typed between angle brackets',
+    inEditor('end\n', async (editor) => {
+      await editor.placeCaretAfter('end')
+      await editor.type(' <https://e.com> b')
+      assert.equal(await editor.lastEdit(), 'end <https://e.com> b\n')
+    })
+  )
+  const table = (br) => {
+    const line = '-'.repeat(2 + 2 * br.length)
+    return `| a${br}b${' '.repeat(br.length)} |\n| ${line} |\n| c${br}${br}d |\n\nend\n`
+  }
+  test('br in a table', keepsAll(table('<br>')))
+  test('br/ in a table', keepsAll(table('<br/>')))
+  test('br / in a table', keepsAll(table('<br />')))
+  test(
+    'br in the code of a table',
+    inEditor('| `<br />` a<br>b |\n| --------------- |\n| c               |\n\nend\n', async (editor) => {
+      for (const mode of modes) {
+        await editor.switchTo(mode)
+        assert.match(await editor.markdown(), /^\| `<br \/>` a<br>b +\|\n/, mode)
+      }
+    })
+  )
+  test('checked box', keepsAll('- [x] a\n- [ ] end\n  - [x] b\n'))
+  test('checked box with a capital', keepsAll('- [X] a\n- [ ] end\n'))
+  test('checked box in a numbered list', keepsAll('1. [x] a\n2. [ ] end\n'))
+  test('checked box in code', keepsAll('- [x] end\n\n```\n- [X]  a\n```\n'))
+  test('quote in a quote', keepsAll('> a\n>\n> > b end\n> > c\n>\n> d\n\ne\n'))
+  test('quote in a quote, without space', keepsAll('> a\n>\n>> b end\n>> c\n>\n> d\n'))
+  test('three quotes', keepsAll('> > > a end\n> > >\n> > > b\n\nc\n'))
+  test('quote in a list in a quote', keepsAll('> - a end\n>   > b\n\nc\n'))
+  test('code in a quote in a quote', keepsAll('> > ```\n> > > b\n> >\n> > c\n> > ```\n> >\n> > end\n'))
+  test('code that looks like quotes', keepsAll('> > end\n\n```\n>> a\n>>\n> b\n```\n'))
+  test('empty line before a table', keepsAll('end\n\n| a |\n| - |\n| b |\n\nc\n'))
+  test('empty line before a table in a list', keepsAll('- end\n\n  | a |\n  | - |\n  | b |\n'))
+  test('empty line before a table in a quote', keepsAll('> end\n>\n> | a |\n> | - |\n> | b |\n'))
+  test('table after code in a list', keepsAll('1. end\n\n   ```\n   x\n   ```\n\n   | a |\n   | - |\n   | b |\n\n2. c\n'))
+  test('tables that follow each other', keepsAll('| a |\n| - |\n| b |\n\n| c |\n| - |\n| d |\n\nend\n'))
+  test('empty line after code in a list', keepsAll('- end\n\n  ```\n  a\n  ```\n\n- b\n'))
+  test('empty line after code in a quote', keepsAll('> ```\n> a\n> ```\n>\n> end\n'))
+  test('no empty line after code in a list', keepsAll('- end\n  ```\n  a\n  ```\n- b\n'))
+  test('no empty line after code in a quote', keepsAll('> ```\n> a\n> ```\n> end\n'))
+  test('lines of spaces in code', keepsAll('end\n\n```\na\n    \n  \n\t\n\nb  \n        \n```\n'))
+  test(
+    'typing in code with lines of spaces',
+    inEditor('```\nab\n    \nc\n```\n', async (editor) => {
+      await editor.placeCaretAfter('ab')
+      await editor.type('XY')
+      assert.equal(await editor.lastEdit(), '```\nabXY\n    \nc\n```\n')
+    })
+  )
+})
+
+describe('code marked by its indentation stays code', options, () => {
+  /** In wysiwyg mode, Vditor writes it between ```. */
+  const keepsInIr = (markdown) =>
+    inEditor(markdown, async (editor) => {
+      assert.equal(await editor.markdown(), markdown)
+      await editor.placeCaretAfter('end')
+      await editor.type('XY')
+      assert.equal(await editor.lastEdit(), markdown.replace('end', 'endXY'))
+      await editor.switchTo('sv')
+      await editor.switchTo('ir')
+      assert.equal(await editor.markdown(), markdown.replace('end', 'endXY'))
+    })
+  test('in the text', keepsInIr('end\n\n    a\n      b\n\n    c\n\nd\n'))
+  test('typing in it', keepsInIr('a\n\n    b end\n      c\n\nd\n'))
+  test('with backticks', keepsInIr('end\n\n    ```\n    a\n    ```\n\nb\n'))
+  test('in a list', keepsInIr('- end\n\n      a\n        b\n\n- c\n'))
+  test('in a quote', keepsInIr('> end\n>\n>     a\n>\n>     b\n>\n> c\n'))
+  test(
+    'in wysiwyg mode',
+    inEditor('end\n\n    a\n\nb\n', async (editor) => {
+      await editor.switchTo('wysiwyg')
+      assert.equal(await editor.markdown(), 'end\n\n```\na\n```\n\nb\n')
+    })
+  )
+})
+
 test(
   'no empty space appears when typing after a click',
   options,
