@@ -235,6 +235,9 @@ class EditorPanel {
   /**
    * Folders the webview may load local files from: the extension's own assets, and the
    * places where the images of this Markdown file are expected to be.
+   *
+   * A project can set `imageSaveFolder` too, so only the user's own value may add a folder.
+   * The project's value still works inside the Markdown file's folder and the workspace.
    */
   static getLocalResourceRoots(
     extensionUri: vscode.Uri,
@@ -242,11 +245,19 @@ class EditorPanel {
   ): vscode.Uri[] {
     const extraFolders =
       EditorPanel.config.get<string[]>('additionalResourceFolders') || []
+    const userImageFolder =
+      EditorPanel.config.inspect<string>('imageSaveFolder')?.globalValue
+    const imageFolders = userImageFolder
+      ? [EditorPanel.getAssetsFolder(uri, userImageFolder)]
+      : []
     return [
       vscode.Uri.joinPath(extensionUri, 'media'),
       vscode.Uri.file(NodePath.dirname(uri.fsPath)),
       ...(vscode.workspace.workspaceFolders || []).map((folder) => folder.uri),
-      vscode.Uri.file(EditorPanel.getAssetsFolder(uri)),
+      ...imageFolders
+        // Never the whole disk, e.g. `${projectRoot}/` without a workspace
+        .filter((folder) => NodePath.dirname(folder) !== folder)
+        .map((folder) => vscode.Uri.file(folder)),
       ...extraFolders
         .filter((folder) => NodePath.isAbsolute(folder))
         .map((folder) => vscode.Uri.file(folder)),
@@ -577,10 +588,11 @@ class EditorPanel {
     )
   }
 
-  static getAssetsFolder(uri: vscode.Uri) {
-    const imageSaveFolder = (
-      EditorPanel.config.get<string>('imageSaveFolder') || 'assets'
-    )
+  static getAssetsFolder(
+    uri: vscode.Uri,
+    setting = EditorPanel.config.get<string>('imageSaveFolder') || 'assets'
+  ) {
+    const imageSaveFolder = setting
       .replace(
         '${projectRoot}',
         vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath || ''

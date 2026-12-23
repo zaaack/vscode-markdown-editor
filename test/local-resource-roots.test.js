@@ -39,6 +39,34 @@ const cases = [
     blocked: ['/project/other/a.png'],
   },
   {
+    name: 'an image save folder set by the project, inside the workspace',
+    workspaceFolders: ['/project'],
+    workspaceConfig: { imageSaveFolder: '../images' },
+    allowed: ['/project/images/a.png'],
+    blocked: ['/other/a.png'],
+  },
+  ...['/', '../../..', '/home/user', '${projectRoot}/..'].map((imageSaveFolder) => ({
+    name: `an image save folder set by the project, outside the workspace: ${imageSaveFolder}`,
+    workspaceFolders: ['/project'],
+    workspaceConfig: { imageSaveFolder },
+    allowed: ['/project/docs/a.png', '/project/images/a.png'],
+    blocked: ['/other/a.png', '/home/user/a.png'],
+  })),
+  {
+    name: 'a user image save folder overridden by the project',
+    workspaceFolders: ['/project'],
+    config: { imageSaveFolder: '/photos' },
+    workspaceConfig: { imageSaveFolder: '/home/user' },
+    allowed: ['/project/docs/a.png', '/photos/a.png'],
+    blocked: ['/home/user/a.png'],
+  },
+  {
+    name: 'an image save folder that resolves to the disk root',
+    config: { imageSaveFolder: '${projectRoot}/' },
+    allowed: ['/project/docs/a.png'],
+    blocked: ['/other/a.png'],
+  },
+  {
     name: 'additional folders, ignoring relative paths',
     config: { additionalResourceFolders: [path.resolve('/photos'), 'relative'] },
     allowed: ['/photos/a.png'],
@@ -46,10 +74,10 @@ const cases = [
   },
 ]
 
-for (const { name, workspaceFolders, config, allowed, blocked } of cases) {
+for (const { name, allowed, blocked, ...options } of cases) {
   for (const entryPoint of entryPoints) {
     test(`${name} (${entryPoint})`, async () => {
-      const host = startExtension({ workspaceFolders, config, activeFile: document })
+      const host = startExtension({ ...options, activeFile: document })
       const panel = await host.open[entryPoint](document)
       const roots = panel.webview.options.localResourceRoots.map((uri) => uri.fsPath)
       const canLoad = (file) =>
