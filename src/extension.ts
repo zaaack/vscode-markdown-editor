@@ -353,7 +353,9 @@ class EditorPanel {
     var kids=[];
     for(var j=0;j<reset.children.length;j++){
       var c=reset.children[j];
-      if(c.offsetHeight>0&&c.id!=='fix-table-ir-wrapper') kids.push(c);
+      // Folded sections have no height, but their lines count
+      var folded=c.hasAttribute('data-html-folded')||c.hasAttribute('data-html-section');
+      if((c.offsetHeight>0||folded)&&c.id!=='fix-table-ir-wrapper') kids.push(c);
     }
     var srcLines=[];
     try{
@@ -400,6 +402,7 @@ class EditorPanel {
     var html='';
     for(var j=0;j<kids.length;j++){
       var el=kids[j];
+      if(!el.offsetHeight) continue;
       var rect=el.getBoundingClientRect();
       var t=rect.top-irRect.top;
       if(t+rect.height<0||t>irRect.height) continue;

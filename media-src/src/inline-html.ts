@@ -8,9 +8,22 @@
  * removeInlineHtml() takes away before the content goes back to the converter.
  */
 
+import {
+  decorateSections, followCaret, forgetSections, handleSectionKey, handleSectionMouse,
+  isSectionBlock, leaveSource, partAttribute, removeSections, removeSectionsPartlyIn,
+  revealFromOutline, sectionOfHead, sectionOfTag, sourceAttribute, stateAttributes, unwrapSection, updateSections,
+} from './html-sections'
+
 /** Tags that apply to the text up to their closing tag. The others are left to Vditor. */
 const pairedTags = new Set(
-  ['a', 'b', 'del', 'i', 'ins', 'kbd', 'mark', 'small', 'span', 'sub', 'sup', 'u']
+  ['a', 'b', 'del', 'i', 'ins', 'kbd', 'mark', 'meter', 'progress', 'small', 'span', 'sub', 'sup', 'u']
+)
+/** Paired tags that show a bar in place of their text. */
+const barTags = new Set(['meter', 'progress'])
+const barAttributes = ['value', 'min', 'max', 'low', 'high', 'optimum', 'title']
+/** Also rendered in the title of a section, where markdown is not possible. */
+const pairedTagsOfTitles = new Set(
+  ['code', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 's', 'strong']
 )
 /** Tags that stand alone: they never have a closing tag. */
 const voidTags = new Set(['br', 'img'])
@@ -25,7 +38,7 @@ const imageAttributes = ['src', 'alt', 'title', 'width', 'height']
 const tagSelector = '[data-type="html-inline"]'
 /** On the element added around the text of a pair, with the name of the tag. */
 const contentAttribute = 'data-html-content'
-/** On the elements added after a `<br>` or an `<img>`, to show what they render. */
+/** On the elements added after a `<br>`, an `<img>` or a bar, to show what they render. */
 const resultAttribute = 'data-html-result'
 /** On the tags: "rendered", or "raw" if they miss the other tag of the pair. */
 const stateAttribute = 'data-html-tag'
@@ -45,6 +58,9 @@ function parseTag(tag: Element) {
   return { name: name?.toLowerCase() || '', isClosing: slash === '/' }
 }
 
+const isPaired = (tag: Element, name: string) =>
+  pairedTags.has(name) || (tag.hasAttribute(sourceAttribute) && pairedTagsOfTitles.has(name))
+
 const isTag = (node: Node): node is Element =>
   node instanceof Element && node.matches(tagSelector)
 const isContent = (node: Node): node is Element =>
@@ -59,7 +75,7 @@ function findPairs(parent: Node): Pair[] {
   for (const child of Array.from(parent.childNodes)) {
     if (!isTag(child)) continue
     const { name, isClosing } = parseTag(child)
-    if (!pairedTags.has(name)) continue
+    if (!isPaired(child, name)) continue
     if (!isClosing) {
       opened.push({ name, tag: child })
       continue
@@ -114,33 +130,37 @@ function renderPair({ open, close }: Pair) {
   // Vditor already renders this one in ir mode
   content.querySelectorAll(':scope > kbd').forEach((kbd) => kbd.replaceWith(...kbd.childNodes))
   open.after(content)
+  if (barTags.has(name)) close.after(createResult(name, source, barAttributes))
+}
+
+function createResult(name: string, source: Element | null, attributes: string[]): HTMLElement {
+  const result = document.createElement(name)
+  result.setAttribute(resultAttribute, '')
+  for (const attribute of attributes) {
+    const value = source?.getAttribute(attribute) ?? null
+    if (value !== null) result.setAttribute(attribute, value)
+  }
+  if (source) copyStyle(source, result, imageStyles)
+  return result
 }
 
 function renderVoid(tag: Element, name: string) {
-  const result = document.createElement(name)
-  result.setAttribute(resultAttribute, '')
-  const source = name === 'img' && readTag(tag)
-  if (source) {
-    for (const attribute of imageAttributes) {
-      const value = source.getAttribute(attribute)
-      if (value !== null) result.setAttribute(attribute, value)
-    }
-    copyStyle(source, result, imageStyles)
-  }
-  tag.after(result)
+  const isImage = name === 'img'
+  tag.after(createResult(name, isImage ? readTag(tag) : null, isImage ? imageAttributes : []))
 }
 
 /** Adds what the html tags render to a content written by the converter. */
 export function renderInlineHtml(html: string): string {
-  if (!html.includes('data-type="html-inline"')) return html
+  if (!html.includes('data-type="html-inline"') && !/&lt;\/?details/i.test(html)) return html
   const template = document.createElement('template')
   template.innerHTML = html
+  decorateSections(template.content)
   const tags = Array.from(template.content.querySelectorAll(tagSelector))
   const pairs = [...new Set(tags.map((tag) => tag.parentNode))].flatMap(findPairs)
   const paired = new Set(pairs.flatMap(({ open, close }) => [open, close]))
   for (const tag of tags) {
     const { name, isClosing } = parseTag(tag)
-    if (!pairedTags.has(name) && !voidTags.has(name)) continue
+    if (!isPaired(tag, name) && !voidTags.has(name)) continue
     // The caret would stop at the zero-width space, as if the arrow key had done nothing
     if (tag.textContent.startsWith('\u200b')) tag.innerHTML = tag.innerHTML.replace(/\u200b/g, '')
     const isVoid = voidTags.has(name) && !isClosing
@@ -165,12 +185,17 @@ export function removeInlineHtml(html: string): string {
     tag.removeAttribute(stateAttribute)
     tag.removeAttribute(shownAttribute)
   })
+  removeSections(content)
   return template.innerHTML
 }
 
-/** For the undo history: showing the tags is not a change. */
-export const withoutShownTags = (html: string) =>
-  html.replace(new RegExp(` ${shownAttribute}=""`, 'g'), '')
+/** For the undo history: showing the tags or folding a section is not a change. */
+const stateInHtml = new RegExp(` (?:${[shownAttribute, ...stateAttributes].join('|')})="[^"]*"`, 'g')
+export const withoutShownTags = (html: string) => html.replace(stateInHtml, '')
+
+/** Elements added around a text, which the caret goes through. */
+const isTransparent = (node: Node): node is Element =>
+  isContent(node) || (node instanceof Element && node.hasAttribute(partAttribute))
 
 const isBlank = (text: string) => !text.replace(/\u200b/g, '')
 
@@ -187,7 +212,7 @@ function textBeside(container: Node, node: Node, offset: number, isBefore: boole
 function isSkipped(node: Node, isBefore: boolean): boolean {
   if (isResult(node)) return isBefore
   if (node instanceof Text) return isBlank(node.data)
-  return node.nodeName === 'WBR' || isContent(node)
+  return node.nodeName === 'WBR' || isTransparent(node)
 }
 
 /**
@@ -207,7 +232,10 @@ function findTagBeside(range: Range, isBefore: boolean): { tag: Element; isInsid
     next = isBefore ? current.previousSibling : current.nextSibling
   } else if (node instanceof Element) {
     next = node.childNodes[isBefore ? offset - 1 : offset] || null
-    if (!next && !isContent(node)) return undefined
+    if (!next) {
+      if (!isTransparent(node)) return undefined
+      next = isBefore ? node.previousSibling : node.nextSibling
+    }
   } else {
     const text = isBefore ? node.textContent.slice(0, offset) : node.textContent.slice(offset)
     if (!isBlank(text)) return undefined
@@ -216,12 +244,12 @@ function findTagBeside(range: Range, isBefore: boolean): { tag: Element; isInsid
   while (true) {
     if (!next) {
       // Only the text of a pair is transparent: `**` is between bold text and what follows
-      const parent = node instanceof Element && isContent(node) ? node : node.parentElement
-      if (!parent || !isContent(parent)) return undefined
+      const parent = node.parentElement
+      if (!parent || !isTransparent(parent)) return undefined
       node = parent
     } else if (isTag(next)) {
       return { tag: next, isInside: false }
-    } else if (isContent(next) && next.hasChildNodes()) {
+    } else if (isTransparent(next) && next.hasChildNodes()) {
       next = isBefore ? next.lastChild : next.firstChild
       node = next
       continue
@@ -244,8 +272,11 @@ function findTagsToShow(root: Element): Set<Element> {
   if (!root.contains(container)) return shown
   const add = (tag: Element) => {
     const pair = findPairOf(tag)
-    ;(pair ? [pair.open, pair.close] : [tag]).forEach((tag) => shown.add(tag))
+    const tags = pair ? [pair.open, pair.close] : sectionOfTag(tag)?.tags || [tag]
+    tags.forEach((tag) => shown.add(tag))
   }
+  const section = sectionOfHead(container)
+  if (section) add(section.tags[0])
   let element = container instanceof Element ? container : container.parentElement
   for (; element && element !== root; element = element.parentElement) {
     if (isTag(element)) add(element)
@@ -282,6 +313,7 @@ function showSeparatedTags(root: Element) {
   root.querySelectorAll(`[${stateAttribute}='rendered']`).forEach((tag) => {
     if (voidTags.has(parseTag(tag).name) || findPairOf(tag)) return
     tag.setAttribute(stateAttribute, 'raw')
+    if (isResult(tag.nextSibling)) tag.nextSibling.remove()
     if (isContent(tag.nextSibling)) tag.nextSibling.replaceWith(...tag.nextSibling.childNodes)
   })
 }
@@ -313,6 +345,14 @@ function deleteTagBeside(root: Element, range: Range, isBefore: boolean): boolea
   const beside = findTagBeside(range, isBefore)
   if (!beside || beside.isInside || !beside.tag.hasAttribute(stateAttribute)) return false
   const { tag } = beside
+  const isOfSection = !!tag.getAttribute(sourceAttribute)
+  if (isOfSection) {
+    const section = sectionOfTag(tag)
+    if (!section) return false
+    unwrapSection(section)
+    notifyDeletion(root)
+    return true
+  }
   const pair = findPairOf(tag)
   // Moving the text of the pair would lose the caret
   const mark = document.createElement('wbr')
@@ -383,7 +423,10 @@ function handleEvents(root: HTMLElement) {
   const beforeDeletion = () => {
     const range = getRange()
     if (!range) return
-    if (!range.collapsed) removePartnersOfSelected(root, range)
+    if (!range.collapsed) {
+      removeSectionsPartlyIn(root)
+      removePartnersOfSelected(root, window.getSelection().getRangeAt(0))
+    }
     filledPairs = []
     const container = range.commonAncestorContainer
     let element = container instanceof Element ? container : container.parentElement
@@ -399,6 +442,17 @@ function handleEvents(root: HTMLElement) {
     event.preventDefault()
     event.stopPropagation()
   }
+  editor.addEventListener(
+    'keydown',
+    (event) => {
+      const range = !event.isComposing && getRange()
+      if (!range || !handleSectionKey(root, event, range)) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      updateShownTags(root)
+    },
+    true
+  )
   // Vditor handles some deletions as soon as the key is pressed
   editor.addEventListener(
     'keydown',
@@ -413,6 +467,8 @@ function handleEvents(root: HTMLElement) {
     'beforeinput',
     (event: InputEvent) => {
       if (event.isComposing) return
+      const range = event.inputType === 'insertText' && getRange()
+      if (range) leaveSource(range)
       beforeDeletion()
       if (/^delete.*(Backward|Forward)$/.test(event.inputType)) {
         deleteTag(event, event.inputType.endsWith('Backward'))
@@ -445,9 +501,22 @@ function handleEvents(root: HTMLElement) {
   // After Vditor has refreshed it
   editor.addEventListener('input', (event: InputEvent) => {
     if (event.inputType === 'insertParagraph') showSeparatedTags(root)
+    updateSections(root, true)
     updateShownTags(root)
   })
 
+  for (const type of ['mousedown', 'click'] as const) {
+    editor.addEventListener(
+      type,
+      (event) => {
+        if (!handleSectionMouse(event)) return
+        if (type === 'mousedown') event.preventDefault()
+        event.stopImmediatePropagation()
+        updateShownTags(root)
+      },
+      true
+    )
+  }
   editor.addEventListener(
     'mousedown',
     (event) => {
@@ -464,7 +533,7 @@ function handleEvents(root: HTMLElement) {
       const target = event.target as Element
       const link = target.closest<HTMLElement>('[data-html-href]')
       if (link && link === pressedLink) window.open(link.dataset.htmlHref)
-      if (!isResult(target) || target.tagName !== 'IMG') return
+      if (!isResult(target)) return
       // Vditor would show its own way to edit an image, or select the url of another one
       event.stopPropagation()
       const caret = document.createRange()
@@ -478,8 +547,19 @@ function handleEvents(root: HTMLElement) {
 
   // Showing the tags moves the text: not while the mouse button is pressed
   const update = () => {
-    if (root.isConnected && root.offsetParent && !isMouseDown) updateShownTags(root)
+    if (!root.isConnected || !root.offsetParent || isMouseDown) return
+    followCaret(root)
+    updateShownTags(root)
+    // Vditor's own buttons would move or delete only the first block of a section
+    const range = getRange()
+    const container = range?.commonAncestorContainer
+    const element = container instanceof Element ? container : container?.parentElement
+    const isInSection = isSectionBlock(element?.closest('div[data-type="html-block"]'))
+    editor.toggleAttribute('data-html-in-section', isInSection)
   }
+  // Vditor also replaces the content when it loads a document or undoes a change
+  const observer = new MutationObserver(() => updateSections(root))
+  observer.observe(root, { childList: true, subtree: true })
   const release = () => {
     if (!isMouseDown) return
     isMouseDown = false
@@ -489,6 +569,7 @@ function handleEvents(root: HTMLElement) {
   window.addEventListener('mouseup', release)
   window.addEventListener('blur', release)
   return () => {
+    observer.disconnect()
     document.removeEventListener('selectionchange', update)
     window.removeEventListener('mouseup', release)
     window.removeEventListener('blur', release)
@@ -500,5 +581,7 @@ let stopHandling: (() => void)[] = []
 /** To call each time Vditor is created, after fixUndo(), which must record the changes first. */
 export function editInlineHtml() {
   stopHandling.forEach((stop) => stop())
+  forgetSections()
+  document.addEventListener('click', revealFromOutline, true)
   stopHandling = [vditor.vditor.ir, vditor.vditor.wysiwyg].map((mode) => handleEvents(mode.element))
 }

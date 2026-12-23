@@ -41,4 +41,14 @@ const keepsAll = (markdown) =>
     }
   })
 
-module.exports = { inEditor, keepsAll, modes, options }
+/** Runs `check` in a new editor for each mode. */
+const inBoth = (markdown, check) => async (t) => {
+  for (const mode of ['wysiwyg', 'ir']) {
+    await t.test(mode, inEditor(markdown, async (editor) => {
+      await editor.switchTo(mode)
+      await check(editor, mode)
+    }))
+  }
+}
+
+module.exports = { inBoth, inEditor, keepsAll, modes, options }

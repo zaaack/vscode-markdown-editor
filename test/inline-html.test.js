@@ -1,57 +1,8 @@
 // Html tags written inside the text (issue #106), checked in a real browser.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inEditor, keepsAll, options } = require('./helpers/in-editor')
-
-const both = ['wysiwyg', 'ir']
-
-/** Runs `check` in a new editor for each mode. */
-const inBoth = (markdown, check) => async (t) => {
-  for (const mode of both) {
-    await t.test(mode, inEditor(markdown, async (editor) => {
-      await editor.switchTo(mode)
-      await check(editor, mode)
-    }))
-  }
-}
-
-/** Text that the current editor shows, without the tags that are hidden. */
-const shown = (editor) =>
-  editor.page.evaluate(async () => {
-    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
-    const root = [...document.querySelectorAll('.vditor-reset[contenteditable]')].find(
-      (element) => element.offsetParent
-    )
-    // The hidden tags have no size, but innerText has them
-    const hidden = [...root.querySelectorAll('code')].filter(
-      (code) => !code.getBoundingClientRect().width
-    )
-    hidden.forEach((code) => code.style.setProperty('display', 'none', 'important'))
-    const text = root.innerText.replace(/\u200b/g, '').trimEnd()
-    hidden.forEach((code) => code.removeAttribute('style'))
-    return text
-  })
-
-/** Style of the text `text` in the current editor. */
-const styleOf = (editor, text, property) =>
-  editor.page.evaluate(
-    ([text, property]) => {
-      const root = [...document.querySelectorAll('.vditor-reset[contenteditable]')].find(
-        (element) => element.offsetParent
-      )
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-      while (walker.nextNode()) {
-        if (walker.currentNode.data !== text) continue
-        return getComputedStyle(walker.currentNode.parentElement)[property]
-      }
-      throw new Error(`Text not found: ${text}`)
-    },
-    [text, property]
-  )
-
-const press = async (editor, ...keys) => {
-  for (const key of keys) await editor.page.keyboard.press(key)
-}
+const { inBoth, keepsAll, options } = require('./helpers/in-editor')
+const { shown, styleOf, press } = require('./helpers/html')
 
 describe('html in the text is saved as it was written', options, () => {
   test('sup', keepsAll('1<sup>st</sup> end\n'))
@@ -76,6 +27,8 @@ describe('html in the text is saved as it was written', options, () => {
   test('img', keepsAll('a <img src="u.png" width="20" onerror="x()"> end\n'))
   test('link', keepsAll('a <a href="u" target="_blank">b</a> end\n'))
   test('link on an image', keepsAll('a <a href="u"><img src="v.png"></a> end\n'))
+  test('progress bar', keepsAll('a <progress value="30" max="100"></progress> end\n'))
+  test('progress bar with a text', keepsAll('<progress value="30" max="100">30%</progress> end\n'))
   test('empty anchor', keepsAll('<a id="x"></a>a end\n'))
   test('pair that is not closed', keepsAll('a <sup>b end\n'))
   test('pair that is not opened', keepsAll('a b</sup> end\n'))
@@ -125,6 +78,20 @@ describe('html in the text is rendered', options, () => {
         images.filter((image) => image.offsetParent).map((image) => image.outerHTML)
       )
       assert.deepEqual(images, ['<img data-html-result="" src="u.png" width="20">'])
+    })
+  )
+  test(
+    'progress and meter show a bar, without their text',
+    inBoth('end\n\na <progress value="30" max="100">30%</progress> <meter value="0.5"></meter> b\n', async (editor) => {
+      await editor.placeCaretAfter('end')
+      assert.equal(await shown(editor), 'end\n\na   b')
+      const bars = await editor.page.$$eval('[data-html-result]', (bars) =>
+        bars.filter((bar) => bar.offsetWidth > 20).map((bar) => bar.outerHTML)
+      )
+      assert.deepEqual(bars, [
+        '<progress data-html-result="" value="30" max="100"></progress>',
+        '<meter data-html-result="" value="0.5"></meter>',
+      ])
     })
   )
   test(
@@ -199,6 +166,17 @@ describe('the tags are shown around the caret', options, () => {
       await editor.type('blue')
       assert.equal(await editor.lastEdit(), 'a <span style="color:blue">b</span> c\n')
       assert.equal(await styleOf(editor, 'b', 'color'), 'rgb(0, 0, 255)')
+    })
+  )
+  test(
+    'changing the value of a progress bar',
+    inBoth('a <progress value="30" max="100"></progress> b\n', async (editor) => {
+      await editor.page.locator('progress[data-html-result]:visible').click()
+      assert.equal(await shown(editor), 'a <progress value="30" max="100"></progress> b')
+      await editor.placeCaretAfter('value="3')
+      await editor.type('5')
+      assert.equal(await editor.lastEdit(), 'a <progress value="350" max="100"></progress> b\n')
+      assert.equal(await editor.page.locator('progress[data-html-result]:visible').getAttribute('value'), '350')
     })
   )
   test(
@@ -309,6 +287,7 @@ describe('deleting html tags', options, () => {
   test('one br after another', gives('ab<br><br>cd\n', 'c', ['ArrowLeft'], 'Backspace', 'ab<br>cd\n'))
   test('Backspace after img', gives('ab <img src="u.png"> cd\n', ' c', ['ArrowLeft', 'ArrowLeft'], 'Backspace', 'ab  cd\n'))
   test('Delete before img', gives('ab <img src="u.png"> cd\n', 'ab ', [], 'Delete', 'ab  cd\n'))
+  test('Backspace after a progress bar', gives('ab <progress value="3"></progress> cd\n', ' c', ['ArrowLeft', 'ArrowLeft'], 'Backspace', 'ab  cd\n'))
   test('a tag without the other one', gives('ab<sup>cd\n', 'c', ['ArrowLeft'], 'Backspace', 'abcd\n'))
   test('inside a br, one character goes', gives('ab<br>cd\n', 'ab', ['ArrowRight', 'ArrowRight'], 'Backspace', 'ab<r>cd\n'))
   test('an empty anchor stays when the text next to it is deleted', gives('ab<a id="x"></a>cd\n', 'ab', [], 'Backspace', 'a<a id="x"></a>cd\n'))
