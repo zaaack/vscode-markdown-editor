@@ -4,6 +4,8 @@
 
 	// List of extensions which should be recommended for users of this workspace.
 	"recommendations": [
-		"dbaeumer.vscode-eslint"
+		"dbaeumer.vscode-eslint",
+		// Shows the tests of test/ in the Testing view
+		"connor4312.nodejs-testing"
 	]
 }
