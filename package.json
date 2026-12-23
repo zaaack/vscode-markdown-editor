@@ -139,8 +139,9 @@
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/vscode": "~1.51.0",
-    "esbuild": "^0.28.0",
+    "esbuild": "^0.28.2",
     "foy": "^0.2.5",
+    "playwright-core": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3"
   }
