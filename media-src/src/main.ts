@@ -17,6 +17,7 @@ import 'vditor/dist/index.css'
 import { t, lang } from './lang'
 import { toolbar } from './toolbar'
 import { fixTableIr } from './fix-table-ir'
+import { fixMarkdown } from './fix-markdown'
 import { initSearch } from './search'
 import './main.css'
 
@@ -319,6 +320,7 @@ function initVditor(msg) {
     toolbarConfig: { pin: true },
     ...defaultOptions,
     after() {
+      fixMarkdown()
       fixDarkTheme()
       handleToolbarClick()
       fixTableIr()

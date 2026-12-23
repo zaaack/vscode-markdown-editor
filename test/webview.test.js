@@ -39,6 +39,52 @@ describe('GitHub alerts are saved as they were written', options, () => {
   test('caution', keeps('CAUTION'))
 })
 
+describe('pipes in the code of a table stay escaped', options, () => {
+  const keeps = (cell) =>
+    inEditor(`| a | b |\n| - | - |\n| ${cell} | end |\n`, async (editor) => {
+      const row = (markdown) => markdown.trimEnd().split('\n').slice(2)
+      assert.deepEqual(row(await editor.markdown()), [`| ${cell} | end |`])
+      // Typing refreshes the whole table, twice to check that nothing adds up
+      await editor.placeCaretAfter('end')
+      await editor.type('XY')
+      assert.deepEqual(row(await editor.lastEdit()), [`| ${cell} | endXY |`])
+      // Nothing may be lost either when going from one mode to the other
+      let end = 'endXY'
+      for (const mode of ['wysiwyg', 'ir', 'sv', 'wysiwyg', 'ir']) {
+        await editor.switchTo(mode)
+        assert.deepEqual(row(await editor.markdown()), [`| ${cell} | ${end} |`], mode)
+        if (mode === 'sv') continue
+        await editor.placeCaretAfter(end)
+        await editor.type('Z')
+        end += 'Z'
+        assert.deepEqual(row(await editor.lastEdit()), [`| ${cell} | ${end} |`], mode)
+      }
+    })
+  test('one pipe', keeps('`x \\| y`'))
+  test('several pipes', keeps('`x \\|\\| y \\| z`'))
+  test('after a backslash', keeps('`x \\\\| y`'))
+  test('after several backslashes', keeps('`x\\\\\\\\\\| y`'))
+  test('double backticks', keeps('``x \\| ` y``'))
+  test('in bold and in a link', keeps('**`x \\| y`** [`z \\| t`](u)'))
+  test('outside code', keeps('x \\| y $z \\| t$'))
+  test(
+    'typed inside the code',
+    inEditor('| a |\n| - |\n| `x` |\n', async (editor) => {
+      await editor.placeCaretAfter('x')
+      await editor.type(' | y')
+      assert.equal(await editor.lastEdit(), '| a        |\n| -------- |\n| `x \\| y` |\n')
+    })
+  )
+  test(
+    'code outside a table has no backslash',
+    inEditor('`x | y` end\n', async (editor) => {
+      await editor.placeCaretAfter('end')
+      await editor.type('X')
+      assert.equal(await editor.lastEdit(), '`x | y` endX\n')
+    })
+  )
+})
+
 describe('table buttons', options, () => {
   const gives = (button, expected) =>
     inEditor('| a | b |\n| - | - |\n| 1 | 2 |\n', async (editor) => {
