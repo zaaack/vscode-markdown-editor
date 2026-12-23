@@ -7,7 +7,7 @@
   "publisher": "zaaack",
   "private": true,
   "engines": {
-    "vscode": "^1.47.0"
+    "vscode": "^1.51.0"
   },
   "categories": [
     "Programming Languages",
@@ -137,11 +137,11 @@
     "pub": "foy build && npm version patch && vsce package && vsce publish && ovsx publish && git push origin main --tags"
   },
   "devDependencies": {
-    "@types/node": "^12.12.0",
-    "@types/vscode": "^1.47.0",
+    "@types/node": "^22.20.8",
+    "@types/vscode": "~1.51.0",
     "esbuild": "^0.28.0",
     "foy": "^0.2.5",
-    "ts-node": "9.1.1",
-    "typescript": "^4.2.2"
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3"
   }
 }
