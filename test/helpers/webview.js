@@ -82,8 +82,15 @@ async function openEditor(browser, files, markdown) {
     placeCaretAfter: (text) =>
       tab.evaluate(
         ([selector, text]) => {
+          const { currentMode, sv } = window.vditor.vditor
+          if (currentMode === 'sv') {
+            const at = sv.element.value.indexOf(text) + text.length
+            sv.element.focus()
+            sv.element.setSelectionRange(at, at)
+            return
+          }
           const walker = document.createTreeWalker(
-            document.querySelector(selector),
+            [...document.querySelectorAll(selector)].find((el) => el.offsetParent),
             NodeFilter.SHOW_TEXT
           )
           while (walker.nextNode()) {
@@ -95,9 +102,11 @@ async function openEditor(browser, files, markdown) {
           }
           throw new Error(`Text not found: ${text}`)
         },
-        [editor, text]
+        ['.vditor-reset[contenteditable]', text]
       ),
     type: (text) => tab.keyboard.type(text),
+    /** Switches to the "ir", "wysiwyg" or "sv" mode. */
+    switchTo: (mode) => tab.locator(`button[data-mode="${mode}"]`).dispatchEvent('click'),
     markdown: () => tab.evaluate(() => window.vditor.getValue()),
     /** Last content sent to VS Code to be written in the file. */
     lastEdit: async () => {

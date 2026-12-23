@@ -17,6 +17,8 @@ import 'vditor/dist/index.css'
 import { t, lang } from './lang'
 import { toolbar } from './toolbar'
 import { fixTableIr } from './fix-table-ir'
+import { fixMarkdown, setMarkdown } from './fix-markdown'
+import { fixUndo } from './fix-undo'
 import { initSearch } from './search'
 import './main.css'
 
@@ -264,7 +266,7 @@ function applyExternalContent(content: string) {
   const caret = root ? saveCaretOffset(root) : null
   const scrollEl = getScrollEl()
   const scrollTop = scrollEl ? scrollEl.scrollTop : 0
-  vditor.setValue(content)
+  setMarkdown(content)
   lastSentContent = content
   const newRoot = getIrEl()
   if (newRoot && caret !== null) {
@@ -312,13 +314,17 @@ function initVditor(msg) {
     height: '100%',
     minHeight: '100%',
     lang,
-    value: msg.content,
+    // The document is loaded in after(), once the converter is fixed
+    value: '',
     mode: 'ir',
     cache: { enable: false },
     toolbar,
     toolbarConfig: { pin: true },
     ...defaultOptions,
     after() {
+      fixMarkdown()
+      fixUndo()
+      setMarkdown(msg.content, true)
       fixDarkTheme()
       handleToolbarClick()
       fixTableIr()
