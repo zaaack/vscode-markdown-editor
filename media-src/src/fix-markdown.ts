@@ -1,5 +1,6 @@
 /**
- * Corrects the markdown that Vditor's converter (Lute) writes.
+ * Corrects the markdown that Vditor's converter (Lute) writes. The links lead to the bugs
+ * reported to Lute and Vditor: once one is fixed there, its correction can go.
  */
 import { removeInlineHtml, renderInlineHtml } from './inline-html'
 
@@ -8,6 +9,7 @@ import { removeInlineHtml, renderInlineHtml } from './inline-html'
  * Lute removes the backslash when it reads the code. In ir mode it does not put it back,
  * which breaks the row and drops the cells that no longer fit in the table. In wysiwyg
  * mode it does, unless the code has its own backslash there: `\\|` loses one each time.
+ * See https://github.com/88250/lute/issues/240
  */
 function escapePipesInTableCode(html: string): string {
   return html.replace(/<(t[dh])[\s>].*?<\/\1>/gs, (cell) => {
@@ -50,6 +52,7 @@ const markedBreaks = new RegExp(`${oneLine}|<br data-hard-break[^>]*>`, 'gs')
 /**
  * Lute shows a hard line break as `<br />`, but reads any `<br>` back as a simple line
  * break. Marks its own, to tell them from those that the browser adds while typing.
+ * See https://github.com/88250/lute/issues/241
  */
 function markHardBreaks(html: string): string {
   return html
@@ -133,6 +136,7 @@ const escapeEntities = (source: string) => source.replace(/&amp;/g, '&amp;amp;')
  * Lute decodes the source of html, code and formula blocks once too often when it reads the
  * editor: `&lt;` was saved as `<`, and `&nbsp;` as a space. The same goes for html tags in
  * the text in wysiwyg mode. In ir mode, the <code> of these has no type.
+ * See https://github.com/88250/lute/issues/245
  */
 const escapeSources = (html: string) =>
   html.replace(decodedTwice, (found, start: string, source: string) =>
@@ -147,6 +151,7 @@ const endOfPreview = '</pre></div>'
  * After the source of an html block, Lute writes the same html, for the preview. A tag that
  * is closed in another block, such as `<small>`, would then apply to all that follows it in
  * the editor, and be saved in the file with it. Closes the tags within each preview.
+ * See https://github.com/Vanessa219/vditor/issues/1959
  */
 function closePreviews(html: string): string {
   if (!html.includes('data-type="html-block"')) return html
@@ -250,6 +255,7 @@ function findSpacing(markdown: string) {
  * On every key press, Vditor moves all the link definitions and the footnotes to the end of
  * the document, and duplicates those of a quote or a list. Hides them from it: they stay in
  * place, and withDefinitions() gives them to the converter.
+ * See https://github.com/Vanessa219/vditor/issues/1958
  */
 function keepDefinitionsInPlace(element: HTMLElement) {
   const nothing = document.createDocumentFragment().querySelectorAll('*')
@@ -335,6 +341,7 @@ function cleanFootnotes(markdown: string, extraIndent: string): string {
 /**
  * Lute reads `[text][^1]` as a link to the definition `^1`, and drops the text, which may
  * be another footnote. Separates them during the conversion.
+ * See https://github.com/88250/lute/issues/242
  */
 function convertFootnotes(text: string, convert: (text: string) => string): string {
   if (!text.includes('[^') && !text.includes('data-type="footnotes-ref"')) return convert(text)
@@ -409,6 +416,7 @@ function protectCode(html: string, isIr: boolean): string {
     const text = code.replace(/^(?=.)[ \t]*(<wbr>)?[ \t]*$/gm, `$&${endOfBlankLine}`)
     if (!isIr || markers) return open + markers + start + text + end
     // In ir mode, it writes code marked by its indentation as plain text
+    // See https://github.com/88250/lute/issues/243
     const longest = Math.max(2, ...(code.match(/`+/g) || []).map((mark) => mark.length))
     const fence = '`'.repeat(longest + 1)
     const info = `<span class="vditor-ir__marker vditor-ir__marker--info" data-type="code-block-info">${indentedCode}</span>`
