@@ -133,6 +133,7 @@
     "watch": "foy watch",
     "start": "foy watch",
     "build": "tsc -p ./ && pnpm --filter media-src build",
+    "test": "tsc -p ./ && node --test \"test/*.test.js\"",
     "pub": "foy build && npm version patch && vsce package && vsce publish && ovsx publish && git push origin main --tags"
   },
   "devDependencies": {
