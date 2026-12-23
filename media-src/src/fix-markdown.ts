@@ -122,6 +122,23 @@ function restoreSoftBreaks(html: string): string {
   )
 }
 
+const decodedTwice =
+  /(<div [^>]*data-type="(?:html|code|math)-block"[^>]*>(?:<span[^>]*>(?:[^<]|<wbr>)*<\/span>)*<pre[^>]*><code[^>]*>|<code [^>]*data-type="html-inline"[^>]*>)([^]*?)(?=<\/code>)/g
+/** Code marked by its indentation, in ir mode: see protectCode(). */
+const indentedBlock = /^<div (?=[^>]*data-type="code-block")(?=[^>]*vditor-ir)[^>]*><pre/
+
+const escapeEntities = (source: string) => source.replace(/&amp;/g, '&amp;amp;')
+
+/**
+ * Lute decodes the source of html, code and formula blocks once too often when it reads the
+ * editor: `&lt;` was saved as `<`, and `&nbsp;` as a space. The same goes for html tags in
+ * the text in wysiwyg mode. In ir mode, the <code> of these has no type.
+ */
+const escapeSources = (html: string) =>
+  html.replace(decodedTwice, (found, start: string, source: string) =>
+    indentedBlock.test(start) ? found : start + escapeEntities(source)
+  )
+
 const htmlPreviews =
   /<div [^>]*data-type="html-block"[^>]*><pre[^>]*><code[^>]*>((?:[^<]|<wbr>)*)<\/code><\/pre><pre [^>]*__preview"[^>]*>/g
 const endOfPreview = '</pre></div>'
@@ -395,7 +412,7 @@ function protectCode(html: string, isIr: boolean): string {
     const longest = Math.max(2, ...(code.match(/`+/g) || []).map((mark) => mark.length))
     const fence = '`'.repeat(longest + 1)
     const info = `<span class="vditor-ir__marker vditor-ir__marker--info" data-type="code-block-info">${indentedCode}</span>`
-    return `${open}<span data-type="code-block-open-marker">${fence}</span>${info}${start}${text}${end}<span data-type="code-block-close-marker">${fence}</span>`
+    return `${open}<span data-type="code-block-open-marker">${fence}</span>${info}${start}${escapeEntities(text)}${end}<span data-type="code-block-close-marker">${fence}</span>`
   })
 }
 
@@ -593,7 +610,9 @@ export function fixMarkdown() {
 
   const fixInput = (html: string) =>
     writeHardBreaks(
-      restoreSoftBreaks(escapePipesInTableCode(separateDefinitions(removeInlineHtml(html))))
+      restoreSoftBreaks(
+        escapePipesInTableCode(separateDefinitions(escapeSources(removeInlineHtml(html))))
+      )
     )
 
   const fixOutput = (html: string, source: () => string) =>

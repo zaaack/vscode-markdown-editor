@@ -578,6 +578,47 @@ describe('html blocks do not spread to what follows (#110)', options, () => {
   )
 })
 
+describe('escaped characters are kept', options, () => {
+  test('tags and ampersands', keepsAll('<div>a &lt;b&gt; &amp; &quot;c&quot; & d</div>\n\nend\n'))
+  test('escaped twice', keepsAll('<div>a &amp;lt; &amp;amp;amp; b</div>\n\nend\n'))
+  test('spaces, symbols and numbers', keepsAll('<div>a&nbsp;b &copy; &#169; &#x3C;</div>\n\nend\n'))
+  test('attributes of a block', keepsAll('<div title="a &lt; b"><a href="u?a=1&amp;b=2">c</a></div>\n\nend\n'))
+  test('attributes in the text', keepsAll('a <span title="b &lt; c &amp;amp; d">e</span> end\n'))
+  test('url in the text', keepsAll('a <a href="u?a=1&amp;b=2">b</a> end\n'))
+  test('comment in the text', keepsAll('a <!-- &lt; --> end\n'))
+  test('in a table', keepsAll('| <span title="&lt;">a</span> |\n| --------------------------- |\n| b                           |\n\nend\n'))
+  test('in a list and in a quote', keepsAll('- end\n\n  <div>a &amp; b</div>\n\n> <div>c &lt; d</div>\n'))
+  test('title and content of a section', keepsAll('end\n\n<details>\n<summary>Q &amp; A &lt;x&gt;</summary>\n\na &lt; b\n\n</details>\n'))
+  test('section without empty lines', keepsAll('end\n\n<details>\n<summary>Q &amp; A</summary>\na &lt; b\n</details>\n'))
+  test('text, code and formulas in the text', keepsAll('# a &lt; b\n\na &lt; &amp; &nbsp; &copy; `&lt;` $b &lt; c$ end\n'))
+  test('code block', keepsAll('end\n\n```html\na &lt; &amp;amp; &nbsp; & < b\n```\n'))
+  for (const [name, block] of [
+    ['a code block', '```\na &lt; end &amp;\n```'],
+    ['a formula block', '$$\na &lt; end &amp;\n$$'],
+    ['an html block', '<div>\na &lt; end &amp;\n</div>'],
+  ]) {
+    test(`typing in ${name}`, inBoth(`${block}\n\nb\n`, async (editor, mode) => {
+      // The source is hidden until the block is clicked
+      await editor.page.locator(`.vditor-${mode}__preview`).first().click()
+      await editor.placeCaretAfter('end')
+      await editor.type(' &gt; Z')
+      assert.equal(await editor.lastEdit(), `${block.replace('end', 'end &gt; Z')}\n\nb\n`)
+    }))
+  }
+  test('code block in a list', keepsAll('- end\n\n  ```\n  &lt; &amp;\n  ```\n'))
+  test('formula block', keepsAll('end\n\n$$\na &lt; b &amp; c\n$$\n'))
+  test('front matter', keepsAll('---\na: "&lt; &amp;"\n---\nend\n'))
+  test(
+    'typing in the block',
+    inBoth('b\n\n<div>a &lt; c</div>\n', async (editor) => {
+      await editor.page.locator('div[data-type="html-block"] > pre:last-child:visible').click()
+      await editor.placeCaretAfter('<div>a')
+      await editor.type('XY')
+      assert.equal(await editor.lastEdit(), 'b\n\n<div>aXY &lt; c</div>\n')
+    })
+  )
+})
+
 describe('code marked by its indentation stays code', options, () => {
   /** In wysiwyg mode, Vditor writes it between ```. */
   const keepsInIr = (markdown) =>
@@ -592,6 +633,7 @@ describe('code marked by its indentation stays code', options, () => {
     })
   test('in the text', keepsInIr('end\n\n    a\n      b\n\n    c\n\nd\n'))
   test('typing in it', keepsInIr('a\n\n    b end\n      c\n\nd\n'))
+  test('with escaped characters', keepsInIr('end\n\n    &lt; &amp;amp; & <\n\nb\n'))
   test('with backticks', keepsInIr('end\n\n    ```\n    a\n    ```\n\nb\n'))
   test('in a list', keepsInIr('- end\n\n      a\n        b\n\n- c\n'))
   test('in a quote', keepsInIr('> end\n>\n>     a\n>\n>     b\n>\n> c\n'))
