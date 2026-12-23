@@ -220,7 +220,7 @@ class EditorPanel {
       EditorPanel.viewType,
       'markdown-editor',
       column || vscode.ViewColumn.One,
-      EditorPanel.getWebviewOptions(uri)
+      EditorPanel.getWebviewOptions(extensionUri, doc.uri)
     )
 
     EditorPanel.currentPanel = new EditorPanel(
@@ -232,22 +232,47 @@ class EditorPanel {
     )
   }
 
-  private static getFolders(): vscode.Uri[] {
-    const data = []
-    for (let i = 65; i <= 90; i++) {
-      data.push(vscode.Uri.file(`${String.fromCharCode(i)}:/`))
-    }
-    return data
+  /**
+   * Folders the webview may load local files from: the extension's own assets, and the
+   * places where the images of this Markdown file are expected to be.
+   *
+   * A project can set `imageSaveFolder` too, so only the user's own value may add a folder.
+   * The project's value still works inside the Markdown file's folder and the workspace.
+   */
+  static getLocalResourceRoots(
+    extensionUri: vscode.Uri,
+    uri: vscode.Uri
+  ): vscode.Uri[] {
+    const extraFolders =
+      EditorPanel.config.get<string[]>('additionalResourceFolders') || []
+    const userImageFolder =
+      EditorPanel.config.inspect<string>('imageSaveFolder')?.globalValue
+    const imageFolders = userImageFolder
+      ? [EditorPanel.getAssetsFolder(uri, userImageFolder)]
+      : []
+    return [
+      vscode.Uri.joinPath(extensionUri, 'media'),
+      vscode.Uri.file(NodePath.dirname(uri.fsPath)),
+      ...(vscode.workspace.workspaceFolders || []).map((folder) => folder.uri),
+      ...imageFolders
+        // Never the whole disk, e.g. `${projectRoot}/` without a workspace
+        .filter((folder) => NodePath.dirname(folder) !== folder)
+        .map((folder) => vscode.Uri.file(folder)),
+      ...extraFolders
+        .filter((folder) => NodePath.isAbsolute(folder))
+        .map((folder) => vscode.Uri.file(folder)),
+    ]
   }
 
   static getWebviewOptions(
-    uri?: vscode.Uri
+    extensionUri: vscode.Uri,
+    uri: vscode.Uri
   ): vscode.WebviewOptions & vscode.WebviewPanelOptions {
     return {
       // Enable javascript in the webview
       enableScripts: true,
 
-      localResourceRoots: [vscode.Uri.file("/"), ...this.getFolders()],
+      localResourceRoots: EditorPanel.getLocalResourceRoots(extensionUri, uri),
       retainContextWhenHidden: true,
       enableCommandUris: true,
       enableFindWidget: true,
@@ -563,10 +588,11 @@ class EditorPanel {
     )
   }
 
-  static getAssetsFolder(uri: vscode.Uri) {
-    const imageSaveFolder = (
-      EditorPanel.config.get<string>('imageSaveFolder') || 'assets'
-    )
+  static getAssetsFolder(
+    uri: vscode.Uri,
+    setting = EditorPanel.config.get<string>('imageSaveFolder') || 'assets'
+  ) {
+    const imageSaveFolder = setting
       .replace(
         '${projectRoot}',
         vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath || ''
@@ -701,7 +727,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     _token: vscode.CancellationToken
   ): Promise<void> {
     // Set webview options
-    webviewPanel.webview.options = this.getWebviewOptions()
+    webviewPanel.webview.options = this.getWebviewOptions(document.uri)
 
     // Init webview content
     const uri = document.uri
@@ -854,18 +880,10 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     })
   }
 
-  private static getFolders(): vscode.Uri[] {
-    const data = []
-    for (let i = 65; i <= 90; i++) {
-      data.push(vscode.Uri.file(`${String.fromCharCode(i)}:/`))
-    }
-    return data
-  }
-
-  private getWebviewOptions(): vscode.WebviewOptions & vscode.WebviewPanelOptions {
+  private getWebviewOptions(uri: vscode.Uri): vscode.WebviewOptions & vscode.WebviewPanelOptions {
     return {
       enableScripts: true,
-      localResourceRoots: [vscode.Uri.file('/'), ...MarkdownEditorProvider.getFolders()],
+      localResourceRoots: EditorPanel.getLocalResourceRoots(this.context.extensionUri, uri),
       retainContextWhenHidden: true,
       enableFindWidget: true,
     }
