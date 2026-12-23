@@ -20,6 +20,7 @@ import { fixTableIr } from './fix-table-ir'
 import { fixMarkdown, setMarkdown } from './fix-markdown'
 import { fixUndo } from './fix-undo'
 import { editInlineHtml } from './inline-html'
+import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
 import './main.css'
 
@@ -325,6 +326,7 @@ function initVditor(msg) {
     after() {
       fixMarkdown()
       fixUndo()
+      handleColorKeys()
       editInlineHtml()
       setMarkdown(msg.content, true)
       fixDarkTheme()

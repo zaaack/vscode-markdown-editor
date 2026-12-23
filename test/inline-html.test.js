@@ -159,13 +159,13 @@ describe('the tags are shown around the caret', options, () => {
   )
   test(
     'changing a style',
-    inBoth('a <span style="color:red">b</span> c\n', async (editor) => {
+    inBoth('a <span style="font-size:30px">b</span> c\n', async (editor) => {
       await editor.placeCaretAfter('b')
-      await editor.placeCaretAfter('color:red')
-      await press(editor, 'Backspace', 'Backspace', 'Backspace')
-      await editor.type('blue')
-      assert.equal(await editor.lastEdit(), 'a <span style="color:blue">b</span> c\n')
-      assert.equal(await styleOf(editor, 'b', 'color'), 'rgb(0, 0, 255)')
+      await editor.placeCaretAfter('font-size:30')
+      await press(editor, 'Backspace', 'Backspace')
+      await editor.type('25')
+      assert.equal(await editor.lastEdit(), 'a <span style="font-size:25px">b</span> c\n')
+      assert.equal(await styleOf(editor, 'b', 'fontSize'), '25px')
     })
   )
   test(

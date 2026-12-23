@@ -16,7 +16,7 @@ import {
 
 /** Tags that apply to the text up to their closing tag. The others are left to Vditor. */
 const pairedTags = new Set(
-  ['a', 'b', 'del', 'i', 'ins', 'kbd', 'mark', 'meter', 'progress', 'small', 'span', 'sub', 'sup', 'u']
+  ['a', 'b', 'del', 'font', 'i', 'ins', 'kbd', 'mark', 'meter', 'progress', 'small', 'span', 'sub', 'sup', 'u']
 )
 /** Paired tags that show a bar in place of their text. */
 const barTags = new Set(['meter', 'progress'])
@@ -35,15 +35,20 @@ const textStyles = [
 const imageStyles = ['width', 'height']
 const imageAttributes = ['src', 'alt', 'title', 'width', 'height']
 
-const tagSelector = '[data-type="html-inline"]'
+export const tagSelector = '[data-type="html-inline"]'
 /** On the element added around the text of a pair, with the name of the tag. */
-const contentAttribute = 'data-html-content'
+export const contentAttribute = 'data-html-content'
 /** On the elements added after a `<br>`, an `<img>` or a bar, to show what they render. */
 const resultAttribute = 'data-html-result'
 /** On the tags: "rendered", or "raw" if they miss the other tag of the pair. */
-const stateAttribute = 'data-html-tag'
+export const stateAttribute = 'data-html-tag'
 /** On the rendered tags that are shown, as the caret is there. */
 const shownAttribute = 'data-html-shown'
+/**
+ * On the tags that only set colors. They are never shown, as the palette changes them: the
+ * caret goes over them, see color-keys.ts.
+ */
+export const colorAttribute = 'data-html-color'
 
 interface Pair {
   open: Element
@@ -53,7 +58,7 @@ interface Pair {
 /** Source of a tag, without the zero-width spaces that Vditor adds. */
 const sourceOf = (tag: Element) => tag.textContent.replace(/\u200b/g, '')
 
-function parseTag(tag: Element) {
+export function parseTag(tag: Element) {
   const [, slash, name] = sourceOf(tag).match(/^<(\/?)([a-z][a-z\d]*)(?:[\s/][^]*)?>$/i) || []
   return { name: name?.toLowerCase() || '', isClosing: slash === '/' }
 }
@@ -63,9 +68,9 @@ const isPaired = (tag: Element, name: string) =>
 
 const isTag = (node: Node): node is Element =>
   node instanceof Element && node.matches(tagSelector)
-const isContent = (node: Node): node is Element =>
+export const isContent = (node: Node): node is Element =>
   node instanceof Element && node.hasAttribute(contentAttribute)
-const isResult = (node: Node): node is Element =>
+export const isResult = (node: Node): node is Element =>
   node instanceof Element && node.hasAttribute(resultAttribute)
 
 /** Matches the tags that are directly in `parent`. */
@@ -88,11 +93,11 @@ function findPairs(parent: Node): Pair[] {
   return pairs
 }
 
-const findPairOf = (tag: Element): Pair | undefined =>
+export const findPairOf = (tag: Element): Pair | undefined =>
   findPairs(tag.parentNode).find(({ open, close }) => open === tag || close === tag)
 
 /** The pair around the text of `content`, unless its tags have just been deleted. */
-const findPairAround = (content: Element): Pair | undefined =>
+export const findPairAround = (content: Element): Pair | undefined =>
   findPairs(content.parentNode).find(
     ({ open, close }) =>
       open.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING &&
@@ -110,18 +115,35 @@ function copyStyle(tag: Element, target: HTMLElement, allowed: string[]) {
 }
 
 /** Reads the source of a tag. In a template, nothing is loaded nor run. */
-function readTag(tag: Element): Element | null {
+export function readTag(tag: Element): Element | null {
   const template = document.createElement('template')
   template.innerHTML = sourceOf(tag)
   return template.content.firstElementChild
 }
 
-function renderPair({ open, close }: Pair) {
+function setsOnlyColors(source: Element | null): boolean {
+  if (!(source instanceof HTMLElement) || !['span', 'font', 'mark'].includes(source.localName)) return false
+  const { style } = source
+  const isFontColor = ({ name }: Attr) => name === 'color' && source.localName === 'font'
+  const attributes = Array.from(source.attributes).filter((attribute) => !isFontColor(attribute))
+  if (attributes.some(({ name }) => name !== 'style')) return false
+  if (Array.from(style).some((name) => name !== 'color' && !name.startsWith('background'))) return false
+  if (!['', 'none', 'initial'].includes(style.backgroundImage)) return false
+  return source.localName === 'mark' || source.hasAttribute('color') || !!(style.color || style.backgroundColor)
+}
+
+export function renderPair({ open, close }: Pair) {
   const { name } = parseTag(open)
   const source = readTag(open)
+  // Not while a tag is being typed, nor in the title of a section, where the palette has no effect
+  const isEdited = [open, close].some((tag) => tag.querySelector('wbr') || tag.hasAttribute(sourceAttribute))
+  if (!isEdited && setsOnlyColors(source)) {
+    for (const tag of [open, close]) tag.setAttribute(colorAttribute, '')
+  }
   const content = document.createElement('span')
   content.setAttribute(contentAttribute, name)
   if (source) {
+    if (name === 'font') content.style.color = source.getAttribute('color') || ''
     copyStyle(source, content, textStyles)
     const href = name === 'a' && source.getAttribute('href')
     if (href) content.dataset.htmlHref = href
@@ -168,6 +190,13 @@ export function renderInlineHtml(html: string): string {
     tag.setAttribute(stateAttribute, isVoid || paired.has(tag) ? 'rendered' : 'raw')
   }
   pairs.forEach(renderPair)
+  // The caret would also stop at the zero-width spaces between the hidden tags
+  template.content.querySelectorAll(`[${colorAttribute}]`).forEach((tag) => {
+    for (const side of ['previousSibling', 'nextSibling'] as const) {
+      const node = tag[side]?.nodeName === 'WBR' ? tag[side][side] : tag[side]
+      if (node instanceof Text && isBlank(node.data)) node.remove()
+    }
+  })
   return template.innerHTML
 }
 
@@ -182,8 +211,7 @@ export function removeInlineHtml(html: string): string {
     .querySelectorAll(`[${contentAttribute}]`)
     .forEach((element) => element.replaceWith(...element.childNodes))
   content.querySelectorAll(`[${stateAttribute}]`).forEach((tag) => {
-    tag.removeAttribute(stateAttribute)
-    tag.removeAttribute(shownAttribute)
+    for (const name of [stateAttribute, shownAttribute, colorAttribute]) tag.removeAttribute(name)
   })
   removeSections(content)
   return template.innerHTML
@@ -215,40 +243,52 @@ function isSkipped(node: Node, isBefore: boolean): boolean {
   return node.nodeName === 'WBR' || isTransparent(node)
 }
 
-/**
- * The tag that touches a collapsed `range`, before or after it. `isInside` tells that the
- * caret is between two characters of its source.
- */
-function findTagBeside(range: Range, isBefore: boolean): { tag: Element; isInside: boolean } | undefined {
+interface Beside {
+  /** What the caret touches, or null at the end of the text around it. */
+  node: Node | null
+  /** Whether the caret is between two characters of the source of a tag. */
+  isInside: boolean
+  /** The hidden color tags between the caret and `node`. */
+  colorTags: Element[]
+}
+
+/** What touches a collapsed `range`, before or after it. */
+export function findBeside(range: Range, isBefore: boolean): Beside {
+  const colorTags: Element[] = []
+  const found = (node: Node | null, isInside = false) => ({ node, isInside, colorTags })
   let { startContainer: node, startOffset: offset } = range
   const element = node instanceof Element ? node : node.parentElement
   const current = element?.closest(tagSelector)
   let next: Node | null
   if (current) {
-    if (!isBlank(textBeside(current, node, offset, isBefore))) {
-      return { tag: current, isInside: !isBlank(textBeside(current, node, offset, !isBefore)) }
+    if (current.hasAttribute(colorAttribute)) {
+      colorTags.push(current)
+    } else if (!isBlank(textBeside(current, node, offset, isBefore))) {
+      return found(current, !isBlank(textBeside(current, node, offset, !isBefore)))
     }
     node = current
     next = isBefore ? current.previousSibling : current.nextSibling
   } else if (node instanceof Element) {
     next = node.childNodes[isBefore ? offset - 1 : offset] || null
     if (!next) {
-      if (!isTransparent(node)) return undefined
+      if (!isTransparent(node)) return found(null)
       next = isBefore ? node.previousSibling : node.nextSibling
     }
   } else {
     const text = isBefore ? node.textContent.slice(0, offset) : node.textContent.slice(offset)
-    if (!isBlank(text)) return undefined
+    if (!isBlank(text)) return found(node)
     next = isBefore ? node.previousSibling : node.nextSibling
   }
   while (true) {
     if (!next) {
       // Only the text of a pair is transparent: `**` is between bold text and what follows
       const parent = node.parentElement
-      if (!parent || !isTransparent(parent)) return undefined
+      if (!parent || !isTransparent(parent)) return found(null)
       node = parent
     } else if (isTag(next)) {
-      return { tag: next, isInside: false }
+      if (!next.hasAttribute(colorAttribute)) return found(next)
+      colorTags.push(next)
+      node = next
     } else if (isTransparent(next) && next.hasChildNodes()) {
       next = isBefore ? next.lastChild : next.firstChild
       node = next
@@ -256,10 +296,30 @@ function findTagBeside(range: Range, isBefore: boolean): { tag: Element; isInsid
     } else if (isSkipped(next, isBefore)) {
       node = next
     } else {
-      return undefined
+      return found(next)
     }
     next = isBefore ? node.previousSibling : node.nextSibling
   }
+}
+
+/** The same place in the text as a collapsed `range`, on the other side of the color tags. */
+export function moveOverColorTags(range: Range, isBefore: boolean): Range {
+  const { node, colorTags } = findBeside(range, isBefore)
+  const last = colorTags[colorTags.length - 1]
+  const caret = range.cloneRange()
+  // Recording an undo step cuts the text at the caret, and may leave it in an empty part
+  const isMoved = !!last || (node instanceof Text && node !== range.startContainer)
+  if (!isMoved) return caret
+  if (node instanceof Text) caret.setStart(node, isBefore ? node.data.replace(/\u200b+$/, '').length : 0)
+  else if (isBefore) caret.setStartBefore(last)
+  else caret.setStartAfter(last)
+  caret.collapse(true)
+  return caret
+}
+
+function findTagBeside(range: Range, isBefore: boolean): { tag: Element; isInside: boolean } | undefined {
+  const { node, isInside } = findBeside(range, isBefore)
+  return node && isTag(node) ? { tag: node, isInside } : undefined
 }
 
 /** The tags to show for the current selection. */
@@ -303,7 +363,7 @@ function updateShownTags(root: Element) {
     if (!shown.has(tag)) tag.removeAttribute(shownAttribute)
   })
   shown.forEach((tag) => {
-    const isHidden = !tag.hasAttribute(shownAttribute)
+    const isHidden = !tag.hasAttribute(shownAttribute) && !tag.hasAttribute(colorAttribute)
     if (isHidden && tag.hasAttribute(stateAttribute)) tag.setAttribute(shownAttribute, '')
   })
 }
@@ -313,25 +373,26 @@ function showSeparatedTags(root: Element) {
   root.querySelectorAll(`[${stateAttribute}='rendered']`).forEach((tag) => {
     if (voidTags.has(parseTag(tag).name) || findPairOf(tag)) return
     tag.setAttribute(stateAttribute, 'raw')
+    tag.removeAttribute(colorAttribute)
     if (isResult(tag.nextSibling)) tag.nextSibling.remove()
     if (isContent(tag.nextSibling)) tag.nextSibling.replaceWith(...tag.nextSibling.childNodes)
   })
 }
 
-function placeCaret(range: Range) {
+export function placeCaret(range: Range) {
   const selection = window.getSelection()
   selection.removeAllRanges()
   selection.addRange(range)
 }
 
 /** Lets Vditor refresh the block, record the undo step and save. */
-function notifyDeletion(root: Element) {
+export function notifyDeletion(root: Element) {
   const init = { bubbles: true, inputType: 'deleteContentBackward' }
   root.dispatchEvent(new InputEvent('input', init))
 }
 
 /** Removes tags, and what they render. The text of a pair stays. */
-function removeTags(tags: Element[]) {
+export function removeTags(tags: Element[]) {
   for (const tag of tags) {
     const next = tag.nextSibling
     if (isResult(next)) next.remove()
@@ -401,6 +462,19 @@ const textOfPair = ({ open, close }: Pair) => {
   return { text: range.toString(), hasImage: !!range.cloneContents().querySelector('img') }
 }
 
+/** The selection, if it is in `root`. */
+export function getRangeIn(root: Element): Range | null {
+  const selection = window.getSelection()
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null
+  if (!range || !root.contains(range.commonAncestorContainer)) return null
+  // Recording an undo step leaves an empty node in the selection, which has no other effect
+  const isEmpty = !range.toString() && !range.cloneContents().querySelector('br, img, p, li')
+  if (!isEmpty) return range
+  const caret = range.cloneRange()
+  caret.collapse(true)
+  return caret
+}
+
 function handleEvents(root: HTMLElement) {
   const editor = root.parentElement
   /** Pairs around the caret that have a text, before it is deleted. */
@@ -409,17 +483,7 @@ function handleEvents(root: HTMLElement) {
   /** The html link under the mouse, if it is not being edited. */
   let pressedLink: Element | null = null
 
-  const getRange = () => {
-    const selection = window.getSelection()
-    const range = selection?.rangeCount ? selection.getRangeAt(0) : null
-    if (!range || !root.contains(range.commonAncestorContainer)) return null
-    // Recording an undo step leaves an empty node in the selection, which has no other effect
-    const isEmpty = !range.toString() && !range.cloneContents().querySelector('br, img, p, li')
-    if (!isEmpty) return range
-    const caret = range.cloneRange()
-    caret.collapse(true)
-    return caret
-  }
+  const getRange = () => getRangeIn(root)
   const beforeDeletion = () => {
     const range = getRange()
     if (!range) return

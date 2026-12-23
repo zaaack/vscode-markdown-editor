@@ -37,4 +37,35 @@ const press = async (editor, ...keys) => {
   for (const key of keys) await editor.page.keyboard.press(key)
 }
 
-module.exports = { shown, styleOf, press }
+/** Selects from the start of the text `from` to the end of the text `to`. */
+const select = (editor, from, to = from) =>
+  editor.page.evaluate(([from, to]) => {
+    const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+    element.focus()
+    if (currentMode === 'sv') {
+      const start = element.value.indexOf(from)
+      element.setSelectionRange(start, element.value.indexOf(to, start) + to.length)
+      return
+    }
+    const find = (text) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) {
+        const at = walker.currentNode.data.indexOf(text)
+        if (at >= 0 && !walker.currentNode.parentElement.closest('[data-type="html-inline"]')) {
+          return [walker.currentNode, at]
+        }
+      }
+      throw new Error(`Text not found: ${text}`)
+    }
+    const [start, at] = find(from)
+    const [end, endAt] = find(to)
+    getSelection().setBaseAndExtent(start, at, end, endAt + to.length)
+  }, [from, to])
+
+/** Clicks for real, which would lose the selection if the buttons took the focus. */
+const pick = async (editor, kind, color) => {
+  await editor.page.click(`.vditor-toolbar button[data-type="text-${kind}"]`)
+  await editor.page.click(`.vmd-palette button[data-color="${color}"]`)
+}
+
+module.exports = { shown, styleOf, press, select, pick }
