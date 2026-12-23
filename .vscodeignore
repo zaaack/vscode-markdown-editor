@@ -3,6 +3,7 @@
 media-src
 node_modules
 src
+test
 .gitignore
 tsconfig.json
 webpack.config.js
