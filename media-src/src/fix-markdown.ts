@@ -281,6 +281,19 @@ function cleanFootnotes(markdown: string, extraIndent: string): string {
   return lines.join('\n')
 }
 
+/**
+ * Lute reads `[text][^1]` as a link to the definition `^1`, and drops the text, which may
+ * be another footnote. Separates them during the conversion.
+ */
+function convertFootnotes(text: string, convert: (text: string) => string): string {
+  if (!text.includes('[^') && !text.includes('data-type="footnotes-ref"')) return convert(text)
+  const separator = '\ue002'
+  // In the editor there may be tags between the two, and footnotes are <sup> elements
+  const between =
+    /(\]|<\/sup>)((?:\u200b|<wbr>|<\/?(?:span|strong|em|s|mark)(?:\s[^>]*)?>)*)(?=\[\^|<sup [^>]*data-type="footnotes-ref")/g
+  return convert(text.replace(between, `$1$2${separator}`)).replace(/\ue002|%EE%80%82/gi, '')
+}
+
 /** Shift+Enter: Vditor adds a line feed, which markdown does not render as a line break. */
 function insertHardBreak(event: KeyboardEvent) {
   if (event.key !== 'Enter' || !event.shiftKey || event.isComposing) return
@@ -343,14 +356,14 @@ export function fixMarkdown() {
   wrap(['Md2VditorIRDOM', 'Md2VditorDOM'], (markdown, convert) => {
     // The first hard break may be pasted, or typed in sv mode
     hardBreak = hardBreak || findHardBreak(markdown)
-    return fixOutput(convert(markdown), () =>
+    return fixOutput(convertFootnotes(markdown, convert), () =>
       withoutCodeBlocks(markdown.replace(/\r\n/g, '\n'))
     )
   })
   // Refresh of the current block on every key press
   const wrapRefresh = (name: string, toMarkdown: string) =>
     wrap([name], (html, convert) =>
-      fixOutput(withDefinitions(html, (html) => convert(fixInput(html))), () => {
+      fixOutput(withDefinitions(html, (html) => convertFootnotes(fixInput(html), convert)), () => {
         // Existing definitions, with the caret, then those just typed as a paragraph
         const existing = [...html.matchAll(definitionBlocks)].map((block) => readText(block[2]))
         const others = lute[toMarkdown](html.replace(definitionBlocks, ''))
@@ -359,7 +372,10 @@ export function fixMarkdown() {
     )
   wrapRefresh('SpinVditorIRDOM', 'VditorIRDOM2Md')
   wrapRefresh('SpinVditorDOM', 'VditorDOM2Md')
-  wrap(['VditorIRDOM2HTML', 'VditorDOM2HTML'], (html, convert) => convert(fixInput(html)))
+  wrap(['VditorIRDOM2HTML', 'VditorDOM2HTML'], (html, convert) =>
+    convertFootnotes(fixInput(html), convert)
+  )
+  wrap(['Md2HTML'], convertFootnotes)
   wrap(['VditorIRDOM2Md'], (html, convert) => cleanFootnotes(convert(fixInput(html)), ''))
   wrap(['VditorDOM2Md'], (html, convert) => cleanFootnotes(convert(fixInput(html)), '   '))
 }

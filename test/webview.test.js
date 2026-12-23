@@ -374,6 +374,59 @@ describe('link definitions and footnotes stay in place', options, () => {
   )
 })
 
+describe('text in brackets before a footnote is kept', options, () => {
+  const notes = '\n\n[^1]: one\n\n[^2]: two\n\n[^3]: three\n'
+  test('two footnotes', keepsAll('a[^1][^2] end' + notes))
+  test('three footnotes', keepsAll('a[^1][^2][^3] end' + notes))
+  test('typing right after', keepsAll('a end[^1][^2]' + notes))
+  test('text', keepsAll('a [text][^1] end' + notes))
+  test('unknown footnote', keepsAll('a[^9][^1] end' + notes))
+  test('link', keepsAll('a[b](u)[^1][^2] end' + notes))
+  test('reference link', keepsAll('a[b][r][^1][^2] end' + notes + '\n[r]: u\n'))
+  test('in bold', keepsAll('**a[^1][^2]** end' + notes))
+  test('in a list', keepsAll('- a[^1][^2] end\n- b' + notes))
+  test('in code', keepsAll('`[^1][^2]` end\n\n```\n[^1][^2]\n```' + notes))
+  test('in another footnote', keepsAll('a[^3] end\n\n[^1]: one\n\n[^2]: two\n\n[^3]: b[^1][^2]\n'))
+  test(
+    'in a table',
+    inEditor('| a[^1][^2] | end |\n| - | - |\n| b | c |' + notes, async (editor) => {
+      for (const mode of ['ir', ...modes]) {
+        await editor.switchTo(mode)
+        assert.match(await editor.markdown(), /^\| a\[\^1\]\[\^2\] \| end/, mode)
+      }
+    })
+  )
+  test(
+    'typed',
+    inEditor('end' + notes, async (editor) => {
+      for (const mode of ['ir', 'wysiwyg']) {
+        await editor.page.evaluate((text) => window.vditor.setValue(text), 'end' + notes)
+        await editor.switchTo(mode)
+        await editor.placeCaretAfter('end')
+        await editor.type('[^1][^2] b')
+        assert.equal(await editor.lastEdit(), 'end[^1][^2] b' + notes, mode)
+        const shown = `.vditor-${mode} [data-type="footnotes-ref"]`
+        assert.equal(await editor.page.locator(shown).count(), 2, mode)
+      }
+    })
+  )
+  test(
+    'in the preview',
+    inEditor('a[^1][^2]' + notes, async (editor) => {
+      const count = () =>
+        editor.page.evaluate(() => {
+          const { vditor } = window
+          const inEditor = vditor.getHTML()
+          const fromText = vditor.vditor.lute.Md2HTML(vditor.getValue())
+          return [inEditor, fromText].map((html) => html.split('id="footnotes-ref-').length - 1)
+        })
+      assert.deepEqual(await count(), [2, 2])
+      await editor.switchTo('wysiwyg')
+      assert.deepEqual(await count(), [2, 2])
+    })
+  )
+})
+
 test(
   'no empty space appears when typing after a click',
   options,
