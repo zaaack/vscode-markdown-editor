@@ -1,45 +1,7 @@
 // Editor features that depend on Vditor, jQuery and user-event, checked in a real browser.
 const assert = require('node:assert/strict')
-const { describe, test, before, after } = require('node:test')
-const { launchBrowser, buildWebview, openEditor } = require('./helpers/webview')
-
-let browser
-let files
-before(async () => {
-  ;[browser, files] = await Promise.all([launchBrowser(), buildWebview()])
-})
-after(() => browser?.close())
-
-const options = { concurrency: true, timeout: 60000 }
-
-/** Opens `markdown` in its own page and runs `check` on it. */
-const inEditor = (markdown, check) => async (t) => {
-  if (!browser) return t.skip('no Chrome, Edge or Playwright browser installed')
-  const editor = await openEditor(browser, files, markdown)
-  try {
-    await check(editor)
-  } finally {
-    await editor.close()
-  }
-}
-
-const modes = ['wysiwyg', 'ir', 'sv', 'wysiwyg', 'ir']
-
-/** Checks that `markdown` stays as is when typing after "end" and changing mode. */
-const keepsAll = (markdown) =>
-  inEditor(markdown, async (editor) => {
-    assert.equal(await editor.markdown(), markdown)
-    let end = 'end'
-    for (const mode of ['ir', ...modes]) {
-      await editor.switchTo(mode)
-      assert.equal(await editor.markdown(), markdown.replace('end', end), mode)
-      if (mode === 'sv') continue
-      await editor.placeCaretAfter(end)
-      await editor.type('Z')
-      end += 'Z'
-      assert.equal(await editor.lastEdit(), markdown.replace('end', end), mode)
-    }
-  })
+const { describe, test } = require('node:test')
+const { inEditor, keepsAll, modes, options } = require('./helpers/in-editor')
 
 // The names are written out in full: VS Code's Testing view reads them from the source.
 
@@ -182,7 +144,7 @@ describe('a simple line break is shown as a space', options, () => {
       const tops = []
       while (walker.nextNode()) {
         const { data, parentElement } = walker.currentNode
-        if (!data.trim() || parentElement.closest('.vditor-ir__marker')) continue
+        if (!data.trim() || parentElement.closest('.vditor-ir__marker, [data-html-tag]')) continue
         range.selectNodeContents(walker.currentNode)
         for (const { top } of range.getClientRects()) {
           if (tops.every((other) => Math.abs(other - top) > 10)) tops.push(top)

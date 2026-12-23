@@ -210,3 +210,77 @@ body.vmd-table-nowrap .vditor-reset table th {
   + :not([data-type='link-ref-defs-block']):not(#fix-table-ir-wrapper) {
   margin-top: 16px;
 }
+
+/* ── Html tags in the text, see inline-html.ts ──────────────────────────── */
+/* Same as the markers of Vditor: with `display: none`, the caret would jump over the tags */
+.vditor .vditor-wysiwyg code[data-html-tag='rendered']:not([data-html-shown]),
+.vditor .vditor-ir [data-html-tag='rendered']:not([data-html-shown]) > code.vditor-ir__marker {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  padding: 0 !important;
+  overflow: hidden;
+}
+.vditor .vditor-wysiwyg code[data-html-shown],
+.vditor .vditor-ir [data-html-shown] > code.vditor-ir__marker,
+.vditor .vditor-ir [data-html-tag='raw'] > code.vditor-ir__marker {
+  display: inline;
+  width: auto;
+  height: auto;
+  padding: 0 !important;
+  visibility: visible;
+  background: none !important;
+  color: var(--second-color);
+}
+[data-html-content='sup'],
+[data-html-content='sub'] {
+  font-size: 75%;
+  line-height: 0;
+}
+[data-html-content='sup'] {
+  vertical-align: super;
+}
+[data-html-content='sub'] {
+  vertical-align: sub;
+}
+[data-html-content='small'] {
+  font-size: smaller;
+}
+[data-html-content='b'] {
+  font-weight: bolder;
+}
+[data-html-content='i'] {
+  font-style: italic;
+}
+[data-html-content='u'],
+[data-html-content='ins'] {
+  text-decoration: underline;
+}
+[data-html-content='del'] {
+  text-decoration: line-through;
+}
+[data-html-content='mark'] {
+  background-color: #ff0;
+  color: #000;
+}
+/* Same as the <kbd> of Vditor's preview */
+[data-html-content='kbd'] {
+  padding: 3px 5px;
+  font: 11px Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+  line-height: 10px;
+  color: #24292e;
+  vertical-align: middle;
+  background-color: #fafbfc;
+  border: solid 1px #d1d5da;
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 0 #d1d5da;
+}
+[data-html-href] {
+  color: var(--ir-bracket-color, #4285f4);
+  text-decoration: underline;
+  cursor: pointer;
+}
+img[data-html-result] {
+  max-width: 100%;
+  cursor: pointer;
+}

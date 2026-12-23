@@ -19,6 +19,7 @@ import { toolbar } from './toolbar'
 import { fixTableIr } from './fix-table-ir'
 import { fixMarkdown, setMarkdown } from './fix-markdown'
 import { fixUndo } from './fix-undo'
+import { editInlineHtml } from './inline-html'
 import { initSearch } from './search'
 import './main.css'
 
@@ -324,6 +325,7 @@ function initVditor(msg) {
     after() {
       fixMarkdown()
       fixUndo()
+      editInlineHtml()
       setMarkdown(msg.content, true)
       fixDarkTheme()
       handleToolbarClick()

@@ -1,6 +1,7 @@
 /**
  * Corrects the markdown that Vditor's converter (Lute) writes.
  */
+import { removeInlineHtml, renderInlineHtml } from './inline-html'
 
 /**
  * In a table, a `|` splits the cell even inside inline code, so it must be written `\|`.
@@ -101,8 +102,8 @@ function markSoftBreaks(html: string): string {
       range.selectNodeContents(block)
       range.setStartAfter(lineFeed)
       const isLast = !range.toString().trim() && !range.cloneContents().querySelector('img')
-      // After a <br> tag or the title of a GitHub alert, there is a real line break
-      if (isLast || /(<br\s*\/?>|^\s*\[!\w+\])\s*$/i.test(before)) continue
+      // After the title of a GitHub alert, there is a real line break
+      if (isLast || /^\s*\[!\w+\]\s*$/i.test(before)) continue
       const mark = document.createElement('span')
       mark.dataset.softBreak = ''
       lineFeed.replaceWith(mark)
@@ -559,11 +560,15 @@ export function fixMarkdown() {
   }
 
   const fixInput = (html: string) =>
-    writeHardBreaks(restoreSoftBreaks(escapePipesInTableCode(separateDefinitions(html))))
+    writeHardBreaks(
+      restoreSoftBreaks(escapePipesInTableCode(separateDefinitions(removeInlineHtml(html))))
+    )
 
   const fixOutput = (html: string, source: () => string) =>
-    markSoftBreaks(
-      markHardBreaks(restoreDefinitions(removeTitleOfImageReferences(html), source))
+    renderInlineHtml(
+      markSoftBreaks(
+        markHardBreaks(restoreDefinitions(removeTitleOfImageReferences(html), source))
+      )
     )
 
   wrap(['Md2VditorIRDOM', 'Md2VditorDOM'], (markdown, convert) => {
