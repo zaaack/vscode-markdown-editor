@@ -90,6 +90,15 @@
           "default": "assets",
           "description": "Save images to which folder when upload in markdown, default relative to the markdown file, you can set to project root via `${projectRoot}/assets`."
         },
+        "markdown-editor.additionalResourceFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "description": "Absolute paths of extra folders the editor may load local images from. By default it can only read the folder of the markdown file, the opened workspace folders and the image save folder. Reopen the editor to apply."
+        },
         "markdown-editor.useVscodeThemeColor": {
           "type": "boolean",
           "default": true,
