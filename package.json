@@ -7,7 +7,7 @@
   "publisher": "zaaack",
   "private": true,
   "engines": {
-    "vscode": "^1.47.0"
+    "vscode": "^1.51.0"
   },
   "categories": [
     "Programming Languages",
@@ -90,6 +90,15 @@
           "default": "assets",
           "description": "Save images to which folder when upload in markdown, default relative to the markdown file, you can set to project root via `${projectRoot}/assets`."
         },
+        "markdown-editor.additionalResourceFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "description": "Absolute paths of extra folders the editor may load local images from. By default it can only read the folder of the markdown file, the opened workspace folders and the image save folder from your user settings. Reopen the editor to apply."
+        },
         "markdown-editor.useVscodeThemeColor": {
           "type": "boolean",
           "default": true,
@@ -98,7 +107,27 @@
         "markdown-editor.showLineNumbers": {
           "type": "boolean",
           "default": true,
-          "description": "Show line numbers in the left gutter of the markdown editor."
+          "description": "Show the line numbers of the file on the left, in all modes. In the instant rendering and WYSIWYG modes, each block has the number of its first line. Reopen the editor to apply."
+        },
+        "markdown-editor.syncScroll": {
+          "type": "boolean",
+          "default": true,
+          "description": "Scroll the editor together with the text and diff views of the same file. The markdown previews follow too, as long as one of these views is visible."
+        },
+        "markdown-editor.stickyScroll": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Same as `editor.stickyScroll.enabled`.",
+            "Always.",
+            "Never."
+          ],
+          "default": "auto",
+          "description": "Keep the headings of the current section at the top of the editor, in the instant rendering and WYSIWYG modes. `editor.stickyScroll.maxLineCount` is the highest number of headings. Reopen the editor to apply."
         },
         "markdown-editor.defaultOpenOutline": {
           "type": "boolean",
@@ -124,14 +153,16 @@
     "watch": "foy watch",
     "start": "foy watch",
     "build": "tsc -p ./ && pnpm --filter media-src build",
+    "test": "tsc -p ./ && node --test \"test/*.test.js\"",
     "pub": "foy build && npm version patch && vsce package && vsce publish && ovsx publish && git push origin main --tags"
   },
   "devDependencies": {
-    "@types/node": "^12.12.0",
-    "@types/vscode": "^1.47.0",
-    "esbuild": "^0.28.0",
+    "@types/node": "^22.20.8",
+    "@types/vscode": "~1.51.0",
+    "esbuild": "^0.28.2",
     "foy": "^0.2.5",
-    "ts-node": "9.1.1",
-    "typescript": "^4.2.2"
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3"
   }
 }
