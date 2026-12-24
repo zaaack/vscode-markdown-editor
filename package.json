@@ -107,7 +107,7 @@
         "markdown-editor.showLineNumbers": {
           "type": "boolean",
           "default": true,
-          "description": "Show line numbers in the left gutter of the markdown editor."
+          "description": "Show the line numbers of the file on the left, in all modes. In the instant rendering and WYSIWYG modes, each block has the number of its first line. Reopen the editor to apply."
         },
         "markdown-editor.defaultOpenOutline": {
           "type": "boolean",

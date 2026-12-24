@@ -17,7 +17,7 @@ export interface BlockMatch {
 }
 
 const codeSelector =
-  'pre, div[class*="language-"], [data-type="code-block"], [data-type="math-block"], [data-type="html-block"]'
+  'pre, div[class*="language-"], [data-type="code-block"], [data-type="math-block"], [data-type="html-block"], [data-type="yaml-front-matter"]'
 const blockSelector = `h1, h2, h3, h4, h5, h6, p, li, tr, hr, summary, ${codeSelector}`
 /** Text that is not in both the source and the rendered block */
 const ignoredSelector =
@@ -136,7 +136,7 @@ function readRendered(root: HTMLElement): { key: string; element: HTMLElement }[
     if (element.matches(codeSelector)) {
       code = element
       const type = element.dataset.type
-      if (type === 'html-block') continue
+      if (type === 'html-block' || type === 'yaml-front-matter') continue
       key = type === 'math-block' || element.matches('.language-math') ? 'math' : 'code'
     } else if (element.tagName === 'HR') {
       key = 'hr'
@@ -216,4 +216,41 @@ export function matchBlocks(markdown: string, root: HTMLElement): BlockMatch[] {
     const next = pairs[i + 1]
     return { element, line, end: next ? Math.min(end, source[next[0]].line) : end }
   })
+}
+
+/**
+ * Finds the blocks of `root` that `matchBlocks` leaves out, but whose source is in the page: html
+ * blocks (comments too), link definitions and the front matter. Each one is searched between the
+ * blocks of `matches` that are around it.
+ */
+export function matchRawBlocks(markdown: string, root: HTMLElement, matches: BlockMatch[]): BlockMatch[] {
+  const lines = markdown.split('\n')
+  const result: BlockMatch[] = []
+  const selector = ['html-block', 'link-ref-defs-block', 'yaml-front-matter'].map((type) => `div[data-type="${type}"]`)
+  let next = 0
+  let from = 0
+  for (const element of root.querySelectorAll<HTMLElement>(selector.join())) {
+    while (
+      next < matches.length &&
+      matches[next].element.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING
+    ) {
+      from = Math.max(from, matches[next++].end)
+    }
+    if (element.dataset.type === 'yaml-front-matter') {
+      if (lines[0].trim() === '---') result.push({ element, line: 0, end: 1 })
+      continue
+    }
+    const raw = (element.querySelector('pre > code') || element).textContent.replace(/\u200b/g, '').trim().split('\n')
+    // What is inside the block may be matched too
+    let after = next
+    while (after < matches.length && element.contains(matches[after].element)) after++
+    const limit = matches[after]?.line ?? lines.length
+    const first = raw[0].trim()
+    // It may be in a list or a quote
+    const line = first ? lines.findIndex((text, i) => i >= from && i < limit && text.trim().endsWith(first)) : -1
+    if (line < 0) continue
+    from = line + raw.length
+    result.push({ element, line, end: from })
+  }
+  return result
 }

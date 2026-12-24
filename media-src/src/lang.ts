@@ -10,6 +10,7 @@ const Langs = {
     otherColor: 'Other color…',
     removeColor: 'Remove the color',
     removeHighlight: 'Remove the highlight',
+    lineNumbers: 'Line numbers',
     info: 'Info',
     help: 'Help',
   },
@@ -20,6 +21,7 @@ const Langs = {
     otherColor: 'その他の色…',
     removeColor: '文字色を解除',
     removeHighlight: 'ハイライトを解除',
+    lineNumbers: '行番号',
     info: '情報',
     help: 'ヘルプ',
   },
@@ -30,6 +32,7 @@ const Langs = {
     otherColor: '다른 색…',
     removeColor: '글자 색 제거',
     removeHighlight: '강조 표시 제거',
+    lineNumbers: '줄 번호',
     info: '정보',
     help: '도움말',
   },
@@ -44,6 +47,7 @@ const Langs = {
     otherColor: '其他颜色…',
     removeColor: '清除文字颜色',
     removeHighlight: '清除高亮',
+    lineNumbers: '行号',
   },
 }
 
