@@ -22,7 +22,7 @@ import { fixUndo } from './fix-undo'
 import { editInlineHtml } from './inline-html'
 import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
-import { syncScroll } from './split-scroll'
+import { placeSourceCaret, syncScroll } from './split-scroll'
 import './main.css'
 
 // Set to true only for local debugging of scroll-position persistence; verbose and
@@ -33,20 +33,10 @@ function scrollLog(...args: any[]) {
   console.log('[vmd-scroll]', ...args)
 }
 
+/** The element that scrolls in the current mode: the other ones are hidden, and stay at 0. */
 function getScrollEl(): HTMLElement | null {
-  // The actual scrollable container isn't always the same node (depends on toolbar
-  // pin state / layout), so pick whichever candidate is really overflowing instead of
-  // hardcoding one selector.
-  const candidates = [
-    '.vditor-ir .vditor-reset',
-    '.vditor-ir',
-    '.vditor-content',
-    '.vditor-reset',
-  ]
-    .map((sel) => document.querySelector<HTMLElement>(sel))
-    .filter(Boolean) as HTMLElement[]
-  const overflowing = candidates.find((el) => el.scrollHeight - el.clientHeight > 10)
-  return overflowing || candidates[0] || null
+  const editor = window.vditor?.vditor
+  return editor?.[editor.currentMode]?.element || null
 }
 
 // Reports the current scroll position to the extension host so it can be restored
@@ -346,6 +336,7 @@ function initVditor(msg) {
         document.addEventListener('mouseup', fixClickPastLineEnd)
       }
       restoreScrollPosition(msg.scrollTop)
+      placeSourceCaret(msg.scrollTop)
       // Reveal the editor (see main.css) only once Vditor's own DOM/CSS has fully
       // settled and the saved scroll position has already been applied, so the very
       // first thing the user ever sees is the final state - never an intermediate,

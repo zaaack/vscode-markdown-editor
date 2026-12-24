@@ -1,4 +1,7 @@
 // Runs the real webview code (media-src) in a headless browser, without VS Code.
+// First, as it may wait for the tests of other files
+require('./browser-slots').takeBrowserSlot()
+
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -52,8 +55,11 @@ async function buildWebview() {
   return new Map(outputFiles.map((file) => ['/' + path.basename(file.path), file.text]))
 }
 
-/** Opens `markdown` in the editor. Nothing is read from the network. */
-async function openEditor(browser, files, markdown) {
+/**
+ * Opens `markdown` in the editor. Nothing is read from the network. `init` is added to the
+ * message that opens the file, such as its `scrollTop` or the saved `options`.
+ */
+async function openEditor(browser, files, markdown, init = {}) {
   const tab = await browser.newPage()
   await tab.route('**/*', (route) => {
     const { href, pathname } = new URL(route.request().url())
@@ -71,10 +77,10 @@ async function openEditor(browser, files, markdown) {
     return file && fs.existsSync(file) ? route.fulfill({ path: file }) : route.abort()
   })
   await tab.goto(origin)
-  await tab.evaluate((content) => {
-    const message = { command: 'update', type: 'init', theme: 'light', options: {}, content }
+  await tab.evaluate(([content, init]) => {
+    const message = { command: 'update', type: 'init', theme: 'light', options: {}, content, ...init }
     window.postMessage(message, '*')
-  }, markdown)
+  }, [markdown, init])
   await tab.waitForSelector('body[data-vmd-ready]')
   await tab.focus(editor)
   return {

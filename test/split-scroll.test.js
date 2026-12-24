@@ -163,6 +163,8 @@ describe('place kept between the modes', options, () => {
 
   test('from ir to sv, wysiwyg and back, with typing', inEditor(markdown, async (editor) => {
     await editor.page.setViewportSize({ width: 1400, height: 900 })
+    // The code blocks change of height once they are highlighted
+    await settle(editor)
     await editor.page.evaluate(() => {
       const { element } = window.vditor.vditor.ir
       const heading = [...element.querySelectorAll('h2')].find((h) => h.textContent.includes('Section 10'))
@@ -191,4 +193,46 @@ describe('place kept between the modes', options, () => {
       assert.equal(top, 0, mode)
     }
   }))
+})
+
+describe('reading position of the file', options, () => {
+  const scrollTopOf = ({ page }, mode) =>
+    page.evaluate((mode) => window.vditor.vditor[mode].element.scrollTop, mode)
+  const lastSaved = ({ page }) =>
+    page.evaluate(() => window.sent.filter((m) => m.command === 'scroll').pop()?.top)
+
+  for (const mode of ['ir', 'wysiwyg', 'sv']) {
+    test(`${mode}: is saved`, inEditor(markdown, async (editor) => {
+      await editor.switchTo(mode)
+      await settle(editor)
+      await scrollTo(editor, mode, 1234)
+      assert.equal(await lastSaved(editor), 1234)
+    }))
+
+    test(`${mode}: is found again`, inEditor(markdown, async (editor) => {
+      await settle(editor)
+      assert.equal(await scrollTopOf(editor, mode), 1234)
+      // Nothing is sent when nothing changed
+      assert.equal((await lastSaved(editor)) ?? 1234, 1234)
+    }, { scrollTop: 1234, options: { mode } }))
+
+    test(`${mode}: a new file starts at the top`, inEditor(markdown, async (editor) => {
+      await settle(editor)
+      assert.equal(await scrollTopOf(editor, mode), 0)
+    }, { options: { mode } }))
+  }
+
+  test('sv: is saved when the preview is scrolled', inSplit(markdown, async (editor) => {
+    await scrollTo(editor, 'preview', 1500)
+    const top = await scrollTopOf(editor, 'sv')
+    assert.ok(top > 0)
+    assert.equal(await lastSaved(editor), top)
+  }))
+
+  test('sv: the first key typed does not move the view', inEditor(markdown, async (editor) => {
+    await previewShows(editor, 'h2')
+    await editor.type('Z')
+    await settle(editor)
+    assert.ok(Math.abs((await scrollTopOf(editor, 'sv')) - 1234) < lineHeight)
+  }, { scrollTop: 1234, options: { mode: 'sv' } }))
 })

@@ -60,7 +60,8 @@ body.vmd-table-nowrap .vditor-reset table th {
    JS and previously caused the reading position to visibly jump around on its own
    while a large document's content was still settling. Our own restore logic already
    handles reapplying a saved position across those same layout shifts explicitly. */
-.vditor-ir .vditor-reset {
+.vditor-ir .vditor-reset,
+.vditor-wysiwyg .vditor-reset {
   overflow-anchor: none;
 }
 /* Same for the preview, which follows the source: see split-scroll.ts */
