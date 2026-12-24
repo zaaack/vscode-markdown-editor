@@ -24,6 +24,9 @@ export function isReadOnly({ scheme }: vscode.Uri): boolean {
   return scheme === 'git' || isWritableFileSystem?.call(vscode.workspace.fs, scheme) === false
 }
 
+let pairTimer: NodeJS.Timeout | undefined
+const updatePairs = () => DiffEditor.pair([...editors])
+
 export class DiffEditor {
   private _other: DiffEditor | undefined
   private _side: Side = 'modified'
@@ -45,12 +48,14 @@ export class DiffEditor {
     disposables: vscode.Disposable[]
   ) {
     editors.push(this)
-    this._findOther()
+    updatePairs()
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
       if (this._other && document.uri.toString() === this._document.uri.toString()) this._compare()
     }, null, disposables)
     this._panel.onDidChangeViewState(() => {
-      if (!this._other) this._findOther()
+      // VS Code tells it for each editor in turn: once it has told all
+      clearTimeout(pairTimer)
+      pairTimer = setTimeout(updatePairs)
     }, null, disposables)
     disposables.push({ dispose: () => this._dispose() })
   }
@@ -127,33 +132,48 @@ export class DiffEditor {
     })
   }
 
-  private _findOther() {
-    if (!this._panel.visible) return
-    let orphan: DiffEditor | undefined
-    // From the last one: the file may also be open in a tab of its own
-    for (const editor of [...editors].reverse()) {
-      if (editor === this || !editor._panel.visible || !this._isOtherVersion(editor)) continue
-      if (editor._other) {
-        // Only for a newer view of the same file, opened after its older version
-        if (editors.indexOf(this) < editors.indexOf(editor._other)) continue
-        orphan = editor._other
-        orphan._unlink()
-      }
-      // VS Code opens the original first
-      const isOriginal = !isFile(this._document.uri) &&
-        (isFile(editor._document.uri) || editors.indexOf(this) < editors.indexOf(editor))
-      this._other = editor
-      editor._other = this
-      this._channel = editor._channel = `vmd-diff-${Date.now()}-${++channelCount}`
-      this._side = isOriginal ? 'original' : 'modified'
-      editor._side = isOriginal ? 'modified' : 'original'
-      this._followMode()
-      editor._followMode()
-      this._compare()
-      // Two diffs of the same file
-      orphan?._findOther()
-      return
+  /** Links the editors that are shown together, and separates those that are not any more. */
+  static pair(all: DiffEditor[]) {
+    const pairs = new Map<DiffEditor, DiffEditor>()
+    const add = (original: DiffEditor, modified: DiffEditor) => {
+      pairs.set(original, modified)
+      pairs.set(modified, original)
     }
+    // A diff that is hidden stays as it is
+    for (const editor of all) {
+      if (editor._other && !editor._panel.visible && !editor._other._panel.visible) add(editor, editor._other)
+    }
+    const isFree = (editor: DiffEditor) => editor._panel.visible && !pairs.has(editor)
+    const isDiff = (a: DiffEditor, b: DiffEditor) =>
+      isFree(a) && isFree(b) && a._isOtherVersion(b) && a._panel.viewColumn === b._panel.viewColumn
+    const shown = all.filter(isFree)
+    // In a tab group only one tab is shown, so two versions at once are a diff. But VS Code may
+    // tell late that the previous tab is hidden: first those opened one after the other, the
+    // original then the modified text, as VS Code does.
+    for (let i = shown.length - 1; i > 0; i--) {
+      const { fsPath } = shown[i]._document.uri
+      const previous = shown.slice(0, i).reverse().find((editor) => editor._document.uri.fsPath === fsPath)
+      if (previous && !isFile(previous._document.uri) && isDiff(previous, shown[i])) add(previous, shown[i])
+    }
+    for (let i = shown.length - 1; i > 0; i--) {
+      const other = shown.slice(0, i).reverse().find((editor) => isDiff(editor, shown[i]))
+      if (other && isFile(other._document.uri)) add(shown[i], other)
+      else if (other) add(other, shown[i])
+    }
+    for (const editor of all) if (editor._other && editor._other !== pairs.get(editor)) editor._unlink()
+    for (const [editor, other] of pairs) if (!editor._other) editor._link(other)
+  }
+
+  /** `other` is the modified side of this original. */
+  private _link(other: DiffEditor) {
+    this._other = other
+    other._other = this
+    this._channel = other._channel = `vmd-diff-${Date.now()}-${++channelCount}`
+    this._side = 'original'
+    other._side = 'modified'
+    this._followMode()
+    other._followMode()
+    this._compare()
   }
 
   private _isOtherVersion({ _document: { uri } }: DiffEditor) {
@@ -205,9 +225,8 @@ export class DiffEditor {
   private _dispose() {
     clearTimeout(this._timer)
     editors.splice(editors.indexOf(this), 1)
-    const other = this._other
+    this._other?._unlink()
     this._other = undefined
-    other?._unlink()
-    other?._findOther()
+    updatePairs()
   }
 }

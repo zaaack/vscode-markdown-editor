@@ -644,6 +644,15 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
   width: 4px;
   background: repeating-linear-gradient(var(--vscode-editorWarning-foreground, #cca700) 0 6px, transparent 6px 10px);
 }
+/* The change where the buttons went */
+.vmd-diff-marks[data-side] > .vmd-diff-current {
+  background: none;
+  outline: 2px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: -1px;
+}
+body:not(.vmd-in-diff) .vditor-toolbar__item:has(> [data-type='previous-change'], > [data-type='next-change']) {
+  display: none;
+}
 /* Vditor makes a text that cannot be edited very pale */
 .vmd-read-only .vditor pre.vditor-reset[contenteditable="false"],
 .vmd-read-only .vditor .vditor-sv:disabled {

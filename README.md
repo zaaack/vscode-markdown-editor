@@ -87,6 +87,8 @@ Both versions are shown side by side, in the same mode, and scroll together. Whe
 | Yellow dashes across the page | Something changed here that is not shown, such as a comment |
 | Hatched area | The other side has something here |
 
+The arrows of the toolbar, or `alt+F5` and `shift+alt+F5`, go to the next and previous changes.
+
 In the split view, whole lines are colored, and there are no hatched areas.
 
 ## Settings

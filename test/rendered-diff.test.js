@@ -111,6 +111,63 @@ describe('extension', () => {
     assert.equal(lastDiff(tab), undefined)
   })
 
+  /** What VS Code tells when another tab is shown: first what is hidden. */
+  const show = async (hidden, shown) => {
+    for (const panel of hidden) panel.visible = false
+    for (const panel of shown) panel.visible = true
+    for (const panel of [...hidden, ...shown]) panel.onDidChangeViewState.fire({})
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+
+  test('the file is opened in its own tab after the diff', async () => {
+    const host = startExtension()
+    const diff = await openDiff(host)
+    // VS Code may tell later that the diff is hidden
+    const tab = await host.openSide(file(note), 'a\nb\nc')
+    await tab.send({ command: 'ready' })
+    assert.equal(lastDiff(tab), undefined)
+    assert.deepEqual(diff.map(lastDiff), expected)
+    for (const panel of diff) panel.posted.length = 0
+    for (let i = 0; i < 2; i++) {
+      await show(diff, [tab])
+      await show([tab], diff)
+    }
+    assert.equal(lastDiff(tab), undefined)
+    assert.deepEqual(diff.map(({ posted }) => posted.length), [0, 0], 'the diff did not change')
+  })
+
+  test('the file is in its own tab beside the diff', async () => {
+    for (const isFirst of [true, false]) {
+      const host = startExtension()
+      const openTab = async () => {
+        const panel = await host.openSide(file(note), 'a\nb\nc')
+        panel.viewColumn = 2
+        return panel
+      }
+      const before = isFirst && await openTab()
+      const diff = await openDiff(host)
+      const tab = before || await openTab()
+      for (const panel of diff) panel.viewColumn = 1
+      await show([], [...diff, tab])
+      assert.equal(lastDiff(tab), undefined)
+      assert.deepEqual(diff.map(lastDiff), expected)
+    }
+  })
+
+  test('a wrong pair is undone when VS Code tells what is shown', async () => {
+    const host = startExtension()
+    // The older version alone in its tab, then the file: only one of them is shown
+    const older = await host.openSide(gitFile(note, 'HEAD'), 'a')
+    const tab = await host.openSide(file(note), 'b')
+    await show([older], [tab])
+    assert.deepEqual([older, tab].map(lastDiff), [undefined, undefined])
+    // Then their diff
+    const diff = await openDiff(host)
+    await show([tab], diff)
+    assert.deepEqual([older, tab].map(lastDiff), [undefined, undefined])
+    assert.deepEqual(diff.map(lastDiff), expected)
+  })
+
   test('two diffs of the same file', async () => {
     const host = startExtension()
     const first = await openDiff(host)
@@ -350,6 +407,77 @@ describe('webview', options, () => {
     await editor.switchTo('ir')
     const modes = await editor.page.evaluate(() => window.sent.filter((m) => m.command === 'mode').map((m) => m.mode))
     assert.deepEqual(modes, ['ir', 'wysiwyg', 'ir'])
+  }))
+
+  // Paragraph n at the line 4 + 2n: changes at the top, under a heading, missing here, and two at the end
+  const changes = [[4, 5], [44, 45], [80, 80], [120, 121], [122, 123]].map(([start, end]) => ({ start, end }))
+  const click = ({ page }, name) => page.locator(`button[data-type="${name}-change"]`).click()
+  /** The text of the change that is outlined, if it is on the screen under the headings. */
+  const currentOf = async ({ page }) => {
+    await page.waitForTimeout(150)
+    return page.evaluate(() => {
+      const outlines = document.querySelectorAll('.vmd-diff-current')
+      if (outlines.length !== 1) return `${outlines.length} outlines`
+      const { top, bottom } = outlines[0].getBoundingClientRect()
+      const { currentMode, [currentMode]: { element: view } } = window.vditor.vditor
+      const rect = view.getBoundingClientRect()
+      if (top < rect.top + (currentMode === 'sv' ? 0 : 20) || bottom > rect.bottom) return `out of the screen: ${top} ${bottom}`
+      if (currentMode === 'sv') return 'shown'
+      const above = [...view.querySelectorAll('p')].filter((p) => p.getBoundingClientRect().top <= top + 1).pop()
+      return above.textContent.trim()
+    })
+  }
+  for (const mode of ['ir', 'wysiwyg']) {
+    for (const readOnly of [false, true]) {
+      test(`${mode}: the buttons go from change to change${readOnly ? ' in the older version' : ''}`, inEditor(long, async (editor) => {
+        if (!readOnly) await editor.switchTo(mode)
+        await marksOf(editor, 'modified', changes)
+        const seen = []
+        for (const step of ['next', 'next', 'next', 'next', 'next', 'next', 'previous', 'previous', 'previous']) {
+          await click(editor, step)
+          seen.push(await currentOf(editor))
+        }
+        assert.deepEqual(seen, ['text 0', 'text 20', 'text 37', 'text 58', 'text 59', 'text 0', 'text 59', 'text 58', 'text 37'])
+        // From what is on the screen, once the user has scrolled
+        await editor.page.evaluate(() => {
+          const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+          view.scrollTop = 0
+          view.querySelectorAll('p')[10].scrollIntoView()
+        })
+        assert.equal(await currentOf(editor), '0 outlines')
+        await editor.page.keyboard.press('Alt+F5')
+        assert.equal(await currentOf(editor), 'text 20')
+        await editor.page.keyboard.press('Shift+Alt+F5')
+        assert.equal(await currentOf(editor), 'text 0')
+        assert.equal(await editor.markdown(), long)
+      }, { readOnly, options: { mode } }))
+    }
+  }
+
+  test('sv: the buttons go from change to change', inEditor(long, async (editor) => {
+    await editor.switchTo('sv')
+    await marksOf(editor, 'modified', changes)
+    const tops = []
+    for (let i = 0; i < 6; i++) {
+      await click(editor, 'next')
+      assert.equal(await currentOf(editor), 'shown')
+      tops.push(await editor.page.evaluate(() => window.vditor.vditor.sv.element.scrollTop))
+    }
+    assert.ok(tops[0] < tops[1] && tops[1] < tops[2] && tops[2] <= tops[3], tops.join())
+    assert.equal(tops[5], tops[0])
+  }))
+
+  test('the buttons are only shown in a diff', inEditor(long, async (editor) => {
+    const count = () => editor.page.locator('button[data-type$="-change"]:visible').count()
+    assert.equal(await count(), 0)
+    await marksOf(editor, 'modified', [])
+    assert.equal(await count(), 2)
+    await click(editor, 'next')
+    assert.equal(await currentOf(editor), '0 outlines', 'no change')
+    await marksOf(editor, 'modified', undefined)
+    assert.equal(await count(), 0)
+    await editor.page.keyboard.press('Alt+F5')
+    assert.equal(await editor.page.evaluate(() => window.vditor.vditor.ir.element.scrollTop), 0)
   }))
 
   test('the older version cannot be edited', inEditor(text, async (editor) => {

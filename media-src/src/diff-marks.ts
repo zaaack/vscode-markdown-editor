@@ -9,6 +9,7 @@ import { follow, track, Tracked } from './find-again'
 import { BlockMatch, matchBlocks, matchRawBlocks } from './match-blocks'
 import { pauseAfterKey } from './pace'
 import { sourcePoints } from './split-scroll'
+import { scrollTopFor } from './sticky-headings'
 
 /** Lines `start` to `end` (excluded). Empty where the other side has more lines. */
 interface LineRange {
@@ -17,11 +18,17 @@ interface LineRange {
   /** When only a part of the words differs */
   words?: Word[]
 }
+interface Place {
+  top: number
+  bottom: number
+}
 interface Mark {
+  /** Index of the change, the same in both sides. Undefined for what was just typed. */
+  change?: number
   /** The block that changed, or the one before the place */
   block?: Tracked
   /** Where the mark is on the screen now, or undefined if it is not shown */
-  place: () => { top: number; bottom: number } | undefined
+  place: () => Place | undefined
   /** "block": the text that changed. "place": what changed here is not shown in this side. */
   type: 'block' | 'place'
   /** Only the other side has something here: a space says it as well */
@@ -34,6 +41,8 @@ interface Mark {
 
 const refreshDelay = 150
 const placeHeight = 4
+/** Space left above the change where one goes */
+const marginAbove = 24
 /** Longer than the time between a key and the changes that the extension finds */
 const typedDelay = 3000
 
@@ -42,6 +51,7 @@ let diff: { side: string; ranges: LineRange[] } | undefined
 let typed: (Tracked & { words?: Word[] })[] = []
 let refreshNow = () => {}
 let drawNow = () => {}
+let goTo = (_step: 1 | -1) => {}
 let stop = () => {}
 
 /** The part of a block that is not in the blocks inside it. */
@@ -51,6 +61,10 @@ function ownPlace(element: HTMLElement) {
   const nested = element.tagName === 'LI' && element.querySelector(':scope > ul, :scope > ol')
   return { top: top + spaceInside(element), bottom: nested ? nested.getBoundingClientRect().top : bottom }
 }
+
+/** The space that shows what is missing at `at`: the margin of a block may be between them. */
+const spaceAt = (spaces: Place[], at: Place) =>
+  spaces.find(({ top, bottom }) => top < at.bottom + 40 && bottom > at.top)
 
 function findBlocks(root: HTMLElement, markdown: string): BlockMatch[] {
   const matches = matchBlocks(markdown, root)
@@ -65,21 +79,22 @@ function renderedMarks(root: HTMLElement, blocks: BlockMatch[], markdown: string
     while (block.end < limit && lines[block.end].trim()) block.end++
   })
   const marks: Mark[] = []
-  for (const { start, end, words } of ranges) {
+  ranges.forEach(({ start, end, words }, change) => {
     const changed = blocks.filter((block) => block.line < end && block.end > start)
     track(changed.map(({ element }) => element), root).forEach((block, i) => {
       const own = words?.filter(({ line }) => line >= changed[i].line && line < changed[i].end)
-      marks.push({ type: 'block', block, words: own, place: () => ownPlace(block.element) })
+      marks.push({ type: 'block', change, block, words: own, place: () => ownPlace(block.element) })
     })
     const isKnown = (line: number) => changed.some((block) => block.line <= line && line < block.end)
     let isHidden = start === end
     for (let line = start; line < end; line++) isHidden ||= !!lines[line]?.trim() && !isKnown(line)
-    if (!isHidden) continue
+    if (!isHidden) return
     // Nothing shows this change (comment, lines that are only in the other side...): mark its place
     const last = blocks.filter((block) => block.line < start).pop()
     const [before] = last ? track([last.element], root) : []
     marks.push({
       type: 'place',
+      change,
       isMissing: start === end,
       block: before,
       place: () => {
@@ -88,18 +103,19 @@ function renderedMarks(root: HTMLElement, blocks: BlockMatch[], markdown: string
         return top === undefined ? undefined : { top, bottom: top + placeHeight }
       },
     })
-  }
+  })
   return marks
 }
 
 function sourceMarks(source: HTMLTextAreaElement, ranges: LineRange[]): Mark[] {
   const points = sourcePoints(source, ranges.flatMap(({ start, end }) => [start, end]))
   const heightOf = (line: number) => (points.find((point) => point.line >= line) || points[points.length - 1]).y
-  return ranges.map(({ start, end }) => {
+  return ranges.map(({ start, end }, change) => {
     const top = heightOf(start)
     const bottom = start === end ? top + placeHeight : heightOf(end)
     return {
       type: start === end ? 'place' : 'block',
+      change,
       place: () => {
         const shift = source.getBoundingClientRect().top - source.scrollTop
         return { top: top + shift, bottom: bottom + shift }
@@ -113,8 +129,21 @@ export function setDiff(side: string, ranges?: LineRange[]) {
   diff = ranges && { side, ranges }
   typed = []
   if (!diff) setSpaces()
+  // Shows the buttons
+  document.body.classList.toggle('vmd-in-diff', !!diff)
   refreshNow()
 }
+
+/** Shows the next change, or the previous one. After the last one, goes back to the first one. */
+export const goToChange = (step: 1 | -1) => goTo(step)
+
+document.addEventListener('keydown', (event) => {
+  // As in the text diffs of VS Code
+  if (!diff || event.key !== 'F5' || !event.altKey || event.ctrlKey || event.metaKey) return
+  event.preventDefault()
+  event.stopPropagation()
+  goToChange(event.shiftKey ? -1 : 1)
+}, true)
 
 /** The empty spaces that align this side with the other one. */
 export function setDiffSpaces(...args: Parameters<typeof setSpaces>) {
@@ -135,6 +164,8 @@ export function initDiffMarks(getMarkdown: () => string) {
   let shown: HTMLElement
   let frame = 0
   let timer: number
+  /** The change where one went, as long as the view stays there */
+  let current: { change: number; top: number } | undefined
   /** Grows when the content changes */
   let version = 0
 
@@ -180,12 +211,11 @@ export function initDiffMarks(getMarkdown: () => string) {
       elements.push(element)
       return element
     }
-    const isSeen = (at: { top: number; bottom: number }) => at.bottom >= rect.top && at.top <= rect.bottom
+    const isSeen = (at: Place) => at.bottom >= rect.top && at.top <= rect.bottom
     for (const mark of marks) {
       const at = mark.place()
       if (!at || !isSeen(at)) continue
-      // The margins of the blocks are between them
-      if (mark.isMissing && spaces.some(({ top, bottom }) => top < at.bottom + 40 && bottom > at.top)) continue
+      if (mark.isMissing && spaceAt(spaces, at)) continue
       const words = wordsOf(mark)
       add(mark.type, at).classList.toggle('vmd-diff-partial', !!words)
       // What changed but is not shown, such as the url of a link, must not go unnoticed
@@ -193,7 +223,44 @@ export function initDiffMarks(getMarkdown: () => string) {
       for (const place of words?.places || []) if (isSeen(place)) add('word', place)
     }
     for (const at of spaces) if (isSeen(at)) add('space', at)
+    if (current && Math.abs(current.top - view.scrollTop) > 2) current = undefined
+    const at = current && changePlaces().get(current.change)
+    if (at) add('current', at)
     layer.replaceChildren(...elements)
+  }
+  /** Where each change is on the screen, but those that are not shown at all */
+  const changePlaces = () => {
+    const places = new Map<number, Place>()
+    const spaces = shown === sv.element ? [] : spacePlaces()
+    for (const { change, isMissing, place } of marks) {
+      let at = change !== undefined && place()
+      if (!at) continue
+      if (isMissing) at = spaceAt(spaces, at) || at
+      const { top, bottom } = places.get(change) || at
+      places.set(change, { top: Math.min(top, at.top), bottom: Math.max(bottom, at.bottom) })
+    }
+    return places
+  }
+  goTo = (step) => {
+    if (!diff || !shown?.isConnected) return
+    const origin = shown.getBoundingClientRect().top - shown.scrollTop
+    const targets = [...changePlaces()]
+      .map(([change, { top }]) => ({ change, top: scrollTopFor(shown, top - origin) - marginAbove }))
+      .sort((a, b) => a.change - b.change)
+    if (!targets.length) return
+    const from = shown.scrollTop
+    let index = current && Math.abs(current.top - from) <= 2
+      ? targets.findIndex(({ change }) => change === current.change)
+      : -1
+    if (index >= 0) index += step
+    // From what is shown. At the very top, the first change may already be on the screen
+    else if (step > 0) index = from < 1 ? 0 : targets.findIndex(({ top }) => top > from + 2)
+    else index = targets.findLastIndex(({ top }) => top < from - 2)
+    // After the last one, or before the first one
+    const target = targets[index] || targets[step > 0 ? 0 : targets.length - 1]
+    shown.scrollTop = target.top
+    current = { change: target.change, top: shown.scrollTop }
+    drawLater()
   }
   const drawLater = () => {
     frame ||= requestAnimationFrame(draw)

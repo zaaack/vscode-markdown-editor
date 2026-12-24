@@ -218,6 +218,28 @@ describe('webview', options, () => {
     }
   }))
 
+  test('the other side follows when one goes to a change', inDiff(
+    lines(filler, 'gone', '', filler, 'old', '', filler), lines(filler, filler, 'new', '', filler),
+    async ({ original, modified, settle }) => {
+      const tops = []
+      for (const side of [modified, original, modified]) {
+        await side.page.locator('button[data-type="next-change"]').click()
+        await settle()
+        const [a, b] = await Promise.all([scrollOf(original), scrollOf(modified)])
+        assert.ok(Math.abs(a - b) <= 1, `${a} / ${b}`)
+        tops.push(b)
+      }
+      assert.ok(tops[0] > 0 && tops[1] > tops[0], tops.join())
+      assert.equal(tops[2], tops[0], 'back to the first one')
+      // What is only in the older version is outlined here as an empty space
+      const [outline, space] = await modified.page.evaluate(() => ['current', 'space'].map((type) => {
+        const { top, bottom } = document.querySelector(`.vmd-diff-${type}`).getBoundingClientRect()
+        return { top, bottom }
+      }))
+      assert.deepEqual(outline, space)
+    }
+  ))
+
   test('the spaces follow the size of the window', inDiff(...cases['longer paragraph'].slice(0, 2), async ({ original, modified, settle, checkAligned }) => {
     const [before] = await spacesOf(original)
     for (const { page } of [original, modified]) await page.setViewportSize({ width: 450, height: 400 })
