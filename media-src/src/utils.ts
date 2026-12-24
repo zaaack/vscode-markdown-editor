@@ -4,6 +4,7 @@ require('jquery-confirm')(window, $)
 import 'jquery-confirm/css/jquery-confirm.css'
 
 import _ from 'lodash'
+import { revealInSections } from './html-sections'
 import Vditor from 'vditor'
 window.vscode =
   (window as any).acquireVsCodeApi && (window as any).acquireVsCodeApi()
@@ -133,6 +134,7 @@ function scrollToHeadingAnchor(fragment: string): boolean {
   )
   for (const h of Array.from(headings)) {
     if (slugifyHeading(h.textContent || '') === target) {
+      revealInSections(h)
       h.scrollIntoView({ block: 'start', behavior: 'smooth' })
       return true
     }
