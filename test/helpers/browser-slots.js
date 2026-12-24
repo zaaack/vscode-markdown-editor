@@ -1,5 +1,6 @@
 // Limits how many test files use a browser at the same time on this computer, even when they
 // are started from several terminals, folders or tools: together, they can use all its memory.
+// The TEST_BROWSERS environment variable sets the limit, see test/README.md.
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -32,11 +33,20 @@ const tryToTake = (file) => {
   }
 }
 
+/** How many browsers this computer can run at the same time: 1 unless TEST_BROWSERS is set. */
+const browserCount = () => {
+  const value = process.env.TEST_BROWSERS || '1'
+  if (!/^[1-9]\d*$/.test(value)) {
+    throw new Error(`TEST_BROWSERS must be a whole number, 1 or more, not "${value}"`)
+  }
+  return Number(value)
+}
+
 /**
  * Waits for one of the `count` slots, and keeps it until this process ends. It blocks on
  * purpose: called before the tests are declared, the wait does not count in their timeout.
  */
-function takeBrowserSlot({ count = 2, folder = os.tmpdir() } = {}) {
+function takeBrowserSlot({ count = browserCount(), folder = os.tmpdir() } = {}) {
   const files = Array.from({ length: count }, (_, i) =>
     path.join(folder, `markdown-editor-tests-${i + 1}.lock`)
   )
