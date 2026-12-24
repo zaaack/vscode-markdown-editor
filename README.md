@@ -19,7 +19,8 @@
 9. Multiple graph support including KaTeX / Mermaid / Graphviz / ECharts / abc.js(notatioan) / ...
 10. Text color and highlight buttons
 11. Line numbers in all modes
-12. For more usage please see [vditor](https://github.com/Vanessa219/vditor)
+12. Scrolls together with the text and diff views of the same file, and with the markdown previews as long as one of these views is visible (`markdown-editor.syncScroll`)
+13. For more usage please see [vditor](https://github.com/Vanessa219/vditor)
 
 ## Install
 

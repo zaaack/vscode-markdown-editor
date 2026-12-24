@@ -24,7 +24,8 @@ import { editInlineHtml } from './inline-html'
 import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
 import { initLineNumbers } from './line-numbers'
-import { placeSourceCaret, syncScroll } from './split-scroll'
+import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
+import { followTextView, sendLine } from './text-view-sync'
 import './main.css'
 
 // Set to true only for local debugging of scroll-position persistence; verbose and
@@ -99,7 +100,7 @@ function restoreScrollPosition(scrollTop: number) {
 
   const apply = () => {
     if (userScrolled || done) return
-    el.scrollTop = scrollTop
+    setScrollTop(el, scrollTop)
     vmdRestoreState.lastApplied = scrollTop
   }
 
@@ -295,7 +296,7 @@ function applyExternalContent(content: string) {
   if (newRoot && caret !== null) {
     restoreCaretOffset(newRoot, caret)
   }
-  if (scrollEl) scrollEl.scrollTop = scrollTop
+  if (scrollEl) setScrollTop(scrollEl, scrollTop)
 }
 
 function initVditor(msg) {
@@ -370,8 +371,11 @@ function initVditor(msg) {
         ;(window as any).__vmdClickFix = true
         document.addEventListener('mouseup', fixClickPastLineEnd)
       }
-      restoreScrollPosition(msg.scrollTop)
-      placeSourceCaret(msg.scrollTop)
+      // A text view of the file is on the screen: start on the same line
+      const isFollowing = msg.line !== undefined
+      if (isFollowing) followTextView(msg.line, getFileMarkdown)
+      else restoreScrollPosition(msg.scrollTop)
+      placeSourceCaret(isFollowing ? getScrollEl().scrollTop : msg.scrollTop)
       // Reveal the editor (see main.css) only once Vditor's own DOM/CSS has fully
       // settled and the saved scroll position has already been applied, so the very
       // first thing the user ever sees is the final state - never an intermediate,
@@ -436,6 +440,14 @@ window.addEventListener('message', (e) => {
       } else {
         applyExternalContent(msg.content)
       }
+      break
+    }
+    case 'show-line': {
+      followTextView(msg.line, getFileMarkdown)
+      break
+    }
+    case 'get-line': {
+      sendLine(getFileMarkdown)
       break
     }
     case 'focus': {
