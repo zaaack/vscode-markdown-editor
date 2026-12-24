@@ -2,7 +2,8 @@
 const Module = require('module')
 const path = require('path')
 
-const extensionFile = path.join(__dirname, '..', '..', 'out', 'extension.js')
+const outFolder = path.join(__dirname, '..', '..', 'out')
+const extensionFile = path.join(outFolder, 'extension.js')
 
 // The extension logs every message it receives, which would drown the test report.
 console.log = () => {}
@@ -13,6 +14,33 @@ const file = (fsPath) => {
     scheme: 'file',
     fsPath: resolved,
     toString: () => 'file://' + resolved.replace(/\\/g, '/'),
+  }
+}
+
+/** An event of VS Code: `fire` calls its listeners. */
+const createEvent = () => {
+  const listeners = new Set()
+  const event = (listener, thisArg, disposables) => {
+    const bound = listener.bind(thisArg)
+    listeners.add(bound)
+    const disposable = { dispose: () => listeners.delete(bound) }
+    disposables?.push(disposable)
+    return disposable
+  }
+  event.fire = (value) => listeners.forEach((listener) => listener(value))
+  return event
+}
+
+/** A text view of `text`. `revealed` has the places it was asked to show at its top. */
+const createTextEditor = (uri, text, line = 0, character = 0) => {
+  const lines = text.split('\n')
+  const revealed = []
+  return {
+    viewColumn: 1,
+    document: { uri, version: 1, fileName: uri.fsPath, lineCount: lines.length, lineAt: (i) => ({ text: lines[i] }) },
+    visibleRanges: [{ start: { line, character } }],
+    revealRange: ({ start }, type) => revealed.push({ ...start, type }),
+    revealed,
   }
 }
 
@@ -29,13 +57,17 @@ const isInside = (folder, fsPath) => {
  * @param {string[]} [options.workspaceFolders] opened folders
  * @param {object} [options.config] `markdown-editor.*` user settings
  * @param {object} [options.workspaceConfig] same, set by the opened project
+ * @param {object} [options.vscodeConfig] settings of VS Code, with their full names
  * @param {string} [options.activeFile] file shown in the active text editor
+ * @param {object[]} [options.textEditors] text views on the screen, see `createTextEditor`
  */
 function startExtension({
   workspaceFolders = [],
   config = {},
   workspaceConfig = {},
+  vscodeConfig = {},
   activeFile,
+  textEditors = [],
 } = {}) {
   const extensionUri = file('/extension')
   const commands = {}
@@ -44,11 +76,20 @@ function startExtension({
   let lastPanel
 
   const event = () => ({ dispose() {} })
+  const onDidChangeTextEditorVisibleRanges = createEvent()
+  const onDidChangeTextDocument = createEvent()
   const createPanel = (options) => {
+    const onDidChangeViewState = createEvent()
+    const onDidDispose = createEvent()
+    const posted = []
     const panel = {
       active: true,
+      visible: true,
+      /** Messages sent to the webview */
+      posted,
       title: '',
-      onDidDispose: event,
+      onDidDispose,
+      onDidChangeViewState,
       reveal() {},
       dispose() {},
       webview: {
@@ -56,7 +97,7 @@ function startExtension({
         html: '',
         cspSource: 'https://webview.test',
         asWebviewUri: (uri) => uri,
-        postMessage() {},
+        postMessage: (message) => posted.push(message),
         onDidReceiveMessage(listener) {
           panel.send = listener
           return event()
@@ -80,6 +121,13 @@ function startExtension({
       file,
       joinPath: (uri, ...parts) => file(path.join(uri.fsPath, ...parts)),
     },
+    Range: class {
+      constructor(line, character, endLine, endCharacter) {
+        this.start = { line, character }
+        this.end = { line: endLine, character: endCharacter }
+      }
+    },
+    TextEditorRevealType: { AtTop: 3 },
     ViewColumn: { One: 1 },
     ColorThemeKind: { Light: 1, Dark: 2 },
     commands: {
@@ -100,14 +148,19 @@ function startExtension({
         return lastPanel
       },
       onDidChangeActiveColorTheme: event,
+      visibleTextEditors: textEditors,
+      onDidChangeTextEditorVisibleRanges,
       showErrorMessage() {},
     },
     workspace: {
       workspaceFolders: folders.length ? folders : undefined,
       getWorkspaceFolder: (uri) =>
         folders.find((folder) => isInside(folder.uri.fsPath, uri.fsPath)),
-      getConfiguration: () => ({
-        get: (key) => workspaceConfig[key] ?? config[key],
+      getConfiguration: (section) => ({
+        get: (key, fallback) =>
+          (section === 'markdown-editor'
+            ? workspaceConfig[key] ?? config[key]
+            : vscodeConfig[`${section}.${key}`]) ?? fallback,
         inspect: (key) => ({
           globalValue: config[key],
           workspaceValue: workspaceConfig[key],
@@ -115,7 +168,7 @@ function startExtension({
       }),
       openTextDocument: async (uri) => openDocument(uri),
       onDidCloseTextDocument: event,
-      onDidChangeTextDocument: event,
+      onDidChangeTextDocument,
       fs: {
         createDirectory: async () => {},
         writeFile: async (uri) => {
@@ -129,7 +182,10 @@ function startExtension({
   Module._load = (request, ...args) =>
     request === 'vscode' ? vscode : load(request, ...args)
   try {
-    delete require.cache[extensionFile]
+    // Its modules keep the `vscode` they were loaded with
+    for (const name of Object.keys(require.cache)) {
+      if (isInside(outFolder, name)) delete require.cache[name]
+    }
     require(extensionFile).activate({
       subscriptions: [],
       extensionUri,
@@ -143,6 +199,9 @@ function startExtension({
     extensionPath: extensionUri.fsPath,
     /** Paths written through `vscode.workspace.fs`. Nothing reaches the real disk. */
     writes,
+    /** `fire` them as VS Code does. */
+    onDidChangeTextEditorVisibleRanges,
+    onDidChangeTextDocument,
     /** Every way to open the editor; each returns its webview panel. */
     open: {
       explorerMenu: async (fsPath) => {
@@ -165,4 +224,4 @@ function startExtension({
   }
 }
 
-module.exports = { startExtension, isInside }
+module.exports = { startExtension, createTextEditor, file, isInside }

@@ -166,13 +166,33 @@ function syncSplitView() {
   for (const element of [source, previewScroller, previewElement]) sizes.observe(element)
 }
 
-const scrollerOf = (mode: string): HTMLElement => window.vditor.vditor[mode].element
+/** Where the code put the views, to tell its moves from those of the user */
+const placed = new WeakMap<HTMLElement, number>()
+
+export function setScrollTop(element: HTMLElement, top: number) {
+  element.scrollTop = top
+  // It may be less than asked, at the end of the text
+  placed.set(element, element.scrollTop)
+}
+
+/** False once the user has scrolled `element`. */
+export const isPlaced = (element: HTMLElement) => Math.abs(element.scrollTop - placed.get(element)) < 2
+
+export const scrollerOf = (mode: string): HTMLElement => window.vditor.vditor[mode].element
+
+/** The last points of each view: they are asked again at each move */
+const lastPoints = new WeakMap<HTMLElement, { key: string; markdown: string; points: Point[] }>()
 
 function pointsOf(mode: string, markdown: string): Point[] {
   const element = scrollerOf(mode)
-  return mode === 'sv'
+  const key = `${element.scrollHeight} ${element.clientWidth}`
+  const last = lastPoints.get(element)
+  if (last?.key === key && last.markdown === markdown) return last.points
+  const points = mode === 'sv'
     ? sourcePoints(element as HTMLTextAreaElement, [...Array(countLines(markdown)).keys()])
     : renderedPoints(element, element, markdown)
+  lastPoints.set(element, { key, markdown, points })
+  return points
 }
 
 /**
@@ -184,23 +204,32 @@ function lineAt(points: Point[], y: number): number {
   return close.length ? close[close.length - 1].line : convert(points, y, 'y', 'line')
 }
 
+/** Line at the top of the view. */
+export const topLine = (mode: string, markdown: string) =>
+  lineAt(pointsOf(mode, markdown), scrollerOf(mode).scrollTop)
+
+let stopShowing = () => {}
+
 /** Shows `line` at the top, again if the diagrams and images above it change the height. */
-function showLine(mode: string, markdown: string, line: number) {
+export function showLine(mode: string, markdown: string, line: number) {
+  stopShowing()
   const element = scrollerOf(mode)
   let height: number
   const show = () => {
     if (element.scrollHeight === height) return
     height = element.scrollHeight
-    element.scrollTop = convert(pointsOf(mode, markdown), line, 'line', 'y')
+    setScrollTop(element, convert(pointsOf(mode, markdown), line, 'line', 'y'))
   }
   show()
   const stop = () => {
     clearInterval(timer)
+    clearTimeout(end)
     for (const name of userEvents) document.removeEventListener(name, stop, true)
   }
   const userEvents = ['wheel', 'pointerdown', 'keydown', 'click']
   const timer = setInterval(show, 150)
-  setTimeout(stop, 2000)
+  const end = setTimeout(stop, 2000)
+  stopShowing = stop
   for (const name of userEvents) document.addEventListener(name, stop, true)
 }
 
@@ -217,7 +246,7 @@ export function placeSourceCaret(scrollTop = 0) {
   if (window.vditor.vditor.currentMode !== 'sv') return
   const source = scrollerOf('sv') as HTMLTextAreaElement
   setSourceCaret(scrollTop ? lineAt(pointsOf('sv', source.value), scrollTop) : -1)
-  source.scrollTop = scrollTop
+  setScrollTop(source, scrollTop)
 }
 
 function keepPlaceBetweenModes() {

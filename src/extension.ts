@@ -1,5 +1,6 @@
 import * as vscode from 'vscode'
 import * as NodePath from 'path'
+import { ScrollSync } from './scroll-sync'
 const KeyVditorOptions = 'vditor.options'
 
 function debug(...args: any[]) {
@@ -153,6 +154,7 @@ class EditorPanel {
   static appVisibilityCss = `#app{opacity:0}body[data-vmd-ready="1"][data-vmd-css-loaded="1"] #app{opacity:1}`
 
   private _disposables: vscode.Disposable[] = []
+  private readonly _scrollSync: ScrollSync
   /**
    * Content last applied into `_document` from the webview; baseline for
    * isWebviewEcho. Seeded with the document text at construction and refreshed in
@@ -316,6 +318,7 @@ class EditorPanel {
     // Set the webview's initial html content
 
     this._init()
+    this._scrollSync = new ScrollSync(this._panel, this._uri, this._disposables)
 
     // Seed echo detection with the content the webview is about to receive.
     this._lastSyncedToDoc = this._document.getText()
@@ -405,6 +408,10 @@ class EditorPanel {
             break
           case 'scroll':
             EditorPanel._scrollPositions.set(this._fsPath, message.top || 0)
+            this._scrollSync.onScroll()
+            break
+          case 'scroll-line':
+            this._scrollSync.showInText(message.line)
             break
           case 'info':
             vscode.window.showInformationMessage(message.content)
@@ -546,7 +553,10 @@ class EditorPanel {
       command: 'update',
       content: md,
       ...(props.type === 'init'
-        ? { scrollTop: EditorPanel._scrollPositions.get(this._fsPath) || 0 }
+        ? {
+          scrollTop: EditorPanel._scrollPositions.get(this._fsPath) || 0,
+          line: this._scrollSync.topLine(),
+        }
         : {}),
       ...props,
     })
@@ -618,6 +628,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     webviewPanel.title = NodePath.basename(uri.fsPath)
 
     const disposables: vscode.Disposable[] = []
+    const scrollSync = new ScrollSync(webviewPanel, uri, disposables)
     let isEditing = false
     // Echo-detection baseline for isWebviewEcho; refreshed in syncToEditor below.
     let lastSyncedToDoc: string | undefined = document.getText()
@@ -640,7 +651,10 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
         command: 'update',
         content: document.getText(),
         ...(props.type === 'init'
-          ? { scrollTop: EditorPanel._scrollPositions.get(uri.fsPath) || 0 }
+          ? {
+            scrollTop: EditorPanel._scrollPositions.get(uri.fsPath) || 0,
+            line: scrollSync.topLine(),
+          }
           : {}),
         ...props,
       })
@@ -703,6 +717,10 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           break
         case 'scroll':
           EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)
+          scrollSync.onScroll()
+          break
+        case 'scroll-line':
+          scrollSync.showInText(message.line)
           break
         case 'info':
           vscode.window.showInformationMessage(message.content)
