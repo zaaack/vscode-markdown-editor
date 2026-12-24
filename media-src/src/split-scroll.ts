@@ -1,0 +1,230 @@
+/**
+ * Keeps the two sides of the split view on the same text. Vditor only compares the total
+ * heights, from the source to the preview, so the sides drift apart as soon as a block is
+ * taller on one side. Here the blocks are matched (see match-blocks.ts), in both directions.
+ * The place is also kept when the mode changes.
+ */
+
+import { matchBlocks } from './match-blocks'
+
+/**
+ * Where a line of the markdown is in a scrolled element. Both only grow. What is above the
+ * first line (padding, buttons of the preview) counts as a line -1.
+ */
+interface Point {
+  line: number
+  y: number
+}
+
+/** Reads `points` as a curve, from `from` to `to`. */
+function convert(points: Point[], value: number, from: keyof Point, to: keyof Point): number {
+  let low = 0
+  let high = points.length - 1
+  while (high - low > 1) {
+    const middle = (low + high) >> 1
+    if (points[middle][from] <= value) low = middle
+    else high = middle
+  }
+  const [a, b] = [points[low], points[high]]
+  const size = b[from] - a[from]
+  const ratio = size ? Math.min(1, Math.max(0, (value - a[from]) / size)) : 0
+  return a[to] + ratio * (b[to] - a[to])
+}
+
+const countLines = (markdown: string) => markdown.split('\n').length
+
+/** Chrome gives a place to the content of a closed `<details>`, as if it was open. */
+function isFolded(element: HTMLElement): boolean {
+  const inside = element.tagName === 'SUMMARY' ? element.parentElement.parentElement : element
+  return !element.getClientRects().length || !!inside.closest('details:not([open])')
+}
+
+function renderedPoints(scroller: HTMLElement, root: HTMLElement, markdown: string): Point[] {
+  const points: Point[] = [{ line: -1, y: 0 }]
+  const top = scroller.getBoundingClientRect().top - scroller.scrollTop
+  const add = (line: number, y: number) => {
+    const last = points[points.length - 1]
+    if (line > last.line && y >= last.y) points.push({ line, y })
+  }
+  for (const { element, line, end } of matchBlocks(markdown, root)) {
+    if (isFolded(element)) continue
+    const rect = element.getBoundingClientRect()
+    add(line, rect.top - top)
+    // An item may hold other blocks
+    if (element.tagName !== 'LI') add(end, rect.bottom - top)
+  }
+  add(countLines(markdown), scroller.scrollHeight)
+  return points
+}
+
+const copiedStyles = [
+  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariantLigatures',
+  'letterSpacing', 'wordSpacing', 'lineHeight', 'tabSize', 'textIndent', 'textTransform',
+  'whiteSpace', 'wordBreak', 'overflowWrap', 'direction',
+  'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+] as const
+
+/** A textarea does not tell where its lines are: they are measured in a copy of it. */
+function sourcePoints(textarea: HTMLTextAreaElement, wanted: number[]): Point[] {
+  const lines = textarea.value.split('\n')
+  const starts = [...new Set([0, ...wanted])].filter((line) => line >= 0 && line < lines.length).sort((a, b) => a - b)
+  const copy = document.createElement('div')
+  const style = getComputedStyle(textarea)
+  for (const name of copiedStyles) copy.style[name] = style[name]
+  Object.assign(copy.style, {
+    position: 'absolute', top: '0', left: '0', visibility: 'hidden', boxSizing: 'border-box',
+    width: textarea.clientWidth + 'px',
+  })
+  const parts = starts.map((start, i) => {
+    const part = document.createElement('div')
+    // Without a last character, an empty last line would have no height
+    part.textContent = lines.slice(start, starts[i + 1]).join('\n') + '\u200b'
+    return part
+  })
+  copy.append(...parts)
+  document.body.append(copy)
+  const points = parts.map((part, i) => ({ line: starts[i], y: part.offsetTop }))
+  copy.remove()
+  return [{ line: -1, y: 0 }, ...points, { line: lines.length, y: textarea.scrollHeight }]
+}
+
+/**
+ * How far from the top of the view the two sides are aligned: at a third of it, where one
+ * usually reads, but at the very top or bottom at the ends, so that both sides reach them.
+ */
+function readingOffset({ scrollTop, scrollHeight, clientHeight }: HTMLElement): number {
+  const max = scrollHeight - clientHeight
+  if (max <= 0) return 0
+  if (max < clientHeight) return (scrollTop / max) * clientHeight
+  return Math.max(Math.min(clientHeight / 3, scrollTop), clientHeight - (max - scrollTop))
+}
+
+function syncSplitView() {
+  const { sv, preview } = window.vditor.vditor
+  const source: HTMLTextAreaElement = sv.element
+  const { element: previewScroller, previewElement } = preview
+  /** The side that the user moved last: the other one follows. */
+  let leader: HTMLElement = source
+  let points: { source: Point[]; preview: Point[] }
+  let isPreviewChanged = false
+  let frame = 0
+  /** Positions set here, whose scroll events are not from the user */
+  const applied = new Map<HTMLElement, number>()
+
+  const isShown = () => previewScroller.style.display === 'block' && source.offsetParent && previewElement.firstChild
+  const sync = () => {
+    if (!isShown()) return
+    if (!points) {
+      const rendered = renderedPoints(previewScroller, previewElement, source.value)
+      points = { source: sourcePoints(source, rendered.map(({ line }) => line)), preview: rendered }
+    }
+    isPreviewChanged = false
+    const isSource = leader === source
+    const follower = isSource ? previewScroller : source
+    const [from, to] = isSource ? [points.source, points.preview] : [points.preview, points.source]
+    const offset = readingOffset(leader)
+    const line = convert(from, leader.scrollTop + offset, 'y', 'line')
+    const before = follower.scrollTop
+    follower.scrollTop = convert(to, line, 'line', 'y') - offset
+    if (follower.scrollTop !== before) applied.set(follower, follower.scrollTop)
+  }
+  const syncLater = () => {
+    points = undefined
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(sync)
+  }
+
+  // On the parent, to run before the listener of Vditor and stop it
+  source.parentElement.addEventListener('scroll', (event) => {
+    const side = event.target as HTMLElement
+    if (side !== source && side !== previewScroller) return
+    event.stopPropagation()
+    const expected = applied.get(side)
+    applied.delete(side)
+    if (expected !== undefined && Math.abs(side.scrollTop - expected) < 2) return
+    // The browser moves the preview when its new content is shorter
+    if (side === previewScroller && leader === source && isPreviewChanged) return
+    leader = side
+    sync()
+  }, true)
+
+  source.addEventListener('input', () => {
+    leader = source
+    points = undefined
+  })
+  new MutationObserver(() => {
+    isPreviewChanged = true
+    syncLater()
+  }).observe(previewElement, { childList: true, subtree: true })
+  // Images and diagrams that finish loading, sections that are opened, size of the window
+  const sizes = new ResizeObserver(syncLater)
+  for (const element of [source, previewScroller, previewElement]) sizes.observe(element)
+}
+
+const scrollerOf = (mode: string): HTMLElement => window.vditor.vditor[mode].element
+
+function pointsOf(mode: string, markdown: string): Point[] {
+  const element = scrollerOf(mode)
+  return mode === 'sv'
+    ? sourcePoints(element as HTMLTextAreaElement, [...Array(countLines(markdown)).keys()])
+    : renderedPoints(element, element, markdown)
+}
+
+/**
+ * Line at the height `y`. Next to the start of a block, it is this block: many lines that are
+ * not shown, such as a comment, may be in the few pixels above it.
+ */
+function lineAt(points: Point[], y: number): number {
+  const close = points.filter((point) => Math.abs(point.y - y) < 3)
+  return close.length ? close[close.length - 1].line : convert(points, y, 'y', 'line')
+}
+
+/** Shows `line` at the top, again if the diagrams and images above it change the height. */
+function showLine(mode: string, markdown: string, line: number) {
+  const element = scrollerOf(mode)
+  let height: number
+  const show = () => {
+    if (element.scrollHeight === height) return
+    height = element.scrollHeight
+    element.scrollTop = convert(pointsOf(mode, markdown), line, 'line', 'y')
+  }
+  show()
+  const stop = () => {
+    clearInterval(timer)
+    for (const name of userEvents) document.removeEventListener(name, stop, true)
+  }
+  const userEvents = ['wheel', 'pointerdown', 'keydown', 'click']
+  const timer = setInterval(show, 150)
+  setTimeout(stop, 2000)
+  for (const name of userEvents) document.addEventListener(name, stop, true)
+}
+
+function keepPlaceBetweenModes() {
+  // The keyboard shortcuts of Vditor click on these buttons too
+  window.vditor.vditor.toolbar.element.addEventListener('click', (event) => {
+    const button = (event.target as Element).closest?.('button[data-mode]')
+    const { currentMode } = window.vditor.vditor
+    const mode = button?.getAttribute('data-mode')
+    if (!mode || mode === currentMode) return
+    const { scrollTop } = scrollerOf(currentMode)
+    const markdown = window.vditor.getValue()
+    const line = scrollTop ? lineAt(pointsOf(currentMode, markdown), scrollTop) : -1
+    // Once Vditor has changed the mode
+    setTimeout(() => {
+      if (window.vditor.vditor.currentMode !== mode) return
+      if (mode === 'sv') {
+        // Vditor leaves the caret at the end, where the first key typed would bring the view back
+        const source = scrollerOf('sv') as HTMLTextAreaElement
+        const before = source.value.split('\n').slice(0, Math.max(0, Math.ceil(line)))
+        const caret = Math.min(source.value.length, before.join('\n').length + (before.length ? 1 : 0))
+        source.setSelectionRange(caret, caret)
+      }
+      showLine(mode, markdown, line)
+    })
+  }, true)
+}
+
+export function syncScroll() {
+  syncSplitView()
+  keepPlaceBetweenModes()
+}

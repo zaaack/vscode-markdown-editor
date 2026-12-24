@@ -63,6 +63,10 @@ body.vmd-table-nowrap .vditor-reset table th {
 .vditor-ir .vditor-reset {
   overflow-anchor: none;
 }
+/* Same for the preview, which follows the source: see split-scroll.ts */
+.vditor-preview {
+  overflow-anchor: none;
+}
 .vditor-panel {
   transform: translate(-25px, 0);
   max-width: 21px;
