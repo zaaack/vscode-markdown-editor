@@ -10,6 +10,8 @@ const Langs = {
     otherColor: 'Other color…',
     removeColor: 'Remove the color',
     removeHighlight: 'Remove the highlight',
+    info: 'Info',
+    help: 'Help',
   },
   ja_JP: {
     save: '保存する',
@@ -18,6 +20,8 @@ const Langs = {
     otherColor: 'その他の色…',
     removeColor: '文字色を解除',
     removeHighlight: 'ハイライトを解除',
+    info: '情報',
+    help: 'ヘルプ',
   },
   ko_KR: {
     save: '저장',
@@ -26,6 +30,8 @@ const Langs = {
     otherColor: '다른 색…',
     removeColor: '글자 색 제거',
     removeHighlight: '강조 표시 제거',
+    info: '정보',
+    help: '도움말',
   },
   zh_CN: {
     save: '保存',
