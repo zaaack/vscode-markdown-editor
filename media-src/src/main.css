@@ -28,6 +28,11 @@ body[data-use-vscode-theme-color="1"] .vditor {
 .vditor--dark .vditor-reset code:not(.hljs):not(.highlight-chroma) {
   background-color: rgba(66,133,244,.1);
 }
+/* In dark mode the text is so light that bold text looks almost the same. Its letters are
+   thickened instead of getting another color, to keep the one of links and colored text. */
+.vditor--dark .vditor-reset :is(strong, b, [data-html-content='strong'], [data-html-content='b']) {
+  -webkit-text-stroke: 0.6px currentColor;
+}
 /* fix table wrapping to match VS Code's built-in markdown preview.
    vditor's base style forces `white-space: nowrap` on every cell, so any cell
    with a bit of text pushes the table wider than the editor and forces a
