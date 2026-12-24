@@ -199,6 +199,22 @@ function showLine(mode: string, markdown: string, line: number) {
   for (const name of userEvents) document.addEventListener(name, stop, true)
 }
 
+/** Vditor leaves the caret at the end, where the first key typed would bring the view back. */
+function setSourceCaret(line: number) {
+  const source = scrollerOf('sv') as HTMLTextAreaElement
+  const before = source.value.split('\n').slice(0, Math.max(0, Math.ceil(line)))
+  const caret = Math.min(source.value.length, before.join('\n').length + (before.length ? 1 : 0))
+  source.setSelectionRange(caret, caret)
+}
+
+/** For a file opened in the split view: puts the caret at the top of the view, at `scrollTop`. */
+export function placeSourceCaret(scrollTop = 0) {
+  if (window.vditor.vditor.currentMode !== 'sv') return
+  const source = scrollerOf('sv') as HTMLTextAreaElement
+  setSourceCaret(scrollTop ? lineAt(pointsOf('sv', source.value), scrollTop) : -1)
+  source.scrollTop = scrollTop
+}
+
 function keepPlaceBetweenModes() {
   // The keyboard shortcuts of Vditor click on these buttons too
   window.vditor.vditor.toolbar.element.addEventListener('click', (event) => {
@@ -212,13 +228,7 @@ function keepPlaceBetweenModes() {
     // Once Vditor has changed the mode
     setTimeout(() => {
       if (window.vditor.vditor.currentMode !== mode) return
-      if (mode === 'sv') {
-        // Vditor leaves the caret at the end, where the first key typed would bring the view back
-        const source = scrollerOf('sv') as HTMLTextAreaElement
-        const before = source.value.split('\n').slice(0, Math.max(0, Math.ceil(line)))
-        const caret = Math.min(source.value.length, before.join('\n').length + (before.length ? 1 : 0))
-        source.setSelectionRange(caret, caret)
-      }
+      if (mode === 'sv') setSourceCaret(line)
       showLine(mode, markdown, line)
     })
   }, true)

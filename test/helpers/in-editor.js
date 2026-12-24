@@ -10,12 +10,13 @@ before(async () => {
 })
 after(() => browser?.close())
 
-const options = { concurrency: true, timeout: 60000 }
+/** Each test has its own page: too many at once would use all the memory. */
+const options = { concurrency: 12, timeout: 60000 }
 
 /** Opens `markdown` in its own page and runs `check` on it. */
-const inEditor = (markdown, check) => async (t) => {
+const inEditor = (markdown, check, init) => async (t) => {
   if (!browser) return t.skip('no Chrome, Edge or Playwright browser installed')
-  const editor = await openEditor(browser, files, markdown)
+  const editor = await openEditor(browser, files, markdown, init)
   try {
     await check(editor)
   } finally {
