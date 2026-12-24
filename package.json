@@ -33,6 +33,14 @@
     "url": "https://github.com/zaaack/vscode-markdown-editor.git"
   },
   "main": "out/extension.js",
+  "sidemark": {
+    "markdownEditors": [
+      {
+        "viewType": "markdown-editor.customEditor",
+        "revealCommand": "markdown-editor.revealLine"
+      }
+    ]
+  },
   "contributes": {
     "commands": [
       {

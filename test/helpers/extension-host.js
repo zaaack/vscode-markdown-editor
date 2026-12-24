@@ -343,6 +343,7 @@ function startExtension({
     onDidChangeTextEditorVisibleRanges,
     onDidChangeTextDocument,
     onDidChangeActiveColorTheme,
+    commands,
     onDidCloseTextDocument,
     onDidChangeConfiguration,
     edits,

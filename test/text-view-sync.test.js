@@ -36,6 +36,22 @@ describe('extension', () => {
     assert.deepEqual(linesShown(panel), [12, 40 + 4 / 9])
   }))
 
+  test('a comment selected in Sidemark is shown in the editor of its file', async () => {
+    const { contributes, sidemark } = require('../package.json')
+    const [{ viewType, revealCommand }] = sidemark.markdownEditors
+    assert.equal(viewType, contributes.customEditors[0].viewType)
+    // The scroll does not depend on the text views
+    const host = startExtension({ config: { syncScroll: false } })
+    const panel = await host.open.openWith(note)
+    const other = await host.open.openWith('/project/other.md')
+    const reveal = host.commands[revealCommand]
+    reveal(file(note), 12)
+    assert.deepEqual([linesShown(panel), linesShown(other)], [[11], []])
+    panel.onDidDispose.fire()
+    reveal(file(note), 20)
+    assert.deepEqual(linesShown(panel), [11])
+  })
+
   test('the text view follows the editor', beside(textView, async ({ panel, textEditors: [view] }) => {
     await panel.send({ command: 'scroll', top: 500 })
     assert.ok(asksLine(panel))
