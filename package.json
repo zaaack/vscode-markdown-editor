@@ -102,7 +102,7 @@
         "markdown-editor.useVscodeThemeColor": {
           "type": "boolean",
           "default": true,
-          "description": "Use vscode theme's background color as the markdown editor's background color."
+          "description": "Use vscode theme's background color as the markdown editor's background color, when the content theme is \"Auto (VS Code)\". The other content themes have their own background."
         },
         "markdown-editor.showLineNumbers": {
           "type": "boolean",

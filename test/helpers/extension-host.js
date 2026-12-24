@@ -60,6 +60,7 @@ const isInside = (folder, fsPath) => {
  * @param {object} [options.vscodeConfig] settings of VS Code, with their full names
  * @param {string} [options.activeFile] file shown in the active text editor
  * @param {object[]} [options.textEditors] text views on the screen, see `createTextEditor`
+ * @param {number} [options.themeKind] kind of the color theme of VS Code, dark by default
  */
 function startExtension({
   workspaceFolders = [],
@@ -68,6 +69,7 @@ function startExtension({
   vscodeConfig = {},
   activeFile,
   textEditors = [],
+  themeKind = 2,
 } = {}) {
   const extensionUri = file('/extension')
   const commands = {}
@@ -78,6 +80,7 @@ function startExtension({
   const event = () => ({ dispose() {} })
   const onDidChangeTextEditorVisibleRanges = createEvent()
   const onDidChangeTextDocument = createEvent()
+  const onDidChangeActiveColorTheme = createEvent()
   const createPanel = (options) => {
     const onDidChangeViewState = createEvent()
     const onDidDispose = createEvent()
@@ -129,7 +132,7 @@ function startExtension({
     },
     TextEditorRevealType: { AtTop: 3 },
     ViewColumn: { One: 1 },
-    ColorThemeKind: { Light: 1, Dark: 2 },
+    ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
     commands: {
       registerCommand(name, handler) {
         commands[name] = handler
@@ -137,7 +140,7 @@ function startExtension({
       },
     },
     window: {
-      activeColorTheme: { kind: 2 },
+      activeColorTheme: { kind: themeKind },
       activeTextEditor: activeFile && { document: openDocument(file(activeFile)) },
       registerCustomEditorProvider(viewType, provider) {
         customEditorProvider = provider
@@ -147,7 +150,7 @@ function startExtension({
         lastPanel = createPanel(options)
         return lastPanel
       },
-      onDidChangeActiveColorTheme: event,
+      onDidChangeActiveColorTheme,
       visibleTextEditors: textEditors,
       onDidChangeTextEditorVisibleRanges,
       showErrorMessage() {},
@@ -202,6 +205,7 @@ function startExtension({
     /** `fire` them as VS Code does. */
     onDidChangeTextEditorVisibleRanges,
     onDidChangeTextDocument,
+    onDidChangeActiveColorTheme,
     /** Every way to open the editor; each returns its webview panel. */
     open: {
       explorerMenu: async (fsPath) => {

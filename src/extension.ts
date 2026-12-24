@@ -12,6 +12,12 @@ function showError(msg: string) {
   vscode.window.showErrorMessage(`[markdown-editor] ${msg}`)
 }
 
+/** High contrast themes have their own kinds, one dark and one light. */
+function themeKind(theme = vscode.window.activeColorTheme): 'dark' | 'light' {
+  const { Dark, HighContrast } = vscode.ColorThemeKind
+  return theme.kind === Dark || theme.kind === HighContrast ? 'dark' : 'light'
+}
+
 const normalizeEol = (s: string) => s.replace(/\r\n/g, '\n')
 
 function isMarkdownDocument(doc: vscode.TextDocument): boolean {
@@ -340,7 +346,7 @@ class EditorPanel {
       this._update({
         type: 'init',
         options: EditorPanel.getVditorOptions(this._context, this._uri),
-        theme: theme.kind === vscode.ColorThemeKind.Dark ? 'dark' : 'light',
+        theme: themeKind(theme),
       })
     }, null, this._disposables)
     // update EditorPanel when vsc editor changes
@@ -397,11 +403,7 @@ class EditorPanel {
             this._update({
               type: 'init',
               options: EditorPanel.getVditorOptions(this._context, this._uri),
-              theme:
-                vscode.window.activeColorTheme.kind ===
-                  vscode.ColorThemeKind.Dark
-                  ? 'dark'
-                  : 'light',
+              theme: themeKind(),
             })
             break
           }
@@ -662,6 +664,15 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
       })
     }
 
+    // Follow the theme of VS Code
+    vscode.window.onDidChangeActiveColorTheme((theme) => {
+      updateWebview({
+        type: 'init',
+        options: EditorPanel.getVditorOptions(this.context, uri),
+        theme: themeKind(theme),
+      })
+    }, null, disposables)
+
     // Listen for document close
     vscode.workspace.onDidCloseTextDocument((e) => {
       if (e.fileName === uri.fsPath) {
@@ -711,7 +722,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           updateWebview({
             type: 'init',
             options: EditorPanel.getVditorOptions(this.context, uri),
-            theme: vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark ? 'dark' : 'light',
+            theme: themeKind(),
           })
           break
         case 'save-options':
