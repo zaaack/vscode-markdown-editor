@@ -12,12 +12,16 @@
 2. Auto sync changes between the VSCode editor and webview
 3. Copy markdown/html
 4. Uploaded/pasted/drag-dropped images will be auto-saved to the `assets` folder
-5. Multi-theme support
+5. Multi-theme support, with the preview themes of [Markdown Preview Enhanced](https://github.com/shd101wyy/markdown-preview-enhanced). By default, the content theme follows VS Code, and the code theme follows the content theme
 6. Shortcut keys
 7. Multiple editti[](https://)ng modes: instant Rendering mode (**Recommand!**) / WYSIWYG mode / split screen mode
 8. Markdown extensions
 9. Multiple graph support including KaTeX / Mermaid / Graphviz / ECharts / abc.js(notatioan) / ...
-10. For more usage please see [vditor](https://github.com/Vanessa219/vditor)
+10. Text color and highlight buttons
+11. Line numbers in all modes
+12. Scrolls together with the text and diff views of the same file, and with the markdown previews as long as one of these views is visible (`markdown-editor.syncScroll`)
+13. Sticky scroll: the headings of the current section stay at the top in the instant rendering and WYSIWYG modes (`markdown-editor.stickyScroll`)
+14. For more usage please see [vditor](https://github.com/Vanessa219/vditor)
 
 ## Install
 
