@@ -1,0 +1,456 @@
+/*!
+The themes of this file are adapted from the preview themes of Markdown Preview Enhanced.
+
+University of Illinois/NCSA  
+Open Source License
+
+Copyright (c) 2017  Yiyi Wang
+All rights reserved.
+
+Developed by:     Yiyi Wang and many other contributors
+                  https://github.com/shd101wyy/markdown-preview-enhanced
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal with the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimers.
+Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimers in the documentation and/or other materials provided with the distribution.
+Neither the names of Yiyi Wang, nor the names of its contributors may be used to endorse or promote products derived from this Software without specific prior written permission.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE SOFTWARE.
+*/
+
+/* Chosen in the menu of the content themes, see content-theme.ts. They come on top of the Light or
+   the Dark theme of Vditor. */
+[data-content-theme='atom-dark'] {
+  --theme-text: #c5c8c6;
+  --theme-strong: #fff;
+  --theme-muted: #9ba09d;
+  --theme-link: #ddd;
+  --theme-link-hover: #cecece;
+  --theme-background: #1d1f21;
+  --theme-soft: #303337;
+  --theme-border: #43484c;
+  --theme-shadow: #35393c;
+}
+[data-content-theme='atom-light'] {
+  --theme-text: #555;
+  --theme-strong: #030303;
+  --theme-muted: #7e7e7e;
+  --theme-link: #08c;
+  --theme-link-hover: #00a3f5;
+  --theme-background: #fff;
+  --theme-soft: #f0f0f0;
+  --theme-border: #d6d6d6;
+  --theme-shadow: #c7c7c7;
+}
+[data-content-theme='atom-material'] {
+  --theme-text: #eff;
+  --theme-strong: #fff;
+  --theme-muted: #9cffff;
+  --theme-link: #82aaff;
+  --theme-link-hover: #abc6ff;
+  --theme-background: #263238;
+  --theme-soft: #364850;
+  --theme-border: #475d69;
+  --theme-shadow: #3b4d56;
+}
+[data-content-theme='github-dark'] {
+  --theme-text: #ccc;
+  --theme-strong: #fff;
+  --theme-muted: #a3a3a3;
+  --theme-link: #08c;
+  --theme-link-hover: #00a3f5;
+  --theme-background: #24292e;
+  --theme-soft: #363d45;
+  --theme-border: #48525c;
+  --theme-shadow: #3a424b;
+}
+[data-content-theme='github-light'] {
+  --theme-text: #333;
+  --theme-strong: #000;
+  --theme-muted: #5c5c5c;
+  --theme-link: #08c;
+  --theme-link-hover: #00a3f5;
+  --theme-background: #fff;
+  --theme-soft: #f0f0f0;
+  --theme-border: #d6d6d6;
+  --theme-shadow: #c7c7c7;
+}
+[data-content-theme='gothic'] {
+  --theme-text: #111;
+  --theme-strong: #111;
+  --theme-muted: #6f6f6f;
+  --theme-link: #900;
+  --theme-link-hover: #900;
+  --theme-background: #fcfcfc;
+  --theme-soft: #ededed;
+  --theme-border: #ddd;
+  --theme-shadow: #ccc;
+}
+[data-content-theme='medium'] {
+  --theme-text: #404247;
+  --theme-strong: #202123;
+  --theme-muted: #404247;
+  --theme-link: #2484c1;
+  --theme-link-hover: #2484c1;
+  --theme-background: #fff;
+  --theme-soft: #f0f0f0;
+  --theme-border: #ddd;
+  --theme-shadow: #ddd;
+}
+[data-content-theme='monokai'] {
+  --theme-text: #f8f8f2;
+  --theme-strong: #fff;
+  --theme-muted: #dbdbbd;
+  --theme-link: #08c;
+  --theme-link-hover: #00a3f5;
+  --theme-background: #282828;
+  --theme-soft: #3c3c3c;
+  --theme-border: #515151;
+  --theme-shadow: #424242;
+}
+[data-content-theme='newsprint'] {
+  --theme-text: #1f0909;
+  --theme-strong: #1f0909;
+  --theme-muted: #656565;
+  --theme-link: #065588;
+  --theme-link-hover: #065588;
+  --theme-background: #f3f2ee;
+  --theme-soft: #e6e4dc;
+  --theme-border: #c5c5c5;
+  --theme-shadow: #bababa;
+}
+[data-content-theme='night'] {
+  --theme-text: #dedede;
+  --theme-strong: #dedede;
+  --theme-muted: #9da2a6;
+  --theme-link: #e0e0e0;
+  --theme-link-hover: #fff;
+  --theme-background: #363b40;
+  --theme-soft: #494f56;
+  --theme-border: #474d54;
+  --theme-shadow: #474d54;
+}
+[data-content-theme='one-dark'] {
+  --theme-text: #aab1bf;
+  --theme-strong: #fff;
+  --theme-muted: #7c869c;
+  --theme-link: #56b6c2;
+  --theme-link-hover: #74c3cd;
+  --theme-background: #272b33;
+  --theme-soft: #393f4a;
+  --theme-border: #4b5261;
+  --theme-shadow: #3e4450;
+}
+[data-content-theme='one-light'] {
+  --theme-text: #383942;
+  --theme-strong: #000;
+  --theme-muted: #5d606e;
+  --theme-link: #0184bc;
+  --theme-link-hover: #01a0e5;
+  --theme-background: #f9f9f9;
+  --theme-soft: #eaeaea;
+  --theme-border: #d0d0d1;
+  --theme-shadow: #c1c1c2;
+}
+[data-content-theme='solarized-dark'] {
+  --theme-text: #839496;
+  --theme-strong: #dbe0e1;
+  --theme-muted: #afbabb;
+  --theme-link: #08c;
+  --theme-link-hover: #00a3f5;
+  --theme-background: #002b36;
+  --theme-soft: #004b5f;
+  --theme-border: #006c88;
+  --theme-shadow: #005469;
+}
+[data-content-theme='solarized-light'] {
+  --theme-text: #657b83;
+  --theme-strong: #1e2427;
+  --theme-muted: #90a3a9;
+  --theme-link: #08c;
+  --theme-link-hover: #00a3f5;
+  --theme-background: #fdf6e3;
+  --theme-soft: #fbedc6;
+  --theme-border: #f8de97;
+  --theme-shadow: #f6d47a;
+}
+[data-content-theme='vue'] {
+  --theme-text: #34495e;
+  --theme-strong: #2c3e50;
+  --theme-muted: #858585;
+  --theme-link: #42b983;
+  --theme-link-hover: #42b983;
+  --theme-background: #fff;
+  --theme-soft: #f0f0f0;
+  --theme-border: #ddd;
+  --theme-shadow: #ccc;
+}
+[data-content-theme='vscode'] {
+  --theme-text: var(--vscode-editor-foreground);
+  --theme-strong: var(--vscode-editor-foreground);
+  --theme-muted: var(--vscode-descriptionForeground, var(--vscode-editor-foreground));
+  --theme-link: var(--vscode-textLink-foreground, #3794ff);
+  --theme-link-hover: var(--vscode-textLink-activeForeground, #3794ff);
+  --theme-background: var(--vscode-editor-background);
+  --theme-soft: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.15));
+  --theme-border: var(--vscode-textSeparator-foreground, rgba(128, 128, 128, 0.35));
+  --theme-shadow: rgba(128, 128, 128, 0.5);
+  --theme-font: var(--vscode-font-family, sans-serif);
+}
+
+/* ── Interface ──────────────────────────────────────────────────────────── */
+[data-content-theme] .vditor {
+  --panel-background-color: var(--theme-background);
+  --toolbar-background-color: var(--theme-background);
+  --textarea-background-color: var(--theme-background);
+  --textarea-text-color: var(--theme-text);
+  --toolbar-icon-color: var(--theme-text);
+  --border-color: var(--theme-border);
+  --heading-border-color: var(--theme-border);
+}
+
+/* ── Text ───────────────────────────────────────────────────────────────── */
+[data-content-theme] .vditor-reset {
+  color: var(--theme-text);
+}
+/* Not in the markdown source of the split view. The weight of the selector is the one of the rule
+   of main.css, so that the custom CSS of the user can still change the font. */
+.vditor .vditor-reset:where([data-content-theme] :not(.vditor-sv)) {
+  font-family: var(--theme-font, 'Helvetica Neue', Helvetica, 'Segoe UI', Arial, freesans, sans-serif) !important;
+}
+[data-content-theme] .vditor-reset:not(.vditor-sv) {
+  font-size: var(--theme-size, 16px);
+  line-height: 1.6;
+}
+[data-content-theme] .vditor-reset :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 1em;
+  padding-bottom: 0;
+  border-bottom: 0;
+  color: var(--theme-strong);
+  font-weight: 600;
+  line-height: 1.2;
+}
+[data-content-theme] .vditor-reset h1 {
+  font-size: 2.25em;
+}
+[data-content-theme] .vditor-reset h2 {
+  font-size: 1.75em;
+}
+[data-content-theme] .vditor-reset h3 {
+  font-size: 1.5em;
+}
+[data-content-theme] .vditor-reset h4 {
+  font-size: 1.25em;
+}
+[data-content-theme] .vditor-reset :is(h5, h6) {
+  font-size: 1em;
+}
+[data-content-theme] .vditor-reset :is(h6, del, s) {
+  color: var(--theme-muted);
+}
+/* Not the ones in a link or in a colored text, which keep its color */
+[data-content-theme] .vditor-reset :is(p, li, td, th) > strong,
+[data-content-theme] .vditor-reset :is(p, li, td, th) > .vditor-ir__node > strong {
+  color: var(--theme-strong);
+}
+[data-content-theme] .vditor-reset a,
+[data-content-theme] .vditor-ir__link {
+  color: var(--theme-link);
+  text-decoration: none;
+}
+[data-content-theme] .vditor-reset a:hover,
+[data-content-theme] .vditor-ir__link:hover {
+  color: var(--theme-link-hover);
+}
+
+/* ── Blocks ─────────────────────────────────────────────────────────────── */
+[data-content-theme] .vditor-reset blockquote:not(.callout) {
+  padding: 4px 12px;
+  border-left: 4px solid var(--theme-border);
+  color: var(--theme-muted);
+  background-color: var(--theme-soft);
+}
+[data-content-theme] .vditor-reset blockquote:not(.callout)::before {
+  display: none;
+}
+[data-content-theme] .vditor-reset hr {
+  background-color: var(--theme-border);
+}
+[data-content-theme] .vditor-reset table tr,
+[data-content-theme] .vditor-reset table tbody tr:nth-child(2n) {
+  border-top-color: var(--theme-border);
+  background-color: transparent;
+}
+[data-content-theme] .vditor-reset table :is(td, th) {
+  border-color: var(--theme-border);
+}
+[data-content-theme] .vditor-reset table th {
+  color: var(--theme-strong);
+}
+[data-content-theme] .vditor .vditor-reset code:not(.hljs):not(.highlight-chroma) {
+  color: var(--theme-strong);
+  background-color: var(--theme-soft);
+}
+/* The code theme that goes with the content theme often has the same background as the page */
+[data-content-theme][data-code-theme='auto'] .vditor-reset pre > code.hljs {
+  background-color: color-mix(in srgb, var(--theme-soft) 50%, var(--theme-background));
+}
+[data-content-theme] .vditor-reset :is(kbd, [data-html-content='kbd']) {
+  border: 1px solid var(--theme-border);
+  color: var(--theme-strong);
+  background-color: var(--theme-soft);
+  box-shadow: inset 0 -1px 0 var(--theme-shadow);
+}
+
+/* ── What makes some of them different ──────────────────────────────────── */
+[data-content-theme='gothic'] {
+  --theme-font: Raleway, sans-serif;
+}
+[data-content-theme='gothic'] .vditor-reset :is(h1, h2, h3, h4, h5) {
+  font-weight: 400;
+}
+[data-content-theme='gothic'] .vditor-reset :is(h1, h2) {
+  text-align: center;
+  text-transform: uppercase;
+}
+[data-content-theme='gothic'] .vditor-reset blockquote:not(.callout) {
+  border-left: 1px solid gray;
+}
+[data-content-theme='gothic'] .vditor .vditor-reset code:not(.hljs):not(.highlight-chroma) {
+  background-color: transparent;
+}
+/* Not the hidden html tags */
+[data-content-theme='gothic'] .vditor-reset :not(pre) > code:not(.vditor-ir__marker, [data-type='html-inline']) {
+  outline: 1px solid #ccc;
+}
+[data-content-theme='gothic'] .vditor-reset table :is(td, th) {
+  border-width: 1px 0 0;
+}
+
+[data-content-theme='medium'] {
+  --theme-font: 'San Francisco', Roboto, 'Segoe UI', 'Helvetica Neue', 'Lucida Grande', sans-serif;
+  --theme-size: 18px;
+}
+[data-content-theme='medium'] .vditor-reset :is(h1, h2, h3) {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+[data-content-theme='medium'] .vditor-reset :is(h4, h5, h6) {
+  color: #a5a7ae;
+  font-size: 21px;
+  font-weight: 400;
+}
+[data-content-theme='medium'] .vditor-reset blockquote:not(.callout) {
+  border-left-width: 1px;
+  font-size: 21px;
+}
+[data-content-theme='medium'] .vditor-reset table :is(td, th) {
+  border-width: 1px 0 0;
+}
+
+[data-content-theme='newsprint'] {
+  --theme-font: 'PT Serif', 'Times New Roman', Times, serif;
+}
+[data-content-theme='newsprint'] .vditor-reset h1 {
+  padding-bottom: 0.4em;
+  border-bottom: 1px solid var(--theme-border);
+  font-size: 1.875em;
+  font-weight: 400;
+}
+[data-content-theme='newsprint'] .vditor-reset :is(h2, h3) {
+  font-size: 1.3125em;
+}
+[data-content-theme='newsprint'] .vditor-reset h3 {
+  font-weight: 400;
+}
+[data-content-theme='newsprint'] .vditor-reset h4 {
+  font-size: 1.125em;
+}
+[data-content-theme='newsprint'] .vditor-reset blockquote:not(.callout) {
+  border-left: 5px solid #bababa;
+  font-style: italic;
+}
+[data-content-theme='newsprint'] .vditor-reset table :is(tr, td, th) {
+  border: 0;
+}
+[data-content-theme='newsprint'] .vditor-reset table th {
+  background-color: #dadada;
+  text-transform: uppercase;
+}
+[data-content-theme='newsprint'] .vditor-reset table tbody tr:nth-child(2n) {
+  background-color: #e8e7e7;
+}
+[data-content-theme='newsprint'] .vditor .vditor-reset code:not(.hljs):not(.highlight-chroma) {
+  background-color: #dadada;
+}
+
+[data-content-theme='night'] .vditor-reset :is(h1, h2, h3, h4, h5, h6) {
+  font-family: 'Lucida Grande', Corbel, Georgia, serif;
+  font-weight: 400;
+}
+[data-content-theme='night'] .vditor-reset :is(h1, h2, h3) {
+  letter-spacing: -1px;
+}
+[data-content-theme='night'] .vditor-reset h2 {
+  font-size: 1.5em;
+}
+[data-content-theme='night'] .vditor-reset h3 {
+  font-size: 1.125em;
+}
+[data-content-theme='night'] .vditor-reset :is(h4, h5, h6) {
+  font-size: 1em;
+}
+[data-content-theme='night'] .vditor-reset a,
+[data-content-theme='night'] .vditor-ir__link {
+  text-decoration: underline;
+}
+
+[data-content-theme='vscode'] .vditor-reset :is(h1, h2) {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--theme-border);
+}
+[data-content-theme='vscode'] .vditor-reset h1 {
+  font-size: 2em;
+}
+[data-content-theme='vscode'] .vditor-reset h2 {
+  font-size: 1.5em;
+}
+[data-content-theme='vscode'] .vditor-reset h3 {
+  font-size: 1.25em;
+}
+[data-content-theme='vscode'] .vditor-reset h4 {
+  font-size: 1.1em;
+}
+[data-content-theme='vscode'] .vditor-reset blockquote:not(.callout) {
+  border-left-color: var(--vscode-textBlockQuote-border, var(--theme-border));
+  background-color: var(--vscode-textBlockQuote-background, transparent);
+}
+
+[data-content-theme='vue'] {
+  --theme-font: 'Source Sans Pro', 'Helvetica Neue', Arial, sans-serif;
+}
+[data-content-theme='vue'] .vditor-reset h1 {
+  font-size: 2em;
+}
+[data-content-theme='vue'] .vditor-reset h2 {
+  margin-top: 45px;
+}
+[data-content-theme='vue'] .vditor-reset h3 {
+  margin-top: 40px;
+}
+[data-content-theme='vue'] .vditor-reset a,
+[data-content-theme='vue'] .vditor-ir__link {
+  font-weight: 600;
+}
+[data-content-theme='vue'] .vditor-reset :is(p, li, td, th) > em,
+[data-content-theme='vue'] .vditor-reset :is(p, li, td, th) > .vditor-ir__node > em {
+  color: #7f8c8d;
+}
+[data-content-theme='vue'] .vditor-reset blockquote:not(.callout) {
+  border-left-color: var(--theme-link);
+}
+[data-content-theme='vue'] .vditor-reset blockquote:not(.callout) > p {
+  font-weight: 600;
+}
+[data-content-theme='vue'] .vditor-reset table tbody tr:nth-child(2n) {
+  background-color: #f8f8f8;
+}
