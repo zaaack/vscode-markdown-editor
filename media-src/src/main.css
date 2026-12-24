@@ -138,6 +138,10 @@ body.vmd-table-nowrap .vditor-reset table th {
   font: 11px/11px var(--vscode-editor-font-family, monospace);
   color: var(--vscode-editorLineNumber-foreground, rgba(150, 150, 150, 0.8));
 }
+/* The color of VS Code is made for its own background. This one is readable on light and dark */
+:where(body[data-use-vscode-theme-color="0"]) .vmd-line-numbers-gutter > div {
+  color: #808080;
+}
 .vmd-line-numbers-copy {
   position: fixed;
   width: 0;

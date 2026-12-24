@@ -3,7 +3,6 @@ import './preload'
 import {
   fileToBase64,
   fixCut,
-  fixDarkTheme,
   fixLinkClick,
   fixPanelHover,
   handleToolbarClick,
@@ -17,6 +16,7 @@ import 'vditor/dist/index.css'
 import { t, lang } from './lang'
 import { previewActions } from './vditor-texts'
 import { toolbar } from './toolbar'
+import { handleContentThemeMenu, initContentTheme } from './content-theme'
 import { fixTableIr } from './fix-table-ir'
 import { fixMarkdown, setMarkdown } from './fix-markdown'
 import { fixUndo } from './fix-undo'
@@ -324,16 +324,8 @@ function initVditor(msg) {
   // After the merge, which would keep the end of a longer list saved earlier
   defaultOptions.preview.actions = previewActions
   const { showLineNumbers = true, stickyHeadings = 5 } = defaultOptions
-  // Apply theme from VS Code AFTER merge so it takes precedence over stored options
-  if (msg.theme === 'dark') {
-    defaultOptions.theme = 'dark'
-    defaultOptions.preview = defaultOptions.preview || {}
-    defaultOptions.preview.theme = { current: 'dark' }
-  } else if (msg.theme === 'light') {
-    defaultOptions.theme = 'classic'
-    defaultOptions.preview = defaultOptions.preview || {}
-    defaultOptions.preview.theme = { current: 'light' }
-  }
+  // After the merge, to take precedence over the theme in the stored options
+  initContentTheme(defaultOptions, msg.theme)
   if (window.vditor) {
     vditor.destroy()
     window.vditor = null
@@ -361,7 +353,7 @@ function initVditor(msg) {
       keepLoadedBetweenModes()
       initLineNumbers(showLineNumbers, getFileMarkdown)
       initStickyHeadings(stickyHeadings)
-      fixDarkTheme()
+      handleContentThemeMenu(msg.theme)
       handleToolbarClick()
       fixTableIr()
       fixPanelHover()
@@ -427,11 +419,6 @@ window.addEventListener('message', (e) => {
   switch (msg.command) {
     case 'update': {
       if (msg.type === 'init') {
-        if (msg.options && msg.options.useVscodeThemeColor) {
-          document.body.setAttribute('data-use-vscode-theme-color', '1')
-        } else {
-          document.body.setAttribute('data-use-vscode-theme-color', '0')
-        }
         try {
           initVditor(msg)
         } catch (error) {

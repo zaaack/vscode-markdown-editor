@@ -4,6 +4,7 @@ require('jquery-confirm')(window, $)
 import 'jquery-confirm/css/jquery-confirm.css'
 
 import _ from 'lodash'
+import { savedContentTheme } from './content-theme'
 import { revealInSections } from './html-sections'
 import { leaveRoomAbove } from './sticky-headings'
 import Vditor from 'vditor'
@@ -41,19 +42,6 @@ export function confirm(msg, onOk) {
     },
   })
 }
-// 切换 content-theme 时自动修改 vditor theme
-export function fixDarkTheme() {
-  let $ct = document.querySelector('[data-type="content-theme"]')
-  $ct.nextElementSibling.addEventListener('click', (e) => {
-    if ((e.target as any).tagName !== 'BUTTON') return
-    let type = (e.target as any).getAttribute('data-type')
-    if (type === 'dark') {
-      vditor.setTheme(type)
-    } else {
-      vditor.setTheme('classic')
-    }
-  })
-}
 // panel hover 加定时延迟
 export function fixPanelHover() {
   $('.vditor-panel').each((i, e) => {
@@ -86,6 +74,7 @@ export const fileToBase64 = async (file) => {
 export function saveVditorOptions() {
   let vditorOptions = {
     theme: vditor.vditor.options.theme,
+    contentTheme: savedContentTheme(),
     mode: vditor.vditor.currentMode,
     preview: vditor.vditor.options.preview,
   }
