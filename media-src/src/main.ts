@@ -22,6 +22,7 @@ import { fixUndo } from './fix-undo'
 import { editInlineHtml } from './inline-html'
 import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
+import { syncScroll } from './split-scroll'
 import './main.css'
 
 // Set to true only for local debugging of scroll-position persistence; verbose and
@@ -328,6 +329,7 @@ function initVditor(msg) {
       fixUndo()
       handleColorKeys()
       editInlineHtml()
+      syncScroll()
       setMarkdown(msg.content, true)
       fixDarkTheme()
       handleToolbarClick()
