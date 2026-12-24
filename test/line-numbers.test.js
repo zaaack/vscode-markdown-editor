@@ -9,8 +9,9 @@ const settle = ({ page }) => page.waitForTimeout(400)
 /** The numbers shown, with where their middle is on the screen. */
 const read = async (editor) => {
   await settle(editor)
-  return editor.page.$$eval('.vmd-line-numbers-gutter:not([hidden]) > div', (numbers) =>
-    numbers.map((number) => {
+  // Not `$$eval`: it finds the numbers first, and they may be drawn again before it reads them
+  return editor.page.evaluate(() =>
+    [...document.querySelectorAll('.vmd-line-numbers-gutter:not([hidden]) > div')].map((number) => {
       const { top, height } = number.getBoundingClientRect()
       return { line: Number(number.textContent), y: top + height / 2 }
     })
