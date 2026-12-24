@@ -57,7 +57,7 @@ importers:
         specifier: ^4.17.21
         version: 4.18.1
       vditor:
-        specifier: ^4.0.1
+        specifier: 4.0.1
         version: 4.0.1
     devDependencies:
       '@types/node':
