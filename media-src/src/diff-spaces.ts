@@ -1,9 +1,10 @@
 /**
  * Adds empty spaces between the blocks, to keep the two sides of a diff at the same height. They
- * are only made of css rules, which find the blocks by their place: nothing is added to the
- * content, which Vditor reads back.
+ * are the end of animations without duration: these change the style of a block, but not its
+ * attributes, so nothing is added to the content, which Vditor reads back.
  */
 
+import { follow, track, Tracked } from './find-again'
 import { BlockMatch } from './match-blocks'
 import { isPlaced, setScrollTop, stopShowing } from './split-scroll'
 
@@ -12,21 +13,18 @@ interface Spaces {
   before: [line: number, height: number][]
   end: number
 }
-interface Space {
-  element: HTMLElement
+interface Space extends Tracked {
   height: number
   /** Margin or padding of the element without the space, and what the margins around it hide */
   base: number
-  path: string
+  animations: Animation[]
 }
-
-const sheet = new CSSStyleSheet()
-document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
 
 let wanted: Spaces | undefined
 let root: HTMLElement | undefined
 let shown: Space[] = []
 let endBase = 0
+let endAnimation: Animation | undefined
 /** The blocks that can be moved, with their line */
 let targets = new Map<number, HTMLElement>()
 
@@ -47,24 +45,26 @@ function targetOf(element: HTMLElement): HTMLElement | undefined {
   return /^(UL|OL|BLOCKQUOTE)$/.test(block.tagName) ? undefined : block
 }
 
-const pathOf = (element: HTMLElement) => {
-  const parts: string[] = []
-  for (let at = element; at !== root; at = at.parentElement) {
-    parts.unshift(`:nth-child(${[...at.parentElement.children].indexOf(at) + 1})`)
-  }
-  return parts.join(' > ')
+const setStyle = (element: Element, name: 'marginTop' | 'paddingTop' | 'paddingBottom', size: number) =>
+  element.animate({ [name]: [`${size}px`, `${size}px`] }, { duration: 0, fill: 'forwards' })
+
+function drawSpace(space: Space) {
+  const { element, height, base } = space
+  for (const animation of space.animations) animation.cancel()
+  space.animations = isRow(element)
+    ? [...element.children].map((cell) => setStyle(cell, 'paddingTop', base + height))
+    : [setStyle(element, 'marginTop', base + height)]
 }
 
-function writeRules() {
-  if (!root || !wanted) return sheet.replaceSync('')
-  const view = `.${root.parentElement.classList[0]} > .vditor-reset`
-  const rules = shown.map(({ element, height, base, path }) =>
-    isRow(element)
-      ? `${view} > ${path} > * { padding-top: ${base + height}px !important }`
-      : `${view} > ${path} { margin-top: ${base + height}px !important }`
-  )
-  if (wanted.end) rules.push(`${view} { padding-bottom: ${endBase + wanted.end}px !important }`)
-  sheet.replaceSync(rules.join('\n'))
+function drawSpaces() {
+  shown.forEach(drawSpace)
+  endAnimation?.cancel()
+  endAnimation = wanted?.end ? setStyle(root, 'paddingBottom', endBase + wanted.end) : undefined
+}
+
+function hideSpaces() {
+  for (const { animations } of shown) for (const animation of animations) animation.cancel()
+  endAnimation?.cancel()
 }
 
 const originOf = () => root.getBoundingClientRect().top - root.scrollTop
@@ -72,14 +72,29 @@ const originOf = () => root.getBoundingClientRect().top - root.scrollTop
 const startOf = ({ element, height }: Space, origin: number) =>
   element.getBoundingClientRect().top - origin + (isRow(element) ? height : 0)
 
-function applySpaces() {
-  const { scrollTop } = root
-  const top = root.getBoundingClientRect().top
-  /** What the user looks at must not move */
-  const seen = [...targets.values()].find((element) => element.isConnected && element.getBoundingClientRect().top >= top)
-  const seenAt = seen?.getBoundingClientRect().top
+/** What must not move on the screen: the caret if it is there, or else the first block. */
+function findSeen(): () => number {
+  const { top, bottom } = root.getBoundingClientRect()
+  const selection = getSelection()
+  if (selection.rangeCount && root.contains(selection.focusNode) && document.activeElement === root) {
+    const range = document.createRange()
+    range.setStart(selection.focusNode, selection.focusOffset)
+    const { focusNode } = selection
+    const element = focusNode instanceof Element ? focusNode : focusNode.parentElement
+    // The browser gives no place to a caret in an empty line
+    const heightOfCaret = () => (range.getClientRects()[0] || element.getBoundingClientRect()).top
+    const y = heightOfCaret()
+    if (y >= top && y <= bottom) return heightOfCaret
+  }
+  const block = [...targets.values()].find((element) => element.isConnected && element.getBoundingClientRect().top >= top)
+  return () => block?.getBoundingClientRect().top ?? 0
+}
 
-  sheet.replaceSync('')
+function applySpaces() {
+  const heightOfSeen = findSeen()
+  const seenAt = heightOfSeen()
+
+  hideSpaces()
   shown = []
   endBase = px(getComputedStyle(root).paddingBottom)
   for (const [line, height] of wanted?.before || []) {
@@ -89,11 +104,11 @@ function applySpaces() {
     const base = isRow(element)
       ? px(getComputedStyle((element as HTMLTableRowElement).cells[0]).paddingTop)
       : Math.max(px(getComputedStyle(element).marginTop), before ? px(getComputedStyle(before).marginBottom) : 0)
-    shown.push({ element, height, base, path: pathOf(element) })
+    shown.push({ ...track([element], root)[0], height, base, animations: [] })
   }
   const origin = originOf()
   const natural = shown.map(({ element }) => element.getBoundingClientRect().top - origin)
-  writeRules()
+  drawSpaces()
   // The margins of nested blocks are merged in ways that are easier to measure than to foresee
   for (let pass = 0; pass < 2; pass++) {
     const origin = originOf()
@@ -111,14 +126,15 @@ function applySpaces() {
       last = missing
     })
     if (isExact) break
-    writeRules()
+    drawSpaces()
   }
-  setScrollTop(root, scrollTop + (seen ? seen.getBoundingClientRect().top - top - (seenAt - top) + root.scrollTop - scrollTop : 0))
+  setScrollTop(root, root.scrollTop + heightOfSeen() - seenAt)
 }
 
 /** `spaces` is undefined when the two sides cannot be aligned. */
-export function setSpaces(spaces?: Spaces) {
+export function setSpaces(spaces?: Spaces, channelName?: string) {
   wanted = spaces
+  link(spaces && channelName)
   if (!root) return
   // It would move the view again, as the height changes
   if (spaces) stopShowing()
@@ -130,11 +146,13 @@ export function setSpaces(spaces?: Spaces) {
  * the source is shown: its lines have nothing to do with the blocks of the other side.
  */
 export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[]) {
+  if (view !== root) {
+    hideSpaces()
+    shown = []
+  }
   root = view
   targets = new Map()
   if (!root) {
-    shown = []
-    writeRules()
     vscode.postMessage({ command: 'diff-layout' })
     return
   }
@@ -146,21 +164,22 @@ export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[]) 
     targets.set(line, target)
   }
   const { scrollTop } = root
-  sheet.replaceSync('')
+  hideSpaces()
   const origin = originOf()
   const tops = [...targets].map(([line, element]) => [line, element.getBoundingClientRect().top - origin])
   const end = root.lastElementChild ? root.lastElementChild.getBoundingClientRect().bottom - origin : 0
-  writeRules()
+  drawSpaces()
   // Without the spaces, the text may have been too short for it
   if (root.scrollTop !== scrollTop) root.scrollTop = scrollTop
-  vscode.postMessage({ command: 'diff-layout', layout: { tops, end } })
+  // Those that are not where they should be any more are asked again, even if they are the same
+  const placed = new Set(shown.map(({ element }) => element))
+  const isLost = wanted?.before.some(([line]) => targets.has(line) && !placed.has(targets.get(line)))
+  vscode.postMessage({ command: 'diff-layout', layout: { tops, end }, isLost })
 }
 
-/** To call before the screen is drawn, when blocks were added or removed: they are found by place. */
+/** To call before the screen is drawn, when blocks changed. */
 export function followBlocks() {
-  if (!shown.length) return
-  for (const space of shown) if (root.contains(space.element)) space.path = pathOf(space.element)
-  writeRules()
+  if (root) follow(shown, root).forEach(drawSpace)
 }
 
 /** Where the spaces are on the screen. */
@@ -186,9 +205,35 @@ export function leadsOther(element: HTMLElement): boolean {
   return true
 }
 
+/** Directly to the other webview: through the extension, which may run on another computer, it lags. */
+let channel: BroadcastChannel | undefined
+/** Whether the other side answered: what comes through the extension is then late */
+let isLinked = false
+
+function link(name?: string) {
+  if (channel?.name === name) return
+  channel?.close()
+  isLinked = false
+  channel = name ? new BroadcastChannel(name) : undefined
+  if (!channel) return
+  channel.onmessage = ({ data }) => {
+    // It may have been the first one: it did not get what was sent before
+    if (!isLinked) channel.postMessage({})
+    isLinked = true
+    if (data.top !== undefined) followOther(data.top)
+  }
+  channel.postMessage({})
+}
+
+export const isDirect = () => isLinked
+
+export function scrollOther(top: number) {
+  channel?.postMessage({ top })
+}
+
 /** Takes the scroll position of the other side. */
 export function followOther(top: number) {
-  if (!root || !wanted) return
+  if (!root || !wanted || !Number.isFinite(top)) return
   stopShowing()
   setScrollTop(root, top)
 }

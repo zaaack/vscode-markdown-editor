@@ -151,6 +151,11 @@ describe('webview', options, () => {
       lines('| a   | b |', '| --- | - |', '| one | 1 |', '| two | 1 |', '| six | 1 |', '', 'end', ''),
       ['one', 'two', 'end'],
     ],
+    'rows of a table whose columns are aligned again': [
+      lines('| a   | b |', '| --- | - |', '| one | 1 |', '| x   | 1 |', '| y   | 1 |', '| two | 1 |', '', 'end', ''),
+      lines('| a   | b    |', '| --- | ---- |', '| one | long |', '| two | 1    |', '', 'end', ''),
+      ['one', 'two', 'end'],
+    ],
     'code': [lines('one', '', '```js', 'a', '```', '', 'end', ''), lines('one', '', '```js', 'a', 'b', 'c', '```', '', 'end', ''), ['one', 'end']],
   }
   for (const [name, [original, modified, words]] of Object.entries(cases)) {
@@ -212,10 +217,128 @@ describe('webview', options, () => {
     assert.equal(await settle(), 0, 'nothing is sent at rest')
   }))
 
+  test('the sides scroll each other directly', inDiff(lines(filler, 'end', ''), lines(long, '', filler, 'end', ''), async ({ original, modified, settle }) => {
+    const { channel } = modified.panel.posted.filter((m) => m.command === 'diff-spaces').pop()
+    assert.equal(original.panel.posted.filter((m) => m.command === 'diff-spaces').pop().channel, channel)
+    // The pages of the tests are not in the same browser profile: this stands for the other side
+    await modified.page.evaluate((name) => {
+      window.got = []
+      window.other = new BroadcastChannel(name)
+      window.other.onmessage = ({ data }) => window.got.push(data.top)
+      window.other.postMessage({})
+    }, channel)
+    await settle()
+    original.panel.posted.length = original.sent = 0
+    await scrollTo(modified, 150)
+    await settle()
+    assert.equal(await modified.page.evaluate(() => window.got.at(-1)), 150)
+    assert.ok(!original.panel.posted.some((m) => m.command === 'scroll-to'), 'not sent twice')
+    await modified.page.evaluate(() => window.other.postMessage({ top: 90 }))
+    await modified.page.evaluate(() => window.postMessage({ command: 'scroll-to', top: 20 }, '*'))
+    await settle()
+    assert.equal(await scrollOf(modified), 90, 'what is late is ignored')
+    assert.notEqual(await modified.page.evaluate(() => window.got.at(-1)), 90, 'it is not sent back')
+  }))
+
+  test('the spaces stay while typing beside them', inDiff(lines('one', '', 'two', '', 'end', ''), lines('one', '', long, '', 'two', '', 'end', ''), async ({ original, modified, settle, checkAligned }) => {
+    const gap = () => modified.page.evaluate(() => {
+      const [, , two, end] = window.vditor.vditor.ir.element.children
+      return end.getBoundingClientRect().top - two.getBoundingClientRect().top
+    })
+    // On the longer side, then with a space above what is typed
+    await modified.editor.placeCaretAfter('two')
+    const before = await gap()
+    await modified.editor.type('abc')
+    assert.equal(await gap(), before)
+    const topOf = () => original.page.evaluate(() => {
+      const [one, two] = window.vditor.vditor.ir.element.children
+      two.outerHTML = two.outerHTML
+      return new Promise((resolve) => requestAnimationFrame(() => resolve(
+        window.vditor.vditor.ir.element.children[1].getBoundingClientRect().top - one.getBoundingClientRect().top)))
+    })
+    assert.ok((await topOf()) > 80, 'the block that is rendered again keeps its space')
+    await settle()
+    await checkAligned(['one', 'end'])
+  }))
+
+  // Vditor makes a new table or list at each key
+  const rows = (from, to) => Array.from({ length: to - from }, (_, i) => from + i)
+  const inBlock = {
+    'cell of a table': (numbers) => lines('| aa  | b   |', '| --- | --- |', ...numbers.map((i) => `| r${i} | c${i} |`), '', 'end', ''),
+    'item of a list': (numbers) => lines(...numbers.map((i) => `- r${i} c${i}`), '', 'end', ''),
+  }
+  for (const [name, write] of Object.entries(inBlock)) {
+    for (const mode of ['ir', 'wysiwyg']) {
+      // The rows 12 to 19 are only in the original: there is a space above what is typed
+      test(`${mode}: nothing moves while typing in a ${name}`, inDiff(write(rows(10, 50)), write([10, 11, ...rows(20, 50)]), async ({ modified, original, settle, checkAligned }) => {
+        await modified.page.evaluate(() => {
+          const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+          const row = [...view.querySelectorAll('tr, li')].find((element) => element.textContent.includes('c30'))
+          view.scrollTop += row.getBoundingClientRect().top - view.getBoundingClientRect().top - 150
+        })
+        await settle()
+        await modified.editor.placeCaretAfter('c30')
+        const look = () => modified.page.evaluate(() => {
+          const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+          const row = [...view.querySelectorAll('tr, li')].find((element) => element.textContent.includes('c30'))
+          return [row.getBoundingClientRect().top, view.scrollTop, row.contains(getSelection().focusNode)]
+        })
+        const before = await look()
+        for (const key of 'abc') {
+          await modified.editor.type(key)
+          assert.deepEqual(await look(), before, `after "${key}"`)
+        }
+        await settle()
+        assert.deepEqual(await look(), before, 'after a pause')
+        assert.equal(await scrollOf(original), before[1])
+        await checkAligned(['r11', 'r20', 'r40', 'end'])
+        // The block becomes higher, on this side only
+        await modified.editor.type(' many words'.repeat(20))
+        await settle()
+        assert.ok((await look())[2], 'the caret is still there')
+        await checkAligned(['r11', 'r20', 'r40', 'end'])
+      }, { mode }))
+    }
+  }
+
+  for (const [name, write] of Object.entries(inBlock)) {
+    for (const mode of ['ir', 'wysiwyg']) {
+      test(`${mode}: the colors do not blink while typing in a ${name}`, inDiff(
+        write(rows(10, 20)), write(rows(10, 20)).replace('c12', 'c12x').replace('c15', 'c15x'), async ({ modified, settle }) => {
+          await settle()
+          await modified.editor.placeCaretAfter('c15x')
+          // What is on the screen at each image: is each row that changed under a color?
+          await modified.page.evaluate(() => {
+            const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+            window.images = []
+            const look = () => {
+              const marks = [...document.querySelectorAll('.vmd-diff-block')].map((mark) => mark.getBoundingClientRect())
+              window.images.push(['c12x', 'c15x'].map((text) => {
+                const row = [...view.querySelectorAll('tr, li')].find((element) => element.textContent.includes(text))
+                const { top, bottom } = row.getBoundingClientRect()
+                return marks.some((mark) => mark.top < (top + bottom) / 2 && mark.bottom > (top + bottom) / 2)
+              }).join())
+              // After the drawing of this image
+              requestAnimationFrame(() => setTimeout(look))
+            }
+            look()
+          })
+          for (const key of 'abc') {
+            await modified.editor.type(key)
+            await modified.page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 80)))
+          }
+          await settle()
+          const images = await modified.page.evaluate(() => window.images)
+          assert.ok(images.length > 10)
+          assert.deepEqual([...new Set(images)], ['true,true'])
+        }, { mode }))
+    }
+  }
+
   test('the spaces go away with the diff', inDiff(...cases['paragraph removed'].slice(0, 2), async ({ original, modified, settle }) => {
     original.panel.dispose()
     await settle()
     assert.deepEqual(await spacesOf(modified), [])
-    assert.equal(await modified.page.evaluate(() => document.adoptedStyleSheets.at(-1).cssRules.length), 0)
+    assert.equal(await modified.page.evaluate(() => document.getAnimations().length), 0)
   }))
 })

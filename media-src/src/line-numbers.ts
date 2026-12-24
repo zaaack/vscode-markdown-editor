@@ -5,6 +5,7 @@
  */
 
 import { matchBlocks, matchRawBlocks } from './match-blocks'
+import { pauseAfterKey } from './pace'
 import { copyTextStyle } from './split-scroll'
 
 interface LineNumber {
@@ -199,7 +200,7 @@ function start(): () => void {
     timer = window.setTimeout(() => {
       if (changed.has(shown)) refresh(shown)
       drawLater()
-    }, matchDelay)
+    }, pauseAfterKey(matchDelay))
     drawLater()
   }
   const refreshSource = () => {

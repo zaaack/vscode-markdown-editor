@@ -11,6 +11,7 @@ import { Change, diffLines, rangesOf, Side, translateLine } from './line-diff'
 /** After an edit, for the side that changed to be measured again */
 const measureTime = 250
 
+let channelCount = 0
 const editors: DiffEditor[] = []
 
 const isFile = ({ scheme }: vscode.Uri) => scheme === 'file'
@@ -30,6 +31,8 @@ export class DiffEditor {
   /** What the webview has, to only send what changes */
   private _sentSpaces: string | undefined
   private _timer: NodeJS.Timeout | undefined
+  /** Name of the direct link between the two webviews */
+  private _channel = ''
 
   constructor(
     private readonly _document: vscode.TextDocument,
@@ -61,16 +64,20 @@ export class DiffEditor {
     return !!this._layout && !!this._other?._layout
   }
 
-  /** The webview measured its blocks. `layout` is undefined if it shows the source. */
-  setLayout(layout?: Layout) {
+  /**
+   * The webview measured its blocks. `layout` is undefined if it shows the source, and `isLost`
+   * tells that it needs its spaces again.
+   */
+  setLayout(layout?: Layout, isLost?: boolean) {
+    if (isLost) this._sentSpaces = undefined
     this._layout = layout
     this._align()
   }
 
-  /** The user scrolled this side to the height `top`. */
-  scrollOtherTo(top: number) {
+  /** The user scrolled this side to the height `top`, or its spaces changed (`isRealigned`). */
+  scrollOtherTo(top: number, isRealigned?: boolean) {
     if (this.isAligned && Number.isFinite(top)) {
-      this._other!._panel.webview.postMessage({ command: 'scroll-to', top })
+      this._other!._panel.webview.postMessage({ command: 'scroll-to', top, isRealigned })
     }
   }
 
@@ -115,6 +122,7 @@ export class DiffEditor {
         (isFile(editor._document.uri) || editors.indexOf(this) < editors.indexOf(editor))
       this._other = editor
       editor._other = this
+      this._channel = editor._channel = `vmd-diff-${Date.now()}-${++channelCount}`
       this._side = isOriginal ? 'original' : 'modified'
       editor._side = isOriginal ? 'modified' : 'original'
       this._compare()
@@ -151,10 +159,10 @@ export class DiffEditor {
   }
 
   private _sendSpaces(spaces: object | undefined): boolean {
-    const sent = JSON.stringify(spaces)
+    const sent = JSON.stringify([spaces, this._channel])
     if (sent === this._sentSpaces) return false
     this._sentSpaces = sent
-    this._panel.webview.postMessage({ command: 'diff-spaces', spaces })
+    this._panel.webview.postMessage({ command: 'diff-spaces', spaces, channel: this._channel })
     return true
   }
 

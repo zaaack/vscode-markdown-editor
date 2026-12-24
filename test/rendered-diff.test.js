@@ -17,6 +17,23 @@ describe('lines that differ', () => {
     'lines added': ['a\nc', 'a\nb\nb\nc', [change(1, 1, 1, 3)]],
     'line deleted at the start': ['a\nb\nc', 'b\nc', [change(0, 1, 0, 0)]],
     'several changes': ['a\nb\nc\nd\ne', 'a\nX\nc\ne\nf', [change(1, 2, 1, 2), change(3, 4, 3, 3), change(5, 5, 4, 5)]],
+    'columns of a table aligned again': [
+      '| a | b |\n|---|:-:|\n| c | d |\n\nend',
+      '| a    | b    |\n| ---- | :--: |\n| c    | long |\n\nend',
+      [change(2, 3, 2, 3)],
+    ],
+    'row removed from a table aligned again': [
+      '> | a | b |\n> | - | - |\n> | long | 1 |\n> | c | 2 |',
+      '> | a | b |\n> | --- | --- |\n> | c   | 2   |',
+      [change(2, 3, 2, 2)],
+    ],
+    'alignment of a column': ['| a |\n| - |\n| b |', '| a |\n| -: |\n| b |', [change(1, 2, 1, 2)]],
+    'spaces inside a cell': ['| a |\n| - |\n| b c |', '| a |\n| - |\n| b  c |', [change(2, 3, 2, 3)]],
+    'escaped bar in a cell': ['| a |\n| - |\n| b \\| c |', '| a |\n| - |\n| b \\|c |', [change(2, 3, 2, 3)]],
+    'table in a block of code': [
+      '```\n| a |\n| - |\n| b |\n```', '```\n| a  |\n| -- |\n| b  |\n```', [change(1, 4, 1, 4)],
+    ],
+    'bars that are not a table': ['a | b', 'a  |  b', [change(0, 1, 0, 1)]],
     'only the ends of lines differ': ['a\r\nb', 'a\nb', []],
   }
   for (const [name, [original, modified, expected]] of Object.entries(cases)) {
@@ -175,6 +192,66 @@ describe('webview', options, () => {
       assert.deepEqual(await marksOf(editor, 'original', [{ start: 4, end: 4 }]), ['place'])
       assert.deepEqual(await marksOf(editor, 'original', [{ start: 0, end: 0 }]), ['place'])
       assert.equal((await marksOf(editor, 'modified', [{ start: 8, end: 9 }])).length, 1, 'comment')
+    }))
+  }
+
+  // Rows that cannot be told by their text
+  const rows = ['| 1 | first |', '|  |  |', '| 3 | <details><summary>See</summary>more</details> |', '| same | x |', '|  |  |', '| last | y |']
+  const inRows = lines('before', '', '| a | b |', '| - | - |', ...rows, '', 'end', '')
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: the mark is on the row that changed, whatever is in it`, inEditor(inRows, async (editor) => {
+      await editor.switchTo(mode)
+      for (let i = 0; i < rows.length; i++) {
+        await marksOf(editor, 'modified', [{ start: 4 + i, end: 5 + i }])
+        const [marks, expected] = await editor.page.evaluate((i) => {
+          const at = (element) => {
+            const { top, bottom } = element.getBoundingClientRect()
+            return [Math.round(top), Math.round(bottom)]
+          }
+          const row = window.vditor.vditor[window.vditor.vditor.currentMode].element.querySelectorAll('tbody tr')[i]
+          return [[...document.querySelectorAll('.vmd-diff-marks > div')].map(at), [at(row)]]
+        }, i)
+        assert.deepEqual(marks, expected, rows[i])
+      }
+    }))
+
+    for (const [word, expected] of [['First', /^block FirstZ words/], ['two', /^block twoZ/], ['c', /^block cZ ?d/]]) {
+      test(`${mode}: the block is marked as soon as one types in it: ${word}`, inEditor(text, async (editor) => {
+        await editor.switchTo(mode)
+        const look = async (wait) => {
+          await editor.page.waitForTimeout(wait)
+          return editor.page.evaluate(() => {
+            const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+            return [...document.querySelectorAll('.vmd-diff-marks:not([hidden]) > .vmd-diff-block')].map((mark) => {
+              const { top } = mark.getBoundingClientRect()
+              const block = [...view.querySelectorAll('h1, p, li, tr')].find((element) => Math.abs(element.getBoundingClientRect().top - top) < 1)
+              return `block ${block?.textContent.replace(/[\s\u200b]+/g, ' ').trim()}`
+            })
+          })
+        }
+        assert.deepEqual(await marksOf(editor, 'modified', []), [])
+        await editor.placeCaretAfter(word)
+        await editor.type('Z')
+        for (const wait of [50, 400]) {
+          const marks = await look(wait)
+          assert.equal(marks.length, 1)
+          assert.match(marks[0], expected)
+        }
+        // The extension finds no change: the text is as before
+        assert.deepEqual(await marksOf(editor, 'modified', []), [])
+        // Nothing is received any more
+        await editor.type('Y')
+        assert.equal((await look(50)).length, 1)
+        assert.deepEqual(await look(3500), [])
+      }))
+    }
+
+    test(`${mode}: typing marks nothing out of a diff`, inEditor(text, async (editor) => {
+      await editor.switchTo(mode)
+      await editor.placeCaretAfter('First')
+      await editor.type('Z')
+      await editor.page.waitForTimeout(100)
+      assert.equal(await editor.page.evaluate(() => document.querySelectorAll('.vmd-diff-block').length), 0)
     }))
   }
 

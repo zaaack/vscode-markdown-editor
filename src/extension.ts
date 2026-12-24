@@ -426,7 +426,7 @@ class EditorPanel {
             break
           case 'edit': {
             // Only sync to VS Code editor when webview is in edit mode to avoid repeated refresh
-            if (this._panel.active) {
+            if (this._panel.active || message.isLeaving) {
               await syncToEditor()
               this._updateEditTitle()
             }
@@ -739,12 +739,12 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           break
         case 'scroll':
           if (!readOnly) EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)
-          if (message.isLeader) diff.scrollOtherTo(message.top)
+          if (message.isLeader) diff.scrollOtherTo(message.top, message.isRealigned)
           else if (!diff.isInDiff) scrollSync.onScroll()
           else if (!diff.isAligned) webviewPanel.webview.postMessage({ command: 'get-line' })
           break
         case 'diff-layout':
-          diff.setLayout(message.layout)
+          diff.setLayout(message.layout, message.isLost)
           break
         case 'scroll-line':
           scrollSync.showInText(message.line)
@@ -757,7 +757,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           showError(message.content)
           break
         case 'edit':
-          if (diff.isActive) {
+          if (diff.isActive || message.isLeaving) {
             await syncToEditor()
             updateEditTitle()
           }

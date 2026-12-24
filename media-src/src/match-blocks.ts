@@ -203,19 +203,44 @@ function pairKeys(a: string[], b: string[], aStart = 0, aEnd = a.length, bStart 
   return result
 }
 
+/**
+ * Adds the rows whose text was not recognized (html, repeated or empty cells...): the others tell
+ * where the table is, and each row has its own line.
+ */
+function addRows(matches: BlockMatch[], root: HTMLElement): BlockMatch[] {
+  const lineOf = new Map(matches.map(({ element, line }) => [element, line]))
+  const added: BlockMatch[] = []
+  for (const table of root.querySelectorAll('table')) {
+    const rows = [...table.rows]
+    // The line under the header is not a row
+    const offsetOf = (index: number) => (index ? index + 1 : 0)
+    const starts = new Set(
+      rows.flatMap((row, i) => (lineOf.has(row) ? [lineOf.get(row) - offsetOf(i)] : []))
+    )
+    if (starts.size !== 1) continue
+    const [start] = starts
+    rows.forEach((element, i) => {
+      const line = start + offsetOf(i)
+      if (!lineOf.has(element)) added.push({ element, line, end: line + 1 })
+    })
+  }
+  return added.length ? [...matches, ...added].sort((a, b) => a.line - b.line) : matches
+}
+
 /** Pairs the blocks shown in `root` with the lines (from 0) of `markdown`, in order. */
 export function matchBlocks(markdown: string, root: HTMLElement): BlockMatch[] {
   const lines = markdown.split('\n')
   const source = readSource(lines)
   const rendered = readRendered(root)
   const pairs = pairKeys(source.map(({ key }) => key), rendered.map(({ key }) => key))
-  return pairs.map(([from, to], i) => {
+  const matches = pairs.map(([from, to], i) => {
     const { element } = rendered[to]
     let { line, end } = source[from]
     if (element.tagName === 'P') while (end < lines.length && lines[end].trim()) end++
     const next = pairs[i + 1]
     return { element, line, end: next ? Math.min(end, source[next[0]].line) : end }
   })
+  return addRows(matches, root)
 }
 
 /**

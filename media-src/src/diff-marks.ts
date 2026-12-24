@@ -4,7 +4,9 @@
  */
 
 import { followBlocks, sendLayout, setSpaces, spaceInside, spacePlaces } from './diff-spaces'
+import { follow, track, Tracked } from './find-again'
 import { BlockMatch, matchBlocks, matchRawBlocks } from './match-blocks'
+import { pauseAfterKey } from './pace'
 import { sourcePoints } from './split-scroll'
 
 /** Lines `start` to `end` (excluded). Empty where the other side has more lines. */
@@ -13,6 +15,8 @@ interface LineRange {
   end: number
 }
 interface Mark {
+  /** The block that changed, or the one before the place */
+  block?: Tracked
   /** Where the mark is on the screen now, or undefined if it is not shown */
   place: () => { top: number; bottom: number } | undefined
   /** "block": the text that changed. "place": what changed here is not shown in this side. */
@@ -23,8 +27,12 @@ interface Mark {
 
 const refreshDelay = 150
 const placeHeight = 4
+/** Longer than the time between a key and the changes that the extension finds */
+const typedDelay = 3000
 
 let diff: { side: string; ranges: LineRange[] } | undefined
+/** Blocks typed in since the last changes were received */
+let typed: Tracked[] = []
 let refreshNow = () => {}
 let drawNow = () => {}
 let stop = () => {}
@@ -52,18 +60,22 @@ function renderedMarks(root: HTMLElement, blocks: BlockMatch[], markdown: string
   const marks: Mark[] = []
   for (const { start, end } of ranges) {
     const changed = blocks.filter((block) => block.line < end && block.end > start)
-    for (const { element } of changed) marks.push({ type: 'block', place: () => ownPlace(element) })
+    for (const block of track(changed.map(({ element }) => element), root)) {
+      marks.push({ type: 'block', block, place: () => ownPlace(block.element) })
+    }
     const isKnown = (line: number) => changed.some((block) => block.line <= line && line < block.end)
     let isHidden = start === end
     for (let line = start; line < end; line++) isHidden ||= !!lines[line]?.trim() && !isKnown(line)
     if (!isHidden) continue
     // Nothing shows this change (comment, lines that are only in the other side...): mark its place
-    const before = blocks.filter((block) => block.line < start).pop()?.element
+    const last = blocks.filter((block) => block.line < start).pop()
+    const [before] = last ? track([last.element], root) : []
     marks.push({
       type: 'place',
       isMissing: start === end,
+      block: before,
       place: () => {
-        const place = before && ownPlace(before)
+        const place = before && ownPlace(before.element)
         const top = place ? place.bottom : before ? undefined : root.getBoundingClientRect().top - root.scrollTop
         return top === undefined ? undefined : { top, bottom: top + placeHeight }
       },
@@ -91,13 +103,14 @@ function sourceMarks(source: HTMLTextAreaElement, ranges: LineRange[]): Mark[] {
 /** `ranges` is undefined when the editor is not in a diff any more. */
 export function setDiff(side: string, ranges?: LineRange[]) {
   diff = ranges && { side, ranges }
+  typed = []
   if (!diff) setSpaces()
   refreshNow()
 }
 
 /** The empty spaces that align this side with the other one. */
-export function setDiffSpaces(spaces?: Parameters<typeof setSpaces>[0]) {
-  setSpaces(spaces)
+export function setDiffSpaces(...args: Parameters<typeof setSpaces>) {
+  setSpaces(...args)
   drawNow()
 }
 
@@ -154,6 +167,7 @@ export function initDiffMarks(getMarkdown: () => string) {
   const drawLater = () => {
     frame ||= requestAnimationFrame(draw)
   }
+  const blockMark = (block: Tracked): Mark => ({ type: 'block', block, place: () => ownPlace(block.element) })
   const refresh = () => {
     if (!diff || !shown) marks = []
     else if (shown === sv.element) {
@@ -163,6 +177,8 @@ export function initDiffMarks(getMarkdown: () => string) {
       const markdown = getMarkdown()
       const blocks = findBlocks(shown, markdown)
       marks = renderedMarks(shown, blocks, markdown, diff.ranges)
+      typed = typed.filter(({ element }) => shown.contains(element) && !isMarked(element))
+      marks.push(...typed.map(blockMark))
       sendLayout(shown, blocks)
       observeBlocks()
     }
@@ -172,16 +188,45 @@ export function initDiffMarks(getMarkdown: () => string) {
     timer = window.setTimeout(() => {
       refresh()
       drawLater()
-    }, refreshDelay)
+    }, pauseAfterKey(refreshDelay))
+    drawLater()
+  }
+
+  const isMarked = (element: HTMLElement) =>
+    marks.some(({ type, block }) => type === 'block' && block?.element.contains(element))
+  let typedTimer: number
+  /** Marks at once the block where one types. What is really changed is known after a pause. */
+  const markTyped = () => {
+    const node = getSelection().focusNode
+    if (!diff || shown === sv.element || !shown?.contains(node) || node === shown) return
+    clearTimeout(typedTimer)
+    // Nothing is received when the text is as before in the end
+    typedTimer = window.setTimeout(() => {
+      typed = []
+      refreshNow()
+    }, typedDelay)
+    const parent = node instanceof Element ? node : node.parentElement
+    let element: Element = parent.closest('tr, li') || parent.closest('p, h1, h2, h3, h4, h5, h6')
+    if (!shown.contains(element)) {
+      element = parent
+      while (element.parentElement !== shown) element = element.parentElement
+    }
+    if (isMarked(element as HTMLElement)) return
+    const [block] = track([element as HTMLElement], shown)
+    typed.push(block)
+    marks.push(blockMark(block))
     drawLater()
   }
 
   const mutations = new MutationObserver(() => {
+    // Before the screen is drawn: otherwise the marks and the spaces would blink at each key
     followBlocks()
+    if (shown && shown !== sv.element) follow(marks.flatMap(({ block }) => block || []), shown)
     refreshLater()
   })
   for (const view of [ir.element, wysiwyg.element]) {
     mutations.observe(view, { childList: true, subtree: true, characterData: true })
+    view.addEventListener('input', markTyped)
   }
   // A diagram or an image that is loaded, a section that is opened...
   const sizes = new ResizeObserver(refreshLater)
@@ -210,7 +255,10 @@ export function initDiffMarks(getMarkdown: () => string) {
   stop = () => {
     cancelAnimationFrame(frame)
     clearTimeout(timer)
+    clearTimeout(typedTimer)
+    typed = []
     mutations.disconnect()
+    for (const view of [ir.element, wysiwyg.element]) view.removeEventListener('input', markTyped)
     sizes.disconnect()
     sv.element.removeEventListener('input', refreshLater)
     document.removeEventListener('scroll', drawLater, true)

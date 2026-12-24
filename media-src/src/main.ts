@@ -26,10 +26,11 @@ import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
 import { initLineNumbers } from './line-numbers'
 import { initStickyHeadings } from './sticky-headings'
+import { markSent, sendOnLeave } from './send-on-leave'
 import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
 import { initDiffMarks, setDiff, setDiffSpaces } from './diff-marks'
-import { followOther, leadsOther } from './diff-spaces'
+import { followOther, isDirect, leadsOther, scrollOther } from './diff-spaces'
 import './main.css'
 import './preview-themes.css'
 
@@ -86,7 +87,9 @@ function trackScrollPosition() {
       // merely hidden), so any deferred reporting risks losing the very last
       // position if the switch happens before the timer/frame callback fires.
       scrollLog('reporting scroll', el.scrollTop, 'on', el.className)
-      vscode.postMessage({ command: 'scroll', top: el.scrollTop, isLeader: leadsOther(el) })
+      const isLeader = leadsOther(el)
+      if (isLeader) scrollOther(el.scrollTop)
+      vscode.postMessage({ command: 'scroll', top: el.scrollTop, isLeader: isLeader && !isDirect() })
     },
     true
   )
@@ -391,6 +394,7 @@ function initVditor(msg) {
       loaded = null
       inputTimer && clearTimeout(inputTimer)
       inputTimer = setTimeout(() => {
+        markSent()
         lastSentContent = vditor.getValue()
         vscode.postMessage({ command: 'edit', content: lastSentContent })
       }, 100)
@@ -445,15 +449,15 @@ window.addEventListener('message', (e) => {
       break
     }
     case 'diff-spaces': {
-      setDiffSpaces(msg.spaces)
+      setDiffSpaces(msg.spaces, msg.channel)
       break
     }
     case 'get-top': {
-      vscode.postMessage({ command: 'scroll', top: getScrollEl().scrollTop, isLeader: true })
+      vscode.postMessage({ command: 'scroll', top: getScrollEl().scrollTop, isLeader: true, isRealigned: true })
       break
     }
     case 'scroll-to': {
-      followOther(msg.top)
+      if (msg.isRealigned || !isDirect()) followOther(msg.top)
       break
     }
     case 'show-line': {
@@ -494,5 +498,13 @@ window.addEventListener('message', (e) => {
 
 fixLinkClick()
 fixCut()
+sendOnLeave(() => {
+  const content = window.vditor?.getValue()
+  // A key that changed nothing
+  if (content === undefined || content === (loaded ? loaded.value : lastSentContent)) return
+  loaded = null
+  lastSentContent = content
+  vscode.postMessage({ command: 'edit', content, isLeaving: true })
+})
 
 vscode.postMessage({ command: 'ready' })

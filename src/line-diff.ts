@@ -1,5 +1,7 @@
 /** Finds the lines that differ between two versions of a text. */
 
+import { ignoreTablePadding } from './table-lines'
+
 /** Lines `start` to `end` (excluded) of the original became those of the modified text. */
 export interface Change {
   originalStart: number
@@ -12,7 +14,7 @@ export type Side = 'original' | 'modified'
 /** Beyond this many different lines, what differs is shown as a single change, to stay fast. */
 const maxDistance = 2000
 
-const linesOf = (text: string) => text.split(/\r\n|\r|\n/)
+const linesOf = (text: string) => ignoreTablePadding(text.split(/\r\n|\r|\n/))
 
 /** Pairs of lines that are the same, in order (Myers' algorithm). Undefined if it takes too long. */
 function sameLines(a: string[], b: string[]): [number, number][] | undefined {

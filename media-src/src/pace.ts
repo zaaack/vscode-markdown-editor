@@ -1,0 +1,16 @@
+/**
+ * Lets the display wait for a longer pause in a big file: turning it into markdown, which the
+ * line numbers and the diff need, blocks the typing for a while.
+ */
+
+const longestPause = 600
+
+/** How long the last conversion of the whole text took */
+let conversionTime = 0
+
+export function setConversionTime(time: number) {
+  conversionTime = time
+}
+
+/** How long to wait after a key: at least `shortest`. */
+export const pauseAfterKey = (shortest: number) => Math.max(shortest, Math.min(longestPause, conversionTime * 5))

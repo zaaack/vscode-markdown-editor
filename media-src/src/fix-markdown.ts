@@ -3,6 +3,8 @@
  * reported to Lute and Vditor: once one is fixed there, its correction can go.
  */
 import { removeInlineHtml, renderInlineHtml } from './inline-html'
+import { refreshRows } from './refresh-table'
+import { setConversionTime } from './pace'
 
 /**
  * In a table, a `|` splits the cell even inside inline code, so it must be written `\|`.
@@ -265,19 +267,23 @@ function keepDefinitionsInPlace(element: HTMLElement) {
       : Element.prototype.querySelectorAll.call(element, selector)) as any
 }
 
+/** The definitions and footnotes of the document that are not in `html`, a part of it. */
+function definitionsOutside(html: string): string[] {
+  const { currentMode } = vditor.vditor
+  if (currentMode === 'sv') return []
+  const { element } = vditor.vditor[currentMode]
+  return Array.from(
+    Element.prototype.querySelectorAll.call(element, `${linkDefinitions}, ${footnotes}`),
+    (block: Element) => block.outerHTML
+  ).filter((block) => !html.includes(block))
+}
+
 /**
  * Converts a part of the document along with the definitions that are elsewhere in it, as
  * a link or a footnote is only recognized if it is defined.
  */
 function withDefinitions(html: string, convert: (html: string) => string): string {
-  const { currentMode } = vditor.vditor
-  const element = currentMode === 'sv' ? null : vditor.vditor[currentMode].element
-  const elsewhere = element
-    ? Array.from(
-        Element.prototype.querySelectorAll.call(element, `${linkDefinitions}, ${footnotes}`),
-        (block: Element) => block.outerHTML
-      ).filter((block) => !html.includes(block))
-    : []
+  const elsewhere = definitionsOutside(html)
   if (!elsewhere.length) return convert(html)
   const separator = '<p data-block="0">\ue001</p>'
   const converted = convert(html + separator + elsewhere.join('').replace(/<wbr>/g, ''))
@@ -609,6 +615,9 @@ export function fixMarkdown() {
       const convert = lute[name].bind(lute)
       lute[name] = (text: string) => fix(text, convert)
     })
+  /** The last conversion of the whole text. It also depends on what is known of the source. */
+  let last: { name: string; html: string; markdown: string } | undefined
+  const convertPart: Record<string, (html: string) => string> = {}
   // For the preview: by default a simple line break is rendered as a hard one
   lute.SetSoftBreak2HardBreak(false)
   for (const mode of [vditor.vditor.ir, vditor.vditor.wysiwyg]) {
@@ -633,6 +642,7 @@ export function fixMarkdown() {
     )
 
   wrap(['Md2VditorIRDOM', 'Md2VditorDOM'], (markdown, convert) => {
+    last = undefined
     // The first hard break may be pasted, or typed in sv mode
     hardBreak = hardBreak || findHardBreak(markdown)
     addAutolinks(withoutCodeBlocks(markdown))
@@ -641,8 +651,9 @@ export function fixMarkdown() {
     )
   })
   // Refresh of the current block on every key press
-  const wrapRefresh = (name: string, toMarkdown: string) =>
+  const wrapRefresh = (name: string, toMarkdown: string) => {
     wrap([name], (html, convert) => {
+      last = undefined
       // Links typed as `<url>`
       if (html.includes('&lt;')) addAutolinks(readText(html))
       return fixOutput(withDefinitions(html, (html) =>
@@ -652,17 +663,19 @@ export function fixMarkdown() {
       ), () => {
         // Existing definitions, with the caret, then those just typed as a paragraph
         const existing = [...html.matchAll(definitionBlocks)].map((block) => readText(block[2]))
-        const others = lute[toMarkdown](html.replace(definitionBlocks, ''))
+        const others = convertPart[toMarkdown](html.replace(definitionBlocks, ''))
         return [...existing, withoutCodeBlocks(others)].join('\n')
       })
     })
+    lute[name] = refreshRows(lute[name], (html) => definitionsOutside(html).join(''))
+  }
   wrapRefresh('SpinVditorIRDOM', 'VditorIRDOM2Md')
   wrapRefresh('SpinVditorDOM', 'VditorDOM2Md')
   wrap(['VditorIRDOM2HTML', 'VditorDOM2HTML'], (html, convert) =>
     convertFootnotes(fixInput(html), convert)
   )
   wrap(['Md2HTML'], convertFootnotes)
-  const wrapSave = (name: string, isIr: boolean) =>
+  const wrapSave = (name: string, isIr: boolean) => {
     wrap([name], (html, convert) => {
       // Line breaks that end a block, when nothing is typed yet after Shift+Enter
       const content = html.replace(
@@ -673,6 +686,17 @@ export function fixMarkdown() {
       if (/<blockquote[^]*<blockquote/.test(html)) markdown = cleanNestedQuotes(markdown)
       return writeStyle(cleanFootnotes(markdown, isIr ? '' : '   '))
     })
+    convertPart[name] = lute[name]
+    // Vditor, the line numbers, the diff... ask for the same text one after the other
+    wrap([name], (html, convert) => {
+      if (last?.name === name && last.html === html) return last.markdown
+      const start = performance.now()
+      const markdown = convert(html)
+      setConversionTime(performance.now() - start)
+      last = { name, html, markdown }
+      return markdown
+    })
+  }
   wrapSave('VditorIRDOM2Md', true)
   wrapSave('VditorDOM2Md', false)
 }
