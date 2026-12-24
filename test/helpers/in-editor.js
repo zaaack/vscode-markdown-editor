@@ -6,7 +6,11 @@ const { launchBrowser, buildWebview, openEditor } = require('./webview')
 let browser
 let files
 before(async () => {
-  ;[browser, files] = await Promise.all([launchBrowser(), buildWebview()])
+  const [launched, built] = await Promise.allSettled([launchBrowser(), buildWebview()])
+  // Set first, for the browser to be closed even when the page does not compile
+  browser = launched.value
+  files = built.value
+  for (const { reason } of [launched, built]) if (reason) throw reason
 })
 after(() => browser?.close())
 
