@@ -198,10 +198,24 @@ export function spacePlaces(): { top: number; bottom: number }[] {
 export const spaceInside = (element: HTMLElement) =>
   (isRow(element) && shown.find((space) => space.element === element)?.height) || 0
 
+/** Whether the other side has the same heights as `element`. */
+export const isAligned = (element: HTMLElement) => !!wanted && element === root
+
+/** Where the user put the two sides, until the text views are told */
+let awaitedTop: number | undefined
+
+/** Whether the text views must follow. Only once for each move. */
+export function takeAwaited(element: HTMLElement): boolean {
+  const isAwaited = Math.abs(element.scrollTop - awaitedTop) < 2
+  awaitedTop = undefined
+  return isAwaited
+}
+
 /** Whether the other side must take the same scroll position as `element`, moved by the user. */
 export function leadsOther(element: HTMLElement): boolean {
-  if (!wanted || element !== root || isPlaced(element)) return false
+  if (!isAligned(element) || isPlaced(element)) return false
   setScrollTop(element, element.scrollTop)
+  awaitedTop = element.scrollTop
   return true
 }
 
@@ -231,9 +245,10 @@ export function scrollOther(top: number) {
   channel?.postMessage({ top })
 }
 
-/** Takes the scroll position of the other side. */
-export function followOther(top: number) {
+/** Takes the scroll position of the other side. `isRealigned`: the user did not move it. */
+export function followOther(top: number, isRealigned?: boolean) {
   if (!root || !wanted || !Number.isFinite(top)) return
   stopShowing()
   setScrollTop(root, top)
+  if (!isRealigned) awaitedTop = root.scrollTop
 }

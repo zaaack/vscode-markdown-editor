@@ -1,7 +1,7 @@
 // The empty spaces that keep the two sides of a diff at the same height.
 const assert = require('node:assert/strict')
 const { before, after, describe, test } = require('node:test')
-const { file, gitFile, startExtension } = require('./helpers/extension-host')
+const { createTextEditor, file, gitFile, startExtension } = require('./helpers/extension-host')
 const { launchBrowser, buildWebview, openEditor } = require('./helpers/webview')
 const { options } = require('./helpers/in-editor')
 const { alignSides } = require('../out/diff-align')
@@ -52,9 +52,9 @@ before(async () => {
 after(() => browser?.close())
 
 /** Opens the two sides in real pages, with the extension between them. */
-const inDiff = (original, modified, check, modifiedOptions = {}) => async (t) => {
+const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = []) => async (t) => {
   if (!browser) return t.skip('no Chrome, Edge or Playwright browser installed')
-  const host = startExtension()
+  const host = startExtension({ textEditors })
   const sides = []
   for (const [uri, text] of [[gitFile(note, 'HEAD'), original], [file(note), modified]]) {
     const readOnly = uri.scheme === 'git'
@@ -114,7 +114,7 @@ const inDiff = (original, modified, check, modifiedOptions = {}) => async (t) =>
   try {
     for (const { panel } of sides) await panel.send({ command: 'ready' })
     await settle()
-    await check({ original: sides[0], modified: sides[1], settle, checkAligned })
+    await check({ host, original: sides[0], modified: sides[1], settle, checkAligned })
   } finally {
     await Promise.all(sides.map(({ editor }) => editor.close()))
   }
@@ -374,3 +374,73 @@ describe('webview', options, () => {
     assert.equal(await modified.page.evaluate(() => document.getAnimations().length), 0)
   }))
 })
+
+/** Texts long enough to scroll, where the file has lines that the older version does not have. */
+const olderText = lines(filler, filler.replace(/f/g, 'g'), 'end', '')
+const fileText = lines(filler, long, '', long, '', filler.replace(/f/g, 'g'), 'end', '')
+
+for (const mode of ['ir', 'wysiwyg', 'sv']) {
+  /** The diff beside text views: `uris` are their versions. */
+  const besideText = (uris, check) => (t) => {
+    const views = uris.map((uri) => createTextEditor(uri, uri.scheme === 'git' ? olderText : fileText))
+    return inDiff(olderText, fileText, (sides) => {
+      const scrollText = (view, line) => {
+        view.visibleRanges = [{ start: { line, character: 0 } }]
+        sides.host.onDidChangeTextEditorVisibleRanges.fire({ textEditor: view })
+      }
+      return check({ ...sides, views, scrollText })
+    }, { mode }, views)(t)
+  }
+  const lineOfG3 = (text) => text.split('\n').indexOf('g3 text')
+  /** How far under the top of the view the block "g3" is. */
+  const g3 = ({ page }) => page.evaluate(() => {
+    const { currentMode } = window.vditor.vditor
+    const view = window.vditor.vditor[currentMode].element
+    const block = [...view.querySelectorAll('p')].find((p) => p.innerText.includes('g3'))
+    return block && block.getBoundingClientRect().top - view.getBoundingClientRect().top
+  })
+
+  describe(`text view beside the diff: ${mode}`, options, () => {
+    for (const [name, uri, text] of [['the file', file(note), fileText], ['the older version', gitFile(note, 'HEAD'), olderText]]) {
+      test(`${name}: both sides follow it`, besideText([uri], async ({ original, modified, settle, views: [view], scrollText }) => {
+        scrollText(view, lineOfG3(text))
+        await settle()
+        const [left, right] = await Promise.all([original, modified].map(scrollOf))
+        assert.ok(left > 100 && right > 100, `${left} / ${right}`)
+        if (mode !== 'sv') assert.ok(Math.abs(left - right) <= 1.5, `${left} / ${right}`)
+        if (mode === 'sv') {
+          const lineFor = ({ panel }) => panel.posted.findLast(({ command }) => command === 'show-line').line
+          assert.deepEqual([original, modified].map(lineFor), [olderText, fileText].map(lineOfG3))
+        } else {
+          const place = await g3(original)
+          assert.ok(Math.abs(place) < 30, `g3 at ${place}`)
+        }
+        assert.deepEqual(view.revealed, [], 'the text view is not moved back')
+      }))
+
+      test(`${name}: it follows both sides`, besideText([uri], async ({ original, modified, settle, views: [view] }) => {
+        for (const side of [modified, original]) {
+          await scrollTo(side, 0)
+          await settle()
+          view.revealed.length = 0
+          await scrollTo(side, 1e6)
+          await settle()
+          const last = view.revealed.at(-1)
+          assert.ok(last?.line > 5, `line ${last?.line}`)
+          const [left, right] = await Promise.all([original, modified].map(scrollOf))
+          if (mode !== 'sv') assert.ok(Math.abs(left - right) <= 1.5, `${left} / ${right}`)
+        }
+      }))
+    }
+
+    test('text diff: only the file is followed and moved', besideText([gitFile(note, 'HEAD'), file(note)], async ({ original, modified, settle, views: [older, current], scrollText }) => {
+      scrollText(older, 20)
+      await settle()
+      assert.deepEqual(await Promise.all([original, modified].map(scrollOf)), [0, 0])
+      await scrollTo(original, 300)
+      await settle()
+      assert.ok(current.revealed.length)
+      assert.deepEqual(older.revealed, [])
+    }))
+  })
+}

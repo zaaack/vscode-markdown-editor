@@ -634,7 +634,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
 
     const disposables: vscode.Disposable[] = []
     const scrollSync = new ScrollSync(webviewPanel, uri, disposables)
-    const diff = new DiffEditor(document, webviewPanel, disposables)
+    const diff = new DiffEditor(document, webviewPanel, scrollSync, disposables)
     const readOnly = isReadOnly(uri)
     let isEditing = false
     // Echo-detection baseline for isWebviewEcho; refreshed in syncToEditor below.
@@ -747,15 +747,15 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
         case 'scroll':
           if (!readOnly) EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)
           if (message.isLeader) diff.scrollOtherTo(message.top, message.isRealigned)
-          else if (!diff.isInDiff) scrollSync.onScroll()
-          else if (!diff.isAligned) webviewPanel.webview.postMessage({ command: 'get-line' })
+          // Without the same heights, the other side needs the line too
+          if (diff.isInDiff && !diff.isAligned) webviewPanel.webview.postMessage({ command: 'get-line' })
+          else scrollSync.onScroll()
           break
         case 'diff-layout':
           diff.setLayout(message.layout, message.isLost)
           break
         case 'scroll-line':
-          scrollSync.showInText(message.line)
-          diff.scrollOther(message.line)
+          diff.onLine(message.line)
           break
         case 'info':
           vscode.window.showInformationMessage(message.content)

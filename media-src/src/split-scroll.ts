@@ -216,9 +216,9 @@ export let stopShowing = () => {}
 
 /**
  * Shows `line` at the top, under the headings that stay there. It is done again if the diagrams
- * and images above it change the height.
+ * and images above it change the height. `onMove` is called each time.
  */
-export function showLine(mode: string, markdown: string, line: number) {
+export function showLine(mode: string, markdown: string, line: number, onMove?: (element: HTMLElement) => void) {
   stopShowing()
   const element = scrollerOf(mode)
   let height: number
@@ -226,6 +226,7 @@ export function showLine(mode: string, markdown: string, line: number) {
     if (element.scrollHeight === height) return
     height = element.scrollHeight
     setScrollTop(element, scrollTopFor(element, convert(pointsOf(mode, markdown), line, 'line', 'y')))
+    onMove?.(element)
   }
   show()
   const stop = () => {

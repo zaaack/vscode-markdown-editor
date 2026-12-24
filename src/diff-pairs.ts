@@ -7,6 +7,7 @@
 import * as vscode from 'vscode'
 import { alignSides, Layout } from './diff-align'
 import { Change, diffLines, linesOf, rangesOf, Side, translateLine } from './line-diff'
+import { ScrollSync } from './scroll-sync'
 import { diffWords } from './word-diff'
 
 /** After an edit, for the side that changed to be measured again */
@@ -45,9 +46,15 @@ export class DiffEditor {
   constructor(
     private readonly _document: vscode.TextDocument,
     private readonly _panel: vscode.WebviewPanel,
+    private readonly _scrollSync: ScrollSync,
     disposables: vscode.Disposable[]
   ) {
     editors.push(this)
+    _scrollSync.followsText = () => !this._other || this._textSide === this
+    // When the sides are aligned, the webview moves the other one itself, to the same height
+    _scrollSync.onFollow = (line) => {
+      if (!this.isAligned) this._scrollOther(line)
+    }
     updatePairs()
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
       if (this._other && document.uri.toString() === this._document.uri.toString()) this._compare()
@@ -123,8 +130,24 @@ export class DiffEditor {
     })
   }
 
-  /** The user scrolled this side to `line`. */
-  scrollOther(line: number) {
+  /**
+   * The side that goes with the text views: the file, unless only the older version has some.
+   * With both, as in a text diff, VS Code already keeps them together.
+   */
+  private get _textSide(): DiffEditor | undefined {
+    const sides = this._side === 'modified' ? [this, this._other] : [this._other, this]
+    return sides.find((side) => side?._scrollSync.hasText)
+  }
+
+  /** The user scrolled this side to `line`: the text views follow, and the other side too. */
+  onLine(line: number) {
+    if (!Number.isFinite(line)) return
+    const side = this._other ? this._textSide : this
+    side?._scrollSync.showInText(side === this ? line : translateLine(line, this._changes, this._side))
+    if (!this.isAligned) this._scrollOther(line)
+  }
+
+  private _scrollOther(line: number) {
     if (!this._other || !Number.isFinite(line)) return
     this._other._panel.webview.postMessage({
       command: 'show-line',

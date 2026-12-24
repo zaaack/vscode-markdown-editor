@@ -31,7 +31,7 @@ import { markSent, sendOnLeave } from './send-on-leave'
 import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
 import { initDiffMarks, setDiff, setDiffSpaces } from './diff-marks'
-import { followOther, isDirect, leadsOther, scrollOther } from './diff-spaces'
+import { followOther, isDirect, leadsOther, scrollOther, isAligned } from './diff-spaces'
 import './main.css'
 import './preview-themes.css'
 
@@ -464,11 +464,15 @@ window.addEventListener('message', (e) => {
       break
     }
     case 'scroll-to': {
-      if (msg.isRealigned || !isDirect()) followOther(msg.top)
+      if (msg.isRealigned || !isDirect()) followOther(msg.top, msg.isRealigned)
       break
     }
     case 'show-line': {
-      followTextView(msg.line, getFileMarkdown)
+      followTextView(msg.line, getFileMarkdown, (element) => {
+        if (!isAligned(element)) return
+        scrollOther(element.scrollTop)
+        vscode.postMessage({ command: 'scroll', top: element.scrollTop, isLeader: !isDirect() })
+      })
       break
     }
     case 'get-line': {
