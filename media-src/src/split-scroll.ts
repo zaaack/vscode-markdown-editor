@@ -6,6 +6,7 @@
  */
 
 import { matchBlocks } from './match-blocks'
+import { hiddenHeight, scrollTopFor } from './sticky-headings'
 
 /**
  * Where a line of the markdown is in a scrolled element. Both only grow. What is above the
@@ -204,13 +205,18 @@ function lineAt(points: Point[], y: number): number {
   return close.length ? close[close.length - 1].line : convert(points, y, 'y', 'line')
 }
 
-/** Line at the top of the view. */
-export const topLine = (mode: string, markdown: string) =>
-  lineAt(pointsOf(mode, markdown), scrollerOf(mode).scrollTop)
+/** Line at the top of the view, under the headings that stay there. */
+export function topLine(mode: string, markdown: string): number {
+  const element = scrollerOf(mode)
+  return lineAt(pointsOf(mode, markdown), element.scrollTop + hiddenHeight(element))
+}
 
 let stopShowing = () => {}
 
-/** Shows `line` at the top, again if the diagrams and images above it change the height. */
+/**
+ * Shows `line` at the top, under the headings that stay there. It is done again if the diagrams
+ * and images above it change the height.
+ */
 export function showLine(mode: string, markdown: string, line: number) {
   stopShowing()
   const element = scrollerOf(mode)
@@ -218,7 +224,7 @@ export function showLine(mode: string, markdown: string, line: number) {
   const show = () => {
     if (element.scrollHeight === height) return
     height = element.scrollHeight
-    setScrollTop(element, convert(pointsOf(mode, markdown), line, 'line', 'y'))
+    setScrollTop(element, scrollTopFor(element, convert(pointsOf(mode, markdown), line, 'line', 'y')))
   }
   show()
   const stop = () => {
@@ -256,9 +262,8 @@ function keepPlaceBetweenModes() {
     const { currentMode } = window.vditor.vditor
     const mode = button?.getAttribute('data-mode')
     if (!mode || mode === currentMode) return
-    const { scrollTop } = scrollerOf(currentMode)
     const markdown = window.vditor.getValue()
-    const line = scrollTop ? lineAt(pointsOf(currentMode, markdown), scrollTop) : -1
+    const line = scrollerOf(currentMode).scrollTop ? topLine(currentMode, markdown) : -1
     // Once Vditor has changed the mode
     setTimeout(() => {
       if (window.vditor.vditor.currentMode !== mode) return

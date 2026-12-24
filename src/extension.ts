@@ -1,6 +1,7 @@
 import * as vscode from 'vscode'
 import * as NodePath from 'path'
 import { ScrollSync } from './scroll-sync'
+import { maxStickyHeadings } from './sticky-scroll'
 const KeyVditorOptions = 'vditor.options'
 
 function debug(...args: any[]) {
@@ -291,7 +292,7 @@ class EditorPanel {
   /**
    * Builds initial Vditor options from VS Code settings and saved options.
    */
-  static getVditorOptions(context: vscode.ExtensionContext): any {
+  static getVditorOptions(context: vscode.ExtensionContext, uri: vscode.Uri): any {
     return {
       useVscodeThemeColor: EditorPanel.config.get<boolean>(
         'useVscodeThemeColor'
@@ -299,6 +300,7 @@ class EditorPanel {
       showLineNumbers: EditorPanel.config.get<boolean>(
         'showLineNumbers'
       ),
+      stickyHeadings: maxStickyHeadings(uri),
       outline: {
         enable: EditorPanel.config.get<boolean>(
           'defaultOpenOutline'
@@ -337,7 +339,7 @@ class EditorPanel {
     vscode.window.onDidChangeActiveColorTheme((theme) => {
       this._update({
         type: 'init',
-        options: EditorPanel.getVditorOptions(this._context),
+        options: EditorPanel.getVditorOptions(this._context, this._uri),
         theme: theme.kind === vscode.ColorThemeKind.Dark ? 'dark' : 'light',
       })
     }, null, this._disposables)
@@ -394,7 +396,7 @@ class EditorPanel {
           case 'ready': {
             this._update({
               type: 'init',
-              options: EditorPanel.getVditorOptions(this._context),
+              options: EditorPanel.getVditorOptions(this._context, this._uri),
               theme:
                 vscode.window.activeColorTheme.kind ===
                   vscode.ColorThemeKind.Dark
@@ -708,7 +710,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
         case 'ready':
           updateWebview({
             type: 'init',
-            options: EditorPanel.getVditorOptions(this.context),
+            options: EditorPanel.getVditorOptions(this.context, uri),
             theme: vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark ? 'dark' : 'light',
           })
           break

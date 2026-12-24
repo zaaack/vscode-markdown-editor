@@ -133,3 +133,11 @@ export function revealAtTop(editor: vscode.TextEditor, place: Place) {
     vscode.TextEditorRevealType.AtTop
   )
 }
+
+/** How many headings the markdown editor keeps at its top: as the text views, unless it is set. */
+export function maxStickyHeadings(uri: vscode.Uri): number {
+  const editor = vscode.workspace.getConfiguration('editor', { uri, languageId: 'markdown' })
+  const choice = vscode.workspace.getConfiguration('markdown-editor').get<string>('stickyScroll', 'auto')
+  const isSticky = choice === 'auto' ? editor.get('stickyScroll.enabled', false) : choice === 'on'
+  return isSticky ? editor.get('stickyScroll.maxLineCount', 5) : 0
+}
