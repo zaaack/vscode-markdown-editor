@@ -20,6 +20,7 @@ import { toolbar } from './toolbar'
 import { fixTableIr } from './fix-table-ir'
 import { fixMarkdown, setMarkdown } from './fix-markdown'
 import { fixUndo } from './fix-undo'
+import { fixFormatSpaces } from './fix-format-spaces'
 import { editInlineHtml } from './inline-html'
 import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
@@ -352,6 +353,7 @@ function initVditor(msg) {
     after() {
       fixMarkdown()
       fixUndo()
+      fixFormatSpaces()
       handleColorKeys()
       editInlineHtml()
       syncScroll()
