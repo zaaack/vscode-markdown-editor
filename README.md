@@ -8,16 +8,28 @@
 
 ## Features
 
-1. What You See Is What You Get (WYSIWYG)
-2. Auto sync changes between the VSCode editor and webview
-3. Copy markdown/html
-4. Uploaded/pasted/drag-dropped images will be auto-saved to the `assets` folder
-5. Multi-theme support
-6. Shortcut keys
-7. Multiple editti[](https://)ng modes: instant Rendering mode (**Recommand!**) / WYSIWYG mode / split screen mode
-8. Markdown extensions
-9. Multiple graph support including KaTeX / Mermaid / Graphviz / ECharts / abc.js(notatioan) / ...
-10. For more usage please see [vditor](https://github.com/Vanessa219/vditor)
+**Editing**
+- What You See Is What You Get (WYSIWYG)
+- Three editing modes: instant rendering (**recommended**), WYSIWYG and split view
+- Text color and highlight buttons
+- Uploaded, pasted or dropped images are saved to the `assets` folder
+- Shortcut keys, and a find bar (`ctrl+f` / `cmd+f`)
+- Copy as markdown or HTML
+
+**Rendering**
+- Markdown extensions
+- KaTeX, Mermaid, Graphviz, ECharts, abc.js (notation) and more
+- Inline HTML (`<kbd>`, `<sub>`, `<mark>`...), collapsible sections (`<details>`) and progress bars, in the instant rendering and WYSIWYG modes
+- Multiple themes, with the preview themes of [Markdown Preview Enhanced](https://github.com/shd101wyy/markdown-preview-enhanced). By default, the content theme follows VS Code, and the code theme follows the content theme
+
+**Working with VS Code**
+- Changes are synced between the text editor and the markdown editor
+- Scrolls together with the text and diff views of the same file, and with the markdown previews as long as one of these views is visible
+- Line numbers in all modes
+- Sticky scroll: the headings of the current section stay at the top, in the instant rendering and WYSIWYG modes
+- Opens `.md`, `.markdown` and `.mdc` files
+
+For more usage please see [vditor](https://github.com/Vanessa219/vditor).
 
 ## Install
 
@@ -57,6 +69,25 @@
 - select `Markdown Editor` to open temporary
 - or click `Configure default editor...` and select `Markdown Editor` to set it as default
 
+## Settings
+
+All the names start with `markdown-editor.`
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `imageSaveFolder` | `assets` | Where to save images, relative to the markdown file. `${projectRoot}/assets` starts from the project root |
+| `additionalResourceFolders` | `[]` | Extra folders to load local images from (absolute paths) |
+| `useVscodeThemeColor` | `true` | Use the background color of the VS Code theme, when the content theme is "Auto (VS Code)" |
+| `showLineNumbers` | `true` | Show the line numbers of the file |
+| `syncScroll` | `true` | Scroll together with the text and diff views |
+| `stickyScroll` | `auto` | `on`, `off`, or `auto` to follow `editor.stickyScroll.enabled` |
+| `defaultOpenOutline` | `false` | Open the outline by default |
+| `customCss` | | Your own CSS rules, see below |
+
+### A local image does not show?
+
+The editor only loads local images from the folder of the markdown file, the opened workspace folders, and the `imageSaveFolder` of your user settings. For any other folder, add its absolute path to `markdown-editor.additionalResourceFolders` in your user settings, then reopen the editor.
+
 ### Custom CSS (custom layout and vditor personalization)
 
 Edit your settings.json and add
@@ -66,6 +97,16 @@ Edit your settings.json and add
 
 // Eg: "markdown-editor.customCss": ".vditor-ir pre.vditor-reset {line-height: 32px;padding-right: calc(100% - 800px) !important; margin-left: 100px;    font-family: system-ui !important;}"
 ```
+
+## Development
+
+```sh
+pnpm install
+pnpm run build
+pnpm test
+```
+
+The editor tests need Chrome, Edge or a Playwright browser, and are skipped without one. Press `F5` in VS Code to try the extension.
 
 ## Acknowledgement
 
