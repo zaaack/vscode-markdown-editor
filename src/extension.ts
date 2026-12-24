@@ -1,5 +1,6 @@
 import * as vscode from 'vscode'
 import * as NodePath from 'path'
+import { DiffEditor, isReadOnly } from './diff-pairs'
 import { ScrollSync } from './scroll-sync'
 import { maxStickyHeadings } from './sticky-scroll'
 const KeyVditorOptions = 'vditor.options'
@@ -633,6 +634,8 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
 
     const disposables: vscode.Disposable[] = []
     const scrollSync = new ScrollSync(webviewPanel, uri, disposables)
+    const diff = new DiffEditor(document, webviewPanel, disposables)
+    const readOnly = isReadOnly(uri)
     let isEditing = false
     // Echo-detection baseline for isWebviewEcho; refreshed in syncToEditor below.
     let lastSyncedToDoc: string | undefined = document.getText()
@@ -656,7 +659,9 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
         content: document.getText(),
         ...(props.type === 'init'
           ? {
-            scrollTop: EditorPanel._scrollPositions.get(uri.fsPath) || 0,
+            // The two sides of a diff start together
+            scrollTop: (!readOnly && !diff.isInDiff && EditorPanel._scrollPositions.get(uri.fsPath)) || 0,
+            readOnly,
             line: scrollSync.topLine(),
           }
           : {}),
@@ -675,20 +680,21 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
 
     // Listen for document close
     vscode.workspace.onDidCloseTextDocument((e) => {
-      if (e.fileName === uri.fsPath) {
+      // Not the path, which is the same for the older versions
+      if (e.uri.toString() === uri.toString()) {
         webviewPanel.dispose()
       }
     }, null, disposables)
 
     // Listen for document changes (sync from external editor to webview)
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.document.fileName !== document.fileName) {
+      if (e.document.uri.toString() !== uri.toString()) {
         return
       }
       // Don't echo the webview's own edits back at it, but always take a change that
       // came from disk - see isWebviewEcho.
       if (
-        webviewPanel.active &&
+        diff.isActive &&
         (e.contentChanges.length === 0 || isWebviewEcho(e, lastSyncedToDoc))
       ) {
         return
@@ -717,6 +723,8 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
         lastSyncedContent = document.getText()
       }
 
+      if (readOnly && ['edit', 'save', 'upload'].includes(message.command)) return
+
       switch (message.command) {
         case 'ready':
           updateWebview({
@@ -724,16 +732,23 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             options: EditorPanel.getVditorOptions(this.context, uri),
             theme: themeKind(),
           })
+          if (diff.isInDiff) diff.start()
           break
         case 'save-options':
           this.context.globalState.update(KeyVditorOptions, message.options)
           break
         case 'scroll':
-          EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)
-          scrollSync.onScroll()
+          if (!readOnly) EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)
+          if (message.isLeader) diff.scrollOtherTo(message.top)
+          else if (!diff.isInDiff) scrollSync.onScroll()
+          else if (!diff.isAligned) webviewPanel.webview.postMessage({ command: 'get-line' })
+          break
+        case 'diff-layout':
+          diff.setLayout(message.layout)
           break
         case 'scroll-line':
           scrollSync.showInText(message.line)
+          diff.scrollOther(message.line)
           break
         case 'info':
           vscode.window.showInformationMessage(message.content)
@@ -742,7 +757,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           showError(message.content)
           break
         case 'edit':
-          if (webviewPanel.active) {
+          if (diff.isActive) {
             await syncToEditor()
             updateEditTitle()
           }

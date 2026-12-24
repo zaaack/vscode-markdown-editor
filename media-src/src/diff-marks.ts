@@ -1,0 +1,222 @@
+/**
+ * Shows what changed when the editor is one of the two sides of a diff. The marks are drawn over
+ * the editor, as line-numbers.ts does: its content, which Vditor reads back, is left as it is.
+ */
+
+import { followBlocks, sendLayout, setSpaces, spaceInside, spacePlaces } from './diff-spaces'
+import { BlockMatch, matchBlocks, matchRawBlocks } from './match-blocks'
+import { sourcePoints } from './split-scroll'
+
+/** Lines `start` to `end` (excluded). Empty where the other side has more lines. */
+interface LineRange {
+  start: number
+  end: number
+}
+interface Mark {
+  /** Where the mark is on the screen now, or undefined if it is not shown */
+  place: () => { top: number; bottom: number } | undefined
+  /** "block": the text that changed. "place": what changed here is not shown in this side. */
+  type: 'block' | 'place'
+  /** Only the other side has something here: a space says it as well */
+  isMissing?: boolean
+}
+
+const refreshDelay = 150
+const placeHeight = 4
+
+let diff: { side: string; ranges: LineRange[] } | undefined
+let refreshNow = () => {}
+let drawNow = () => {}
+let stop = () => {}
+
+/** The part of a block that is not in the blocks inside it. */
+function ownPlace(element: HTMLElement) {
+  if (!element.isConnected || !element.getClientRects().length) return
+  const { top, bottom } = element.getBoundingClientRect()
+  const nested = element.tagName === 'LI' && element.querySelector(':scope > ul, :scope > ol')
+  return { top: top + spaceInside(element), bottom: nested ? nested.getBoundingClientRect().top : bottom }
+}
+
+function findBlocks(root: HTMLElement, markdown: string): BlockMatch[] {
+  const matches = matchBlocks(markdown, root)
+  return [...matches, ...matchRawBlocks(markdown, root, matches)].sort((a, b) => a.line - b.line)
+}
+
+function renderedMarks(root: HTMLElement, blocks: BlockMatch[], markdown: string, ranges: LineRange[]): Mark[] {
+  const lines = markdown.split('\n')
+  // The lines that touch a block are a part of it: rest of a list item, line under the header of a table
+  blocks.forEach((block, i) => {
+    const limit = blocks[i + 1]?.line ?? lines.length
+    while (block.end < limit && lines[block.end].trim()) block.end++
+  })
+  const marks: Mark[] = []
+  for (const { start, end } of ranges) {
+    const changed = blocks.filter((block) => block.line < end && block.end > start)
+    for (const { element } of changed) marks.push({ type: 'block', place: () => ownPlace(element) })
+    const isKnown = (line: number) => changed.some((block) => block.line <= line && line < block.end)
+    let isHidden = start === end
+    for (let line = start; line < end; line++) isHidden ||= !!lines[line]?.trim() && !isKnown(line)
+    if (!isHidden) continue
+    // Nothing shows this change (comment, lines that are only in the other side...): mark its place
+    const before = blocks.filter((block) => block.line < start).pop()?.element
+    marks.push({
+      type: 'place',
+      isMissing: start === end,
+      place: () => {
+        const place = before && ownPlace(before)
+        const top = place ? place.bottom : before ? undefined : root.getBoundingClientRect().top - root.scrollTop
+        return top === undefined ? undefined : { top, bottom: top + placeHeight }
+      },
+    })
+  }
+  return marks
+}
+
+function sourceMarks(source: HTMLTextAreaElement, ranges: LineRange[]): Mark[] {
+  const points = sourcePoints(source, ranges.flatMap(({ start, end }) => [start, end]))
+  const heightOf = (line: number) => (points.find((point) => point.line >= line) || points[points.length - 1]).y
+  return ranges.map(({ start, end }) => {
+    const top = heightOf(start)
+    const bottom = start === end ? top + placeHeight : heightOf(end)
+    return {
+      type: start === end ? 'place' : 'block',
+      place: () => {
+        const shift = source.getBoundingClientRect().top - source.scrollTop
+        return { top: top + shift, bottom: bottom + shift }
+      },
+    }
+  })
+}
+
+/** `ranges` is undefined when the editor is not in a diff any more. */
+export function setDiff(side: string, ranges?: LineRange[]) {
+  diff = ranges && { side, ranges }
+  if (!diff) setSpaces()
+  refreshNow()
+}
+
+/** The empty spaces that align this side with the other one. */
+export function setDiffSpaces(spaces?: Parameters<typeof setSpaces>[0]) {
+  setSpaces(spaces)
+  drawNow()
+}
+
+/** To call each time Vditor is created. */
+export function initDiffMarks(getMarkdown: () => string) {
+  stop()
+  const { ir, wysiwyg, sv } = window.vditor.vditor
+  const views: HTMLElement[] = [ir.element, wysiwyg.element, sv.element]
+  const layer = document.createElement('div')
+  layer.className = 'vmd-diff-marks'
+  layer.setAttribute('aria-hidden', 'true')
+  document.body.append(layer)
+  let marks: Mark[] = []
+  let shown: HTMLElement
+  let frame = 0
+  let timer: number
+
+  const draw = () => {
+    frame = 0
+    const view = views.find((element) => element.getClientRects().length)
+    layer.hidden = !view || !diff
+    if (layer.hidden) return
+    if (view !== shown) {
+      shown = view
+      refresh()
+    }
+    const rect = view.getBoundingClientRect()
+    Object.assign(layer.style, {
+      left: rect.left + 'px',
+      top: rect.top + 'px',
+      width: view.clientWidth + 'px',
+      height: view.clientHeight + 'px',
+    })
+    layer.dataset.side = diff.side
+    layer.style.setProperty('--vmd-background', getComputedStyle(view).backgroundColor)
+    const elements: HTMLElement[] = []
+    const spaces = view === sv.element ? [] : spacePlaces()
+    const add = (type: string, at: { top: number; bottom: number }) => {
+      if (at.bottom < rect.top || at.top > rect.bottom) return
+      const element = document.createElement('div')
+      element.className = `vmd-diff-${type}`
+      element.style.top = at.top - rect.top + 'px'
+      element.style.height = at.bottom - at.top + 'px'
+      elements.push(element)
+    }
+    for (const { type, isMissing, place } of marks) {
+      const at = place()
+      // The margins of the blocks are between them
+      if (at && !(isMissing && spaces.some(({ top, bottom }) => top < at.bottom + 40 && bottom > at.top))) add(type, at)
+    }
+    for (const at of spaces) add('space', at)
+    layer.replaceChildren(...elements)
+  }
+  const drawLater = () => {
+    frame ||= requestAnimationFrame(draw)
+  }
+  const refresh = () => {
+    if (!diff || !shown) marks = []
+    else if (shown === sv.element) {
+      marks = sourceMarks(sv.element, diff.ranges)
+      sendLayout(undefined, [])
+    } else {
+      const markdown = getMarkdown()
+      const blocks = findBlocks(shown, markdown)
+      marks = renderedMarks(shown, blocks, markdown, diff.ranges)
+      sendLayout(shown, blocks)
+      observeBlocks()
+    }
+  }
+  const refreshLater = () => {
+    clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      refresh()
+      drawLater()
+    }, refreshDelay)
+    drawLater()
+  }
+
+  const mutations = new MutationObserver(() => {
+    followBlocks()
+    refreshLater()
+  })
+  for (const view of [ir.element, wysiwyg.element]) {
+    mutations.observe(view, { childList: true, subtree: true, characterData: true })
+  }
+  // A diagram or an image that is loaded, a section that is opened...
+  const sizes = new ResizeObserver(refreshLater)
+  /** Those already observed: each one is told once when it is added */
+  let observed = new Set<Element>()
+  const observeBlocks = () => {
+    const blocks = new Set<Element>([...views, ...shown.children])
+    for (const element of observed) if (!blocks.has(element)) sizes.unobserve(element)
+    for (const element of blocks) if (!observed.has(element)) sizes.observe(element)
+    observed = blocks
+  }
+  for (const view of views) sizes.observe(view)
+  sv.element.addEventListener('input', refreshLater)
+  document.addEventListener('scroll', drawLater, true)
+  // An image that is loaded or a section that is opened moves what is below
+  document.addEventListener('load', drawLater, true)
+  document.addEventListener('toggle', drawLater, true)
+  window.addEventListener('resize', drawLater)
+  refreshNow = () => {
+    refresh()
+    drawLater()
+  }
+  drawNow = drawLater
+  drawLater()
+
+  stop = () => {
+    cancelAnimationFrame(frame)
+    clearTimeout(timer)
+    mutations.disconnect()
+    sizes.disconnect()
+    sv.element.removeEventListener('input', refreshLater)
+    document.removeEventListener('scroll', drawLater, true)
+    document.removeEventListener('load', drawLater, true)
+    document.removeEventListener('toggle', drawLater, true)
+    window.removeEventListener('resize', drawLater)
+    layer.remove()
+  }
+}

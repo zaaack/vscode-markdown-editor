@@ -76,7 +76,7 @@ export function copyTextStyle(textarea: HTMLTextAreaElement, copy: HTMLElement) 
 }
 
 /** A textarea does not tell where its lines are: they are measured in a copy of it. */
-function sourcePoints(textarea: HTMLTextAreaElement, wanted: number[]): Point[] {
+export function sourcePoints(textarea: HTMLTextAreaElement, wanted: number[]): Point[] {
   const lines = textarea.value.split('\n')
   const starts = [...new Set([0, ...wanted])].filter((line) => line >= 0 && line < lines.length).sort((a, b) => a - b)
   const copy = document.createElement('div')
@@ -211,7 +211,8 @@ export function topLine(mode: string, markdown: string): number {
   return lineAt(pointsOf(mode, markdown), element.scrollTop + hiddenHeight(element))
 }
 
-let stopShowing = () => {}
+/** Stops what `showLine` does while the height changes. */
+export let stopShowing = () => {}
 
 /**
  * Shows `line` at the top, under the headings that stay there. It is done again if the diagrams

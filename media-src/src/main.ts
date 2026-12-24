@@ -28,6 +28,8 @@ import { initLineNumbers } from './line-numbers'
 import { initStickyHeadings } from './sticky-headings'
 import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
+import { initDiffMarks, setDiff, setDiffSpaces } from './diff-marks'
+import { followOther, leadsOther } from './diff-spaces'
 import './main.css'
 import './preview-themes.css'
 
@@ -84,7 +86,7 @@ function trackScrollPosition() {
       // merely hidden), so any deferred reporting risks losing the very last
       // position if the switch happens before the timer/frame callback fires.
       scrollLog('reporting scroll', el.scrollTop, 'on', el.className)
-      vscode.postMessage({ command: 'scroll', top: el.scrollTop })
+      vscode.postMessage({ command: 'scroll', top: el.scrollTop, isLeader: leadsOther(el) })
     },
     true
   )
@@ -354,11 +356,15 @@ function initVditor(msg) {
       keepLoadedBetweenModes()
       initLineNumbers(showLineNumbers, getFileMarkdown)
       initStickyHeadings(stickyHeadings)
+      initDiffMarks(getFileMarkdown)
       handleThemeMenus()
       handleToolbarClick()
       fixTableIr()
       fixPanelHover()
-      vditor.focus()
+      // The older version of a diff
+      document.body.classList.toggle('vmd-read-only', !!msg.readOnly)
+      if (msg.readOnly) vditor.disabled()
+      else vditor.focus()
       // Initialize search bar once (idempotent across vditor re-inits)
       if (!(window as any).__vmdSearch) {
         ;(window as any).__vmdSearch = initSearch()
@@ -432,6 +438,22 @@ window.addEventListener('message', (e) => {
       } else {
         applyExternalContent(msg.content)
       }
+      break
+    }
+    case 'diff': {
+      setDiff(msg.side, msg.ranges)
+      break
+    }
+    case 'diff-spaces': {
+      setDiffSpaces(msg.spaces)
+      break
+    }
+    case 'get-top': {
+      vscode.postMessage({ command: 'scroll', top: getScrollEl().scrollTop, isLeader: true })
+      break
+    }
+    case 'scroll-to': {
+      followOther(msg.top)
       break
     }
     case 'show-line': {

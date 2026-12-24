@@ -30,7 +30,8 @@ interface Row {
 /** Highest number of headings, 0 when this is turned off */
 let maxCount = 0
 
-const isEditor = (scroller: HTMLElement) => maxCount > 0 && scroller.isContentEditable
+/** Also when it is read-only: "false" is then the value of the attribute. */
+const isEditor = (scroller: HTMLElement) => maxCount > 0 && scroller.hasAttribute('contenteditable')
 
 const maxRows = (scroller: HTMLElement) =>
   Math.min(maxCount, Math.floor((scroller.clientHeight * maxPart) / rowHeight))
