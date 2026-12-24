@@ -24,6 +24,7 @@ import { editInlineHtml } from './inline-html'
 import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
 import { initLineNumbers } from './line-numbers'
+import { initStickyHeadings } from './sticky-headings'
 import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
 import './main.css'
@@ -321,7 +322,7 @@ function initVditor(msg) {
   })
   // After the merge, which would keep the end of a longer list saved earlier
   defaultOptions.preview.actions = previewActions
-  const { showLineNumbers = true } = defaultOptions
+  const { showLineNumbers = true, stickyHeadings = 5 } = defaultOptions
   // Apply theme from VS Code AFTER merge so it takes precedence over stored options
   if (msg.theme === 'dark') {
     defaultOptions.theme = 'dark'
@@ -357,6 +358,7 @@ function initVditor(msg) {
       loadMarkdown(msg.content, true)
       keepLoadedBetweenModes()
       initLineNumbers(showLineNumbers, getFileMarkdown)
+      initStickyHeadings(stickyHeadings)
       fixDarkTheme()
       handleToolbarClick()
       fixTableIr()

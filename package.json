@@ -114,6 +114,21 @@
           "default": true,
           "description": "Scroll the editor together with the text and diff views of the same file. The markdown previews follow too, as long as one of these views is visible."
         },
+        "markdown-editor.stickyScroll": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Same as `editor.stickyScroll.enabled`.",
+            "Always.",
+            "Never."
+          ],
+          "default": "auto",
+          "description": "Keep the headings of the current section at the top of the editor, in the instant rendering and WYSIWYG modes. `editor.stickyScroll.maxLineCount` is the highest number of headings. Reopen the editor to apply."
+        },
         "markdown-editor.defaultOpenOutline": {
           "type": "boolean",
           "default": false,

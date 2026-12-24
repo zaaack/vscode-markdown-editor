@@ -4,6 +4,7 @@
  * purely via ::highlight() pseudo-elements, so vditor's internal state is never touched.
  */
 import { isShownTwice, revealInSections } from './html-sections'
+import { leaveRoomAbove } from './sticky-headings'
 
 let searchRanges: Range[] = []
 let currentIndex = -1
@@ -76,6 +77,7 @@ function scrollToActive(ranges: Range[], idx: number) {
   try {
     const el = ranges[idx].startContainer.parentElement
     if (el) revealInSections(el)
+    if (el) leaveRoomAbove(el)
     el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   } catch (_) {
     // range may be stale after a content mutation
