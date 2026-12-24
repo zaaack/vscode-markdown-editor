@@ -15,6 +15,7 @@ import Vditor from 'vditor'
 import { format } from 'date-fns'
 import 'vditor/dist/index.css'
 import { t, lang } from './lang'
+import { previewActions } from './vditor-texts'
 import { toolbar } from './toolbar'
 import { fixTableIr } from './fix-table-ir'
 import { fixMarkdown, setMarkdown } from './fix-markdown'
@@ -288,6 +289,8 @@ function initVditor(msg) {
       }
     }
   })
+  // After the merge, which would keep the end of a longer list saved earlier
+  defaultOptions.preview.actions = previewActions
   // Apply theme from VS Code AFTER merge so it takes precedence over stored options
   if (msg.theme === 'dark') {
     defaultOptions.theme = 'dark'
