@@ -110,6 +110,35 @@ body.vmd-table-nowrap .vditor-reset table th {
   padding-left: 35px !important;
   padding-right: 35px !important;
 }
+/* Line numbers, see line-numbers.ts. `:where` lets the custom CSS of the user win as before */
+:where(.vmd-line-numbers) .vditor-ir .vditor-reset,
+:where(.vmd-line-numbers) .vditor-wysiwyg .vditor-reset,
+:where(.vmd-line-numbers) .vditor-sv.vditor-reset,
+:where(.vmd-line-numbers) .vditor-toolbar.vditor-toolbar--pin {
+  padding-left: calc(var(--vmd-line-digits, 4) * 7px + 32px) !important;
+}
+.vmd-line-numbers-gutter {
+  position: fixed;
+  z-index: 1;
+  box-sizing: border-box;
+  width: calc(var(--vmd-line-digits, 4) * 7px + 4px);
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  border-right: 1px solid rgba(128, 128, 128, 0.12);
+}
+.vmd-line-numbers-gutter > div {
+  position: absolute;
+  right: 5px;
+  font: 11px/11px var(--vscode-editor-font-family, monospace);
+  color: var(--vscode-editorLineNumber-foreground, rgba(150, 150, 150, 0.8));
+}
+.vmd-line-numbers-copy {
+  position: fixed;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
 
 .jconfirm {
   color: black;

@@ -2,7 +2,6 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { inBoth, inEditor, keepsAll, options } = require('./helpers/in-editor')
-const { startExtension } = require('./helpers/extension-host')
 const { shown: shownText, styleOf, press } = require('./helpers/html')
 
 const section = (title, content, open = '') =>
@@ -148,14 +147,10 @@ describe('sections are folded', options, () => {
   )
   test(
     'line numbers stay right',
-    inEditor(`before\n\n${closed}\nafter\n`, async (editor) => {
-      const host = startExtension({ activeFile: '/project/note.md' })
-      const { html } = (await host.open.shortcut('/project/note.md')).webview
-      const [, script] = html.match(/<script>([^]*?ln-gutter[^]*?)<\/script>/)
-      await editor.page.addScriptTag({ content: script })
+    inBoth(`before\n\n${closed}\nafter\n`, async (editor) => {
       const numbers = async () => {
-        await editor.page.waitForTimeout(700) // They are updated twice per second
-        return editor.page.$$eval('#ln-gutter .ln', (lines) => lines.map((line) => line.textContent))
+        await editor.page.waitForTimeout(400)
+        return editor.page.$$eval('.vmd-line-numbers-gutter > div', (lines) => lines.map((line) => line.textContent))
       }
       await editor.placeCaretAfter('before')
       assert.deepEqual(await numbers(), ['1', '3', '10'])

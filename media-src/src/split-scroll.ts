@@ -64,17 +64,22 @@ const copiedStyles = [
   'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
 ] as const
 
-/** A textarea does not tell where its lines are: they are measured in a copy of it. */
-function sourcePoints(textarea: HTMLTextAreaElement, wanted: number[]): Point[] {
-  const lines = textarea.value.split('\n')
-  const starts = [...new Set([0, ...wanted])].filter((line) => line >= 0 && line < lines.length).sort((a, b) => a - b)
-  const copy = document.createElement('div')
+/** Makes the text of `copy` take the same place as in `textarea`. */
+export function copyTextStyle(textarea: HTMLTextAreaElement, copy: HTMLElement) {
   const style = getComputedStyle(textarea)
   for (const name of copiedStyles) copy.style[name] = style[name]
   Object.assign(copy.style, {
     position: 'absolute', top: '0', left: '0', visibility: 'hidden', boxSizing: 'border-box',
     width: textarea.clientWidth + 'px',
   })
+}
+
+/** A textarea does not tell where its lines are: they are measured in a copy of it. */
+function sourcePoints(textarea: HTMLTextAreaElement, wanted: number[]): Point[] {
+  const lines = textarea.value.split('\n')
+  const starts = [...new Set([0, ...wanted])].filter((line) => line >= 0 && line < lines.length).sort((a, b) => a - b)
+  const copy = document.createElement('div')
+  copyTextStyle(textarea, copy)
   const parts = starts.map((start, i) => {
     const part = document.createElement('div')
     // Without a last character, an empty last line would have no height

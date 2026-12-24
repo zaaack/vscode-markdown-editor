@@ -23,6 +23,7 @@ import { fixUndo } from './fix-undo'
 import { editInlineHtml } from './inline-html'
 import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
+import { initLineNumbers } from './line-numbers'
 import { placeSourceCaret, syncScroll } from './split-scroll'
 import './main.css'
 
@@ -205,6 +206,34 @@ function fixClickPastLineEnd(e: MouseEvent) {
 // own edits so they never reset the editor (setValue throws the caret to line 1).
 let lastSentContent: string | null = null
 
+// Vditor reformats the text a little (blank lines, `~~~`...) when it loads a file or changes of
+// mode, but the file only changes with the first edit: until then, the line numbers of the
+// blocks are those of the text that was loaded. `value` is what Vditor made of it.
+let loaded: { content: string; value?: string } | null = null
+
+function loadMarkdown(content: string, clearUndo = false) {
+  setMarkdown(content, clearUndo)
+  loaded = { content, value: vditor.getValue() }
+}
+
+/** The text of the file, with the changes that are about to be sent. */
+function getFileMarkdown(): string {
+  const value = vditor.getValue()
+  if (!loaded) return value
+  loaded.value ??= value
+  return value === loaded.value ? loaded.content : value
+}
+
+function keepLoadedBetweenModes() {
+  vditor.vditor.toolbar.element.addEventListener('click', (event) => {
+    if (!(event.target as Element).closest('button[data-mode]')) return
+    if (!loaded || vditor.getValue() !== loaded.value) return
+    // Read again as soon as the mode has changed
+    loaded.value = undefined
+    setTimeout(getFileMarkdown)
+  }, true)
+}
+
 function getIrEl(): HTMLElement | null {
   return document.querySelector<HTMLElement>('.vditor-ir .vditor-reset')
 }
@@ -260,7 +289,7 @@ function applyExternalContent(content: string) {
   const caret = root ? saveCaretOffset(root) : null
   const scrollEl = getScrollEl()
   const scrollTop = scrollEl ? scrollEl.scrollTop : 0
-  setMarkdown(content)
+  loadMarkdown(content)
   lastSentContent = content
   const newRoot = getIrEl()
   if (newRoot && caret !== null) {
@@ -291,6 +320,7 @@ function initVditor(msg) {
   })
   // After the merge, which would keep the end of a longer list saved earlier
   defaultOptions.preview.actions = previewActions
+  const { showLineNumbers = true } = defaultOptions
   // Apply theme from VS Code AFTER merge so it takes precedence over stored options
   if (msg.theme === 'dark') {
     defaultOptions.theme = 'dark'
@@ -314,7 +344,7 @@ function initVditor(msg) {
     value: '',
     mode: 'ir',
     cache: { enable: false },
-    toolbar,
+    toolbar: toolbar.filter(({ name }) => showLineNumbers || name !== 'line-numbers'),
     toolbarConfig: { pin: true },
     ...defaultOptions,
     after() {
@@ -323,7 +353,9 @@ function initVditor(msg) {
       handleColorKeys()
       editInlineHtml()
       syncScroll()
-      setMarkdown(msg.content, true)
+      loadMarkdown(msg.content, true)
+      keepLoadedBetweenModes()
+      initLineNumbers(showLineNumbers, getFileMarkdown)
       fixDarkTheme()
       handleToolbarClick()
       fixTableIr()
@@ -349,6 +381,7 @@ function initVditor(msg) {
       })
     },
     input() {
+      loaded = null
       inputTimer && clearTimeout(inputTimer)
       inputTimer = setTimeout(() => {
         lastSentContent = vditor.getValue()

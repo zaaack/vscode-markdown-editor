@@ -18,7 +18,8 @@
 8. Markdown extensions
 9. Multiple graph support including KaTeX / Mermaid / Graphviz / ECharts / abc.js(notatioan) / ...
 10. Text color and highlight buttons
-11. For more usage please see [vditor](https://github.com/Vanessa219/vditor)
+11. Line numbers in all modes
+12. For more usage please see [vditor](https://github.com/Vanessa219/vditor)
 
 ## Install
 
