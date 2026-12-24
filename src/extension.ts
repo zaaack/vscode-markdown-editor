@@ -220,7 +220,7 @@ class EditorPanel {
       EditorPanel.viewType,
       'markdown-editor',
       column || vscode.ViewColumn.One,
-      EditorPanel.getWebviewOptions(uri)
+      EditorPanel.getWebviewOptions(extensionUri, doc.uri)
     )
 
     EditorPanel.currentPanel = new EditorPanel(
@@ -232,22 +232,47 @@ class EditorPanel {
     )
   }
 
-  private static getFolders(): vscode.Uri[] {
-    const data = []
-    for (let i = 65; i <= 90; i++) {
-      data.push(vscode.Uri.file(`${String.fromCharCode(i)}:/`))
-    }
-    return data
+  /**
+   * Folders the webview may load local files from: the extension's own assets, and the
+   * places where the images of this Markdown file are expected to be.
+   *
+   * A project can set `imageSaveFolder` too, so only the user's own value may add a folder.
+   * The project's value still works inside the Markdown file's folder and the workspace.
+   */
+  static getLocalResourceRoots(
+    extensionUri: vscode.Uri,
+    uri: vscode.Uri
+  ): vscode.Uri[] {
+    const extraFolders =
+      EditorPanel.config.get<string[]>('additionalResourceFolders') || []
+    const userImageFolder =
+      EditorPanel.config.inspect<string>('imageSaveFolder')?.globalValue
+    const imageFolders = userImageFolder
+      ? [EditorPanel.getAssetsFolder(uri, userImageFolder)]
+      : []
+    return [
+      vscode.Uri.joinPath(extensionUri, 'media'),
+      vscode.Uri.file(NodePath.dirname(uri.fsPath)),
+      ...(vscode.workspace.workspaceFolders || []).map((folder) => folder.uri),
+      ...imageFolders
+        // Never the whole disk, e.g. `${projectRoot}/` without a workspace
+        .filter((folder) => NodePath.dirname(folder) !== folder)
+        .map((folder) => vscode.Uri.file(folder)),
+      ...extraFolders
+        .filter((folder) => NodePath.isAbsolute(folder))
+        .map((folder) => vscode.Uri.file(folder)),
+    ]
   }
 
   static getWebviewOptions(
-    uri?: vscode.Uri
+    extensionUri: vscode.Uri,
+    uri: vscode.Uri
   ): vscode.WebviewOptions & vscode.WebviewPanelOptions {
     return {
       // Enable javascript in the webview
       enableScripts: true,
 
-      localResourceRoots: [vscode.Uri.file("/"), ...this.getFolders()],
+      localResourceRoots: EditorPanel.getLocalResourceRoots(extensionUri, uri),
       retainContextWhenHidden: true,
       enableCommandUris: true,
       enableFindWidget: true,
@@ -280,122 +305,6 @@ class EditorPanel {
       ...context.globalState.get(KeyVditorOptions),
     }
   }
-
-  static lineNumberScript = `<style>
-.vditor-ir .vditor-reset{padding-left:60px!important}
-.vditor-toolbar.vditor-toolbar--pin{padding-left:60px!important}
-#ln-gutter{position:fixed;width:32px;pointer-events:none;user-select:none;z-index:10;overflow:hidden;border-right:1px solid rgba(128,128,128,0.12)}
-#ln-gutter .ln{position:absolute;width:26px;text-align:right;font-size:11px;font-family:'Cascadia Code','Consolas',monospace;color:rgba(150,150,150,0.5);line-height:1}
-</style>
-<script>
-(function(){
-  window.__lnEnabled=true;
-  var listening=false;
-  function addToggle(){
-    if(document.getElementById('ln-toggle'))return;
-    var tb=document.querySelector('.vditor-toolbar');
-    if(!tb)return;
-    var btn=document.createElement('button');
-    btn.id='ln-toggle';
-    btn.type='button';
-    btn.className='vditor-tooltipped vditor-tooltipped__s';
-    btn.setAttribute('aria-label','Toggle line numbers');
-    btn.style.cssText='background:none;border:none;cursor:pointer;padding:4px 3px;color:inherit;font:11px monospace;opacity:0.7;margin-left:2px';
-    btn.textContent='#';
-    btn.onclick=function(){
-      window.__lnEnabled=!window.__lnEnabled;
-      btn.style.opacity=window.__lnEnabled?'0.7':'0.3';
-      var g=document.getElementById('ln-gutter');
-      if(g)g.style.display=window.__lnEnabled?'':'none';
-      var r=document.querySelector('.vditor-ir .vditor-reset');
-      if(r)r.style.setProperty('padding-left',window.__lnEnabled?'60px':'35px','important');
-      if(tb)tb.style.setProperty('padding-left',window.__lnEnabled?'60px':'35px','important');
-    };
-    tb.appendChild(btn);
-  }
-  function sync(){
-    addToggle();
-    if(!window.__lnEnabled)return;
-    var reset=document.querySelector('.vditor-ir .vditor-reset');
-    var ir=document.querySelector('.vditor-ir');
-    if(!reset||!ir||reset.children.length===0) return;
-    var g=document.getElementById('ln-gutter');
-    if(!g){g=document.createElement('div');g.id='ln-gutter';document.body.appendChild(g)}
-    var irRect=ir.getBoundingClientRect();
-    g.style.left=irRect.left+'px';
-    g.style.top=irRect.top+'px';
-    g.style.height=irRect.height+'px';
-    var kids=[];
-    for(var j=0;j<reset.children.length;j++){
-      var c=reset.children[j];
-      if(c.offsetHeight>0&&c.id!=='fix-table-ir-wrapper') kids.push(c);
-    }
-    var srcLines=[];
-    try{
-      // Always read the live editor value instead of a snapshot received once at
-      // startup: a stale snapshot drifts out of sync with the rendered blocks as
-      // soon as the document is edited, producing wrong line numbers.
-      var src=(window.vditor&&window.vditor.getValue)?(window.vditor.getValue()||''):'';
-      var NL=String.fromCharCode(10);
-      var L=src.split(NL);
-      var starts=[];
-      var i=0;var fence=String.fromCharCode(96,96,96);
-      if(L.length>0&&L[0].trim()==='---'){
-        starts.push(1);i=1;
-        while(i<L.length&&L[i].trim()!=='---')i++;
-        if(i<L.length)i++;
-      }
-      while(i<L.length){
-        if(L[i].trim()===''){i++;continue}
-        starts.push(i+1);
-        var tr=L[i].trim();
-        var rH=/^#{1,6} /;var rHR=/^(---|[*]{3}|___)$/;var rLI=/^[-*+] /;var rOL=/^[0-9]+[.)] /;var rIND=/^ +[^ ]/;
-        function isBlock(s){return rH.test(s)||rLI.test(s)||rOL.test(s)||s.indexOf(fence)===0||s.charAt(0)==='|'||s.charAt(0)==='>'||rHR.test(s)}
-        if(rH.test(tr)||rHR.test(tr)){i++}
-        else if(tr.indexOf(fence)===0){
-          i++;while(i<L.length&&L[i].trim().indexOf(fence)!==0)i++;
-          if(i<L.length)i++;
-        }else if(tr.charAt(0)==='|'){
-          while(i<L.length&&L[i].trim().charAt(0)==='|')i++;
-        }else if(tr.charAt(0)==='>'){
-          while(i<L.length&&L[i].trim()!==''&&L[i].trimStart().charAt(0)==='>')i++;
-        }else if(rLI.test(tr)||rOL.test(tr)){
-          while(i<L.length){
-            if(L[i].trim()===''){
-              var nx=i+1;while(nx<L.length&&L[nx].trim()==='')nx++;
-              if(nx<L.length&&(rLI.test(L[nx].trim())||rOL.test(L[nx].trim())||rIND.test(L[nx]))){i=nx}else break;
-            }else{i++}
-          }
-        }else{
-          i++;while(i<L.length&&L[i].trim()!==''){if(isBlock(L[i].trim()))break;i++}
-        }
-      }
-      for(var j=0;j<kids.length;j++) srcLines.push(j<starts.length?starts[j]:j+1);
-    }catch(e){for(var j=0;j<kids.length;j++) srcLines.push(j+1)}
-    var html='';
-    for(var j=0;j<kids.length;j++){
-      var el=kids[j];
-      var rect=el.getBoundingClientRect();
-      var t=rect.top-irRect.top;
-      if(t+rect.height<0||t>irRect.height) continue;
-      var style=window.getComputedStyle(el);
-      var fs=parseFloat(style.fontSize)||16;
-      var lh=parseFloat(style.lineHeight);
-      if(isNaN(lh)) lh=fs*1.6;
-      var numTop=t+(lh/2)-5;
-      html+='<div class="ln" style="top:'+numTop+'px">'+srcLines[j]+'</div>';
-    }
-    g.innerHTML=html;
-    if(!listening){
-      listening=true;
-      ir.addEventListener('scroll',sync);
-      document.addEventListener('scroll',sync,true);
-      new MutationObserver(function(){requestAnimationFrame(sync)}).observe(reset,{childList:true,subtree:true,characterData:true});
-    }
-  }
-  setInterval(sync,500);
-})();
-</script>`
 
   private constructor(
     private readonly _context: vscode.ExtensionContext,
@@ -563,10 +472,11 @@ class EditorPanel {
     )
   }
 
-  static getAssetsFolder(uri: vscode.Uri) {
-    const imageSaveFolder = (
-      EditorPanel.config.get<string>('imageSaveFolder') || 'assets'
-    )
+  static getAssetsFolder(
+    uri: vscode.Uri,
+    setting = EditorPanel.config.get<string>('imageSaveFolder') || 'assets'
+  ) {
+    const imageSaveFolder = setting
       .replace(
         '${projectRoot}',
         vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath || ''
@@ -676,7 +586,6 @@ class EditorPanel {
 
 
 				${JsFiles.map((f) => `<script src="${f}"></script>`).join('\n')}
-				${EditorPanel.config.get<boolean>('showLineNumbers') !== false ? EditorPanel.lineNumberScript : ''}
 			</body>
 			</html>`
     )
@@ -701,7 +610,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     _token: vscode.CancellationToken
   ): Promise<void> {
     // Set webview options
-    webviewPanel.webview.options = this.getWebviewOptions()
+    webviewPanel.webview.options = this.getWebviewOptions(document.uri)
 
     // Init webview content
     const uri = document.uri
@@ -854,18 +763,10 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     })
   }
 
-  private static getFolders(): vscode.Uri[] {
-    const data = []
-    for (let i = 65; i <= 90; i++) {
-      data.push(vscode.Uri.file(`${String.fromCharCode(i)}:/`))
-    }
-    return data
-  }
-
-  private getWebviewOptions(): vscode.WebviewOptions & vscode.WebviewPanelOptions {
+  private getWebviewOptions(uri: vscode.Uri): vscode.WebviewOptions & vscode.WebviewPanelOptions {
     return {
       enableScripts: true,
-      localResourceRoots: [vscode.Uri.file('/'), ...MarkdownEditorProvider.getFolders()],
+      localResourceRoots: EditorPanel.getLocalResourceRoots(this.context.extensionUri, uri),
       retainContextWhenHidden: true,
       enableFindWidget: true,
     }
@@ -901,7 +802,6 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
 
 
 				${JsFiles.map((f) => `<script src="${f}"></script>`).join('\n')}
-				${EditorPanel.config.get<boolean>('showLineNumbers') !== false ? EditorPanel.lineNumberScript : ''}
 			</body>
 			</html>`
     )
