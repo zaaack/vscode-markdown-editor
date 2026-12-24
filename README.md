@@ -12,7 +12,7 @@
 2. Auto sync changes between the VSCode editor and webview
 3. Copy markdown/html
 4. Uploaded/pasted/drag-dropped images will be auto-saved to the `assets` folder
-5. Multi-theme support
+5. Multi-theme support, with the preview themes of [Markdown Preview Enhanced](https://github.com/shd101wyy/markdown-preview-enhanced). By default, the content theme follows VS Code, and the code theme follows the content theme
 6. Shortcut keys
 7. Multiple editti[](https://)ng modes: instant Rendering mode (**Recommand!**) / WYSIWYG mode / split screen mode
 8. Markdown extensions

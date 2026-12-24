@@ -16,7 +16,7 @@ import 'vditor/dist/index.css'
 import { t, lang } from './lang'
 import { previewActions } from './vditor-texts'
 import { toolbar } from './toolbar'
-import { handleContentThemeMenu, initContentTheme } from './content-theme'
+import { handleThemeMenus, initContentTheme } from './content-theme'
 import { fixTableIr } from './fix-table-ir'
 import { fixMarkdown, setMarkdown } from './fix-markdown'
 import { fixUndo } from './fix-undo'
@@ -29,6 +29,7 @@ import { initStickyHeadings } from './sticky-headings'
 import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
 import './main.css'
+import './preview-themes.css'
 
 // Set to true only for local debugging of scroll-position persistence; verbose and
 // not meant to ship enabled (this would spam the console for every scroll event).
@@ -353,7 +354,7 @@ function initVditor(msg) {
       keepLoadedBetweenModes()
       initLineNumbers(showLineNumbers, getFileMarkdown)
       initStickyHeadings(stickyHeadings)
-      handleContentThemeMenu(msg.theme)
+      handleThemeMenus()
       handleToolbarClick()
       fixTableIr()
       fixPanelHover()

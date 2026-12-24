@@ -4,7 +4,7 @@ require('jquery-confirm')(window, $)
 import 'jquery-confirm/css/jquery-confirm.css'
 
 import _ from 'lodash'
-import { savedContentTheme } from './content-theme'
+import { savedThemes } from './content-theme'
 import { revealInSections } from './html-sections'
 import { leaveRoomAbove } from './sticky-headings'
 import Vditor from 'vditor'
@@ -74,7 +74,7 @@ export const fileToBase64 = async (file) => {
 export function saveVditorOptions() {
   let vditorOptions = {
     theme: vditor.vditor.options.theme,
-    contentTheme: savedContentTheme(),
+    ...savedThemes(),
     mode: vditor.vditor.currentMode,
     preview: vditor.vditor.options.preview,
   }
