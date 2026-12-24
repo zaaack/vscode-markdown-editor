@@ -14,13 +14,16 @@ export type Side = 'original' | 'modified'
 /** Beyond this many different lines, what differs is shown as a single change, to stay fast. */
 const maxDistance = 2000
 
-const linesOf = (text: string) => ignoreTablePadding(text.split(/\r\n|\r|\n/))
+export const linesOf = (text: string) => ignoreTablePadding(text.split(/\r\n|\r|\n/))
 
-/** Pairs of lines that are the same, in order (Myers' algorithm). Undefined if it takes too long. */
-function sameLines(a: string[], b: string[]): [number, number][] | undefined {
+/**
+ * Pairs of texts (lines or words) that are the same, in order (Myers' algorithm). Undefined beyond
+ * `max` differences, to stay fast.
+ */
+export function samePairs(a: string[], b: string[], max: number): [number, number][] | undefined {
   const furthest = new Map([[1, 0]])
   const history: Map<number, number>[] = []
-  for (let distance = 0; distance <= Math.min(a.length + b.length, maxDistance); distance++) {
+  for (let distance = 0; distance <= Math.min(a.length + b.length, max); distance++) {
     const before = new Map<number, number>()
     for (let k = -distance - 1; k <= distance + 1; k++) if (furthest.has(k)) before.set(k, furthest.get(k)!)
     history.push(before)
@@ -55,7 +58,7 @@ export function diffLines(original: string, modified: string): Change[] {
   while (start < a.length && start < b.length && a[start] === b[start]) start++
   let end = 0
   while (end < Math.min(a.length, b.length) - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++
-  const pairs = sameLines(a.slice(start, a.length - end), b.slice(start, b.length - end)) || []
+  const pairs = samePairs(a.slice(start, a.length - end), b.slice(start, b.length - end), maxDistance) || []
   const changes: Change[] = []
   let [originalStart, modifiedStart] = [start, start]
   const last: [number, number] = [a.length - end - start, b.length - end - start]

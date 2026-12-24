@@ -1,0 +1,192 @@
+// The words that changed, inside the blocks that a diff marks.
+const assert = require('node:assert/strict')
+const { describe, test } = require('node:test')
+const { file, gitFile, startExtension } = require('./helpers/extension-host')
+const { inEditor, options } = require('./helpers/in-editor')
+const { diffLines, linesOf, rangesOf } = require('../out/line-diff')
+const { diffWords, splitWords } = require('../out/word-diff')
+
+const lines = (...all) => all.join('\n')
+/** What the extension sends to each side. */
+const rangesFor = (original, modified, side) => {
+  const changes = diffLines(original, modified)
+  return rangesOf(changes, side).map((range, i) => {
+    const words = diffWords(linesOf(original), linesOf(modified), changes[i])?.[side]
+    return words ? { ...range, words } : range
+  })
+}
+const changedIn = (original, modified, side) => {
+  const [{ words }] = rangesFor(original, modified, side)
+  return words?.filter(({ isChanged }) => isChanged).map(({ text, line }) => `${line}:${text}`)
+}
+
+describe('words', () => {
+  test('split', () => {
+    const split = (text) => splitWords(text).map(({ text }) => text)
+    assert.deepEqual(split("l'été  de_2024, **ok**\u200b"), ['l', "'", 'été', 'de_2024', ',', '*', '*', 'ok', '*', '*'])
+    assert.deepEqual(split('abc漢字です 😀'), ['abc', '漢', '字', 'で', 'す', '😀'])
+  })
+  test('only what differs', () => {
+    assert.deepEqual(changedIn('a\none two three', 'a\none 2 three four', 'original'), ['1:two'])
+    assert.deepEqual(changedIn('a\none two three', 'a\none 2 three four', 'modified'), ['1:2', '1:four'])
+    assert.deepEqual(changedIn('one two', 'one two three', 'original'), [])
+  })
+  test('the whole lines when words tell nothing', () => {
+    assert.equal(changedIn('a', 'a\nb', 'modified'), undefined, 'a side is empty')
+    assert.equal(changedIn('one two', 'three four', 'modified'), undefined, 'all differs')
+    assert.equal(changedIn('one two', 'one  two', 'modified'), undefined, 'only spaces')
+  })
+  test('a very long text does not block', () => {
+    const text = (word) => Array.from({ length: 2400 }, (_, i) => word + i).join(' ')
+    const start = performance.now()
+    assert.equal(changedIn(text('a'), text('b'), 'modified'), undefined)
+    assert.ok(performance.now() - start < 1500)
+  })
+  test('the extension sends them to both sides', async () => {
+    const host = startExtension()
+    const panels = [
+      await host.openSide(gitFile('/project/note.md', 'HEAD'), 'one two'),
+      await host.openSide(file('/project/note.md'), 'one 2'),
+    ]
+    const sent = panels.map(({ posted }) => posted.filter((m) => m.command === 'diff').pop().ranges[0].words)
+    assert.deepEqual(sent.map((words) => words.filter((word) => word.isChanged)), [
+      [{ text: 'two', line: 0, isChanged: true }], [{ text: '2', line: 0, isChanged: true }],
+    ])
+  })
+})
+
+describe('webview', options, () => {
+  const send = async ({ page }, original, modified, side = 'modified') => {
+    await page.evaluate(([side, ranges]) => window.postMessage({ command: 'diff', side, ranges }, '*'),
+      [side, rangesFor(original, modified, side)])
+    await page.waitForTimeout(400)
+  }
+  /** The text under each mark of words, whether each block is pale, and tells of a hidden change. */
+  const look = ({ page }) => page.evaluate(() => {
+    const { currentMode } = window.vditor.vditor
+    const view = window.vditor.vditor[currentMode].element
+    const chars = []
+    const walker = document.createTreeWalker(view, NodeFilter.SHOW_TEXT)
+    while (walker.nextNode()) {
+      const node = walker.currentNode
+      if (node.parentElement.closest('.vditor-ir__marker')?.getBoundingClientRect().width === 0) continue
+      for (let i = 0; i < node.length; i++) {
+        const range = document.createRange()
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const { left, right, top, bottom } = range.getBoundingClientRect()
+        if (right > left) chars.push({ text: node.data[i], x: (left + right) / 2, y: (top + bottom) / 2 })
+      }
+    }
+    const words = [...document.querySelectorAll('.vmd-diff-marks > .vmd-diff-word')].map((mark) => {
+      const { left, right, top, bottom } = mark.getBoundingClientRect()
+      return chars.filter(({ x, y }) => x > left && x < right && y > top && y < bottom).map(({ text }) => text).join('')
+    })
+    const blocks = [...document.querySelectorAll('.vmd-diff-marks > .vmd-diff-block')]
+      .map((block) => {
+        const { top, height } = block.getBoundingClientRect()
+        const isHidden = [...document.querySelectorAll('.vmd-diff-marks > .vmd-diff-hidden')].some((mark) => {
+          const rect = mark.getBoundingClientRect()
+          return rect.top === top && rect.height === height && rect.width === 4
+        })
+        return (block.matches('.vmd-diff-partial') ? 'pale' : 'full') + (isHidden ? ', hidden change' : '')
+      })
+    return { words, blocks }
+  })
+
+  const pale = (...words) => ({ words, blocks: ['pale'] })
+  const full = (...words) => ({ words, blocks: ['full'] })
+  const hidden = (...words) => ({ words, blocks: ['pale, hidden change'] })
+  // Original, modified, what is seen in the modified text
+  const cases = {
+    'a word': ['one two three four', 'one 2 three four', pale('2')],
+    'words that follow each other': ['one two three four five', 'one new words three four five', pale('new words')],
+    'words removed': ['one two three four', 'one three four', pale()],
+    'word in bold': ['one **two** three', 'one **2** three', pale('2')],
+    'part of a word in bold': ['one a**bc** three', 'one a**de** three', pale('de')],
+    'new words in bold': ['one two three four', 'one two **big news** three four', pale('big news')],
+    'same words, now in bold': ['one two three four', 'one **two** three four', hidden()],
+    'url of a link': ['see [the page](http://a.b/old) now', 'see [the page](http://a.b/new) now', hidden()],
+    'a word and its color': [
+      'one two <span style="color:red">red</span> three', 'one two <span style="color:blue">sky</span> three', hidden('sky'),
+    ],
+    'nearly all is new': ['one two three four five', 'one 2 3 4 5', full()],
+    heading: ['## The old title', '## The new title', pale('new')],
+    'item with a list inside': ['- the first item\n  - inside', '- the last item\n  - inside', pale('last')],
+    'cell of a table': ['| a   | b   |\n| --- | --- |\n| c d | e f |', '| a   | b     |\n| --- | ----- |\n| c d | e new |', pale('new')],
+    code: ['```\nlet a = 1\nlet b = 2\n```', '```\nlet a = 1\nlet c = 2\n```', pale('c')],
+    'text beside a formula': ['with $x^2$ and one', 'with $x^2$ and two', pale('two')],
+    'word repeated in what is hidden': ['go [here](http://here.b) or home', 'go [there](http://here.b) or home', pale('there')],
+  }
+  for (const mode of ['ir', 'wysiwyg']) {
+    for (const [name, [original, modified, expected]] of Object.entries(cases)) {
+      const [a, b] = [original, modified].map((text) => lines('start', '', text, '', 'end', ''))
+      test(`${mode}: ${name}`, inEditor(b, async (editor) => {
+        await editor.switchTo(mode)
+        await send(editor, a, b)
+        assert.deepEqual(await look(editor), expected)
+        assert.equal(await editor.markdown(), b)
+      }))
+    }
+
+    test(`${mode}: the older version shows what was removed`, inEditor('one two three four\n', async (editor) => {
+      await editor.switchTo(mode)
+      await send(editor, 'one two three four\n', 'one three 4\n', 'original')
+      assert.deepEqual(await look(editor), pale('two', 'four'))
+    }, { readOnly: true }))
+
+    test(`${mode}: a word that is scrolled out of a wide table`, inEditor(
+      lines(`|${' a |'.repeat(60)}`, `|${' - |'.repeat(60)}`, `|${' text |'.repeat(59)} new |`, ''),
+      async (editor) => {
+        await editor.switchTo(mode)
+        const text = await editor.markdown()
+        await send(editor, text.replace('new', 'old'), text)
+        assert.deepEqual(await look(editor), hidden())
+        await editor.page.evaluate(() => {
+          const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+          view.querySelector('table').scrollLeft = 1e5
+        })
+        await editor.page.waitForTimeout(100)
+        assert.deepEqual(await look(editor), pale('new'))
+      }))
+
+    for (const [name, wrap] of Object.entries({
+      paragraph: (text) => text,
+      cell: (text) => lines('| a | b |', '| - | - |', `| first | ${text} |`),
+    })) {
+      const [a, b] = ['one two three four', 'one 2 three four'].map((text) => lines(wrap(text), '', 'end', ''))
+      test(`${mode}: what is typed is shown at once, without blinking: ${name}`, inEditor(b, async (editor) => {
+        await editor.switchTo(mode)
+        // In a block that is as before, then in one that had changes
+        for (const [original, start] of [[b, []], [a, ['2']]]) {
+          await send(editor, original, b)
+          assert.deepEqual((await look(editor)).words, start)
+          await editor.placeCaretAfter('three')
+          await editor.page.evaluate(() => {
+            window.counts = []
+            window.isWatching = true
+            const watch = () => {
+              window.counts.push(document.querySelectorAll('.vmd-diff-word').length)
+              if (window.isWatching) requestAnimationFrame(() => setTimeout(watch))
+            }
+            requestAnimationFrame(() => setTimeout(watch))
+          })
+          await editor.type(' new')
+          await editor.page.waitForTimeout(500)
+          const counts = await editor.page.evaluate(() => {
+            window.isWatching = false
+            return window.counts
+          })
+          assert.ok(counts.every((count, i) => !i || count >= counts[i - 1]), counts.join())
+          assert.deepEqual(await look(editor), pale(...start, 'new'))
+          for (let i = 0; i < 4; i++) await editor.page.keyboard.press('Backspace')
+          await editor.page.waitForTimeout(100)
+          assert.deepEqual((await look(editor)).words, start)
+          // The editor aligns the columns again
+          const withoutPadding = (text) => text.replace(/ +(?=\|)/g, ' ').replace(/-+/g, '-')
+          assert.equal(withoutPadding(await editor.markdown()), withoutPadding(b))
+        }
+      }))
+    }
+  }
+})

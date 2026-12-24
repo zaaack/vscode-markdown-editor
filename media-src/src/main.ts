@@ -18,6 +18,7 @@ import { previewActions } from './vditor-texts'
 import { toolbar } from './toolbar'
 import { handleThemeMenus, initContentTheme } from './content-theme'
 import { fixTableIr } from './fix-table-ir'
+import { followMode, forgetMode, initDiffMode } from './diff-mode'
 import { fixMarkdown, setMarkdown } from './fix-markdown'
 import { fixUndo } from './fix-undo'
 import { fixFormatSpaces } from './fix-format-spaces'
@@ -332,6 +333,7 @@ function initVditor(msg) {
   const { showLineNumbers = true, stickyHeadings = 5 } = defaultOptions
   // After the merge, to take precedence over the theme in the stored options
   initContentTheme(defaultOptions, msg.theme)
+  forgetMode()
   if (window.vditor) {
     vditor.destroy()
     window.vditor = null
@@ -368,6 +370,7 @@ function initVditor(msg) {
       document.body.classList.toggle('vmd-read-only', !!msg.readOnly)
       if (msg.readOnly) vditor.disabled()
       else vditor.focus()
+      initDiffMode(!!msg.readOnly, (mode) => vscode.postMessage({ command: 'mode', mode }))
       // Initialize search bar once (idempotent across vditor re-inits)
       if (!(window as any).__vmdSearch) {
         ;(window as any).__vmdSearch = initSearch()
@@ -446,6 +449,10 @@ window.addEventListener('message', (e) => {
     }
     case 'diff': {
       setDiff(msg.side, msg.ranges)
+      break
+    }
+    case 'set-mode': {
+      followMode(msg.mode)
       break
     }
     case 'diff-spaces': {

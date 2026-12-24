@@ -734,8 +734,15 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           })
           if (diff.isInDiff) diff.start()
           break
-        case 'save-options':
-          this.context.globalState.update(KeyVditorOptions, message.options)
+        case 'save-options': {
+          const options = { ...message.options }
+          // The older version of a diff only follows the mode of the other side
+          if (readOnly && diff.isInDiff) options.mode = EditorPanel.getVditorOptions(this.context, uri).mode
+          this.context.globalState.update(KeyVditorOptions, options)
+          break
+        }
+        case 'mode':
+          diff.setMode(message.mode)
           break
         case 'scroll':
           if (!readOnly) EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)

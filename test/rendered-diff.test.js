@@ -139,6 +139,22 @@ describe('extension', () => {
     assert.deepEqual(host.edits, ['right'])
   })
 
+  test('the older version follows the mode of the file', async () => {
+    const host = startExtension()
+    const modes = ({ posted }) => posted.filter((m) => m.command === 'set-mode').map((m) => m.mode)
+    const original = await host.openSide(gitFile(note, 'HEAD'), 'a')
+    const modified = await host.openSide(file(note), 'b')
+    await modified.send({ command: 'mode', mode: 'ir' })
+    await modified.send({ command: 'mode', mode: 'wysiwyg' })
+    assert.deepEqual([modes(original), modes(modified)], [['ir', 'wysiwyg'], []])
+    // Loaded again, or opened after the file
+    original.posted.length = 0
+    await original.send({ command: 'ready' })
+    assert.deepEqual(modes(original), ['wysiwyg'])
+    original.dispose()
+    assert.deepEqual(modes(await host.openSide(gitFile(note, 'HEAD~1'), 'c')), ['wysiwyg'])
+  })
+
   test('the two sides scroll together', async () => {
     const host = startExtension()
     const original = await host.openSide(gitFile(note, 'HEAD'), lines('a', 'b', 'c'))
@@ -310,6 +326,30 @@ describe('webview', options, () => {
       return [top + 5, bottom + 5].map((y) => document.elementFromPoint(left + 200, y).closest('.vmd-sticky-headings, .vmd-diff-marks')?.className)
     })
     assert.deepEqual([heading, text], ['vmd-sticky-headings', 'vmd-diff-marks'])
+  }))
+
+  test('the older version changes of mode, and still cannot be edited', inEditor(long, async (editor) => {
+    const { page } = editor
+    for (const mode of ['wysiwyg', 'sv', 'ir', 'ir', 'wysiwyg']) {
+      await page.evaluate((mode) => window.postMessage({ command: 'set-mode', mode }, '*'), mode)
+      await page.waitForTimeout(700)
+      const seen = await page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        return [currentMode, element.disabled || element.getAttribute('contenteditable') === 'false']
+      })
+      assert.deepEqual(seen, [mode, true])
+      assert.equal(await editor.markdown(), long)
+    }
+    const commands = await editor.commands()
+    assert.ok(!commands.includes('edit') && !commands.includes('mode'))
+  }, { readOnly: true }))
+
+  test('the file tells its mode', inEditor(text, async (editor) => {
+    await editor.switchTo('wysiwyg')
+    await editor.switchTo('wysiwyg')
+    await editor.switchTo('ir')
+    const modes = await editor.page.evaluate(() => window.sent.filter((m) => m.command === 'mode').map((m) => m.mode))
+    assert.deepEqual(modes, ['ir', 'wysiwyg', 'ir'])
   }))
 
   test('the older version cannot be edited', inEditor(text, async (editor) => {

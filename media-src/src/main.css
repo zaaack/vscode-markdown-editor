@@ -620,6 +620,14 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
 .vmd-diff-marks[data-side="original"] > div {
   background-color: var(--vscode-diffEditor-removedTextBackground, rgba(255, 0, 0, .2));
 }
+/* Only some of its words changed: they are drawn over it, see diff-words.ts */
+.vmd-diff-marks[data-side] > .vmd-diff-partial {
+  opacity: .4;
+}
+.vmd-diff-marks > .vmd-diff-word {
+  right: auto;
+  border-radius: 2px;
+}
 /* Only the other side has something here, see diff-spaces.ts */
 .vmd-diff-marks[data-side] > .vmd-diff-space {
   background:
@@ -629,6 +637,12 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
 /* A change that this side does not show */
 .vmd-diff-marks[data-side] > .vmd-diff-place {
   background: repeating-linear-gradient(90deg, var(--vscode-editorWarning-foreground, #cca700) 0 6px, transparent 6px 10px);
+}
+/* The same, for a part of a block: the words that are colored do not tell all */
+.vmd-diff-marks[data-side] > .vmd-diff-hidden {
+  right: auto;
+  width: 4px;
+  background: repeating-linear-gradient(var(--vscode-editorWarning-foreground, #cca700) 0 6px, transparent 6px 10px);
 }
 /* Vditor makes a text that cannot be edited very pale */
 .vmd-read-only .vditor pre.vditor-reset[contenteditable="false"],

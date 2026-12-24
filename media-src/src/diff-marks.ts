@@ -4,6 +4,7 @@
  */
 
 import { followBlocks, sendLayout, setSpaces, spaceInside, spacePlaces } from './diff-spaces'
+import { drawnWords, FoundWords, findWords, readWords, Word } from './diff-words'
 import { follow, track, Tracked } from './find-again'
 import { BlockMatch, matchBlocks, matchRawBlocks } from './match-blocks'
 import { pauseAfterKey } from './pace'
@@ -13,6 +14,8 @@ import { sourcePoints } from './split-scroll'
 interface LineRange {
   start: number
   end: number
+  /** When only a part of the words differs */
+  words?: Word[]
 }
 interface Mark {
   /** The block that changed, or the one before the place */
@@ -23,6 +26,10 @@ interface Mark {
   type: 'block' | 'place'
   /** Only the other side has something here: a space says it as well */
   isMissing?: boolean
+  /** The words of the source of the block, if only a part of them changed */
+  words?: Word[]
+  /** Where they are, with the version of the content where they were searched */
+  found?: { words?: FoundWords; version: number }
 }
 
 const refreshDelay = 150
@@ -31,8 +38,8 @@ const placeHeight = 4
 const typedDelay = 3000
 
 let diff: { side: string; ranges: LineRange[] } | undefined
-/** Blocks typed in since the last changes were received */
-let typed: Tracked[] = []
+/** Blocks typed in since the last changes were received. `words` is what they had before. */
+let typed: (Tracked & { words?: Word[] })[] = []
 let refreshNow = () => {}
 let drawNow = () => {}
 let stop = () => {}
@@ -58,11 +65,12 @@ function renderedMarks(root: HTMLElement, blocks: BlockMatch[], markdown: string
     while (block.end < limit && lines[block.end].trim()) block.end++
   })
   const marks: Mark[] = []
-  for (const { start, end } of ranges) {
+  for (const { start, end, words } of ranges) {
     const changed = blocks.filter((block) => block.line < end && block.end > start)
-    for (const block of track(changed.map(({ element }) => element), root)) {
-      marks.push({ type: 'block', block, place: () => ownPlace(block.element) })
-    }
+    track(changed.map(({ element }) => element), root).forEach((block, i) => {
+      const own = words?.filter(({ line }) => line >= changed[i].line && line < changed[i].end)
+      marks.push({ type: 'block', block, words: own, place: () => ownPlace(block.element) })
+    })
     const isKnown = (line: number) => changed.some((block) => block.line <= line && line < block.end)
     let isHidden = start === end
     for (let line = start; line < end; line++) isHidden ||= !!lines[line]?.trim() && !isKnown(line)
@@ -127,6 +135,18 @@ export function initDiffMarks(getMarkdown: () => string) {
   let shown: HTMLElement
   let frame = 0
   let timer: number
+  /** Grows when the content changes */
+  let version = 0
+
+  /** Where the changed words are. Undefined if the whole block is to be shown as changed. */
+  const wordsOf = (mark: Mark) => {
+    if (!mark.words) return
+    if (mark.found?.version !== version) {
+      const isTyped = typed.some(({ element }) => element === mark.block.element)
+      mark.found = { words: findWords(mark.block.element, mark.words, isTyped), version }
+    }
+    return mark.found.words && drawnWords(mark.found.words)
+  }
 
   const draw = () => {
     frame = 0
@@ -148,26 +168,38 @@ export function initDiffMarks(getMarkdown: () => string) {
     layer.style.setProperty('--vmd-background', getComputedStyle(view).backgroundColor)
     const elements: HTMLElement[] = []
     const spaces = view === sv.element ? [] : spacePlaces()
-    const add = (type: string, at: { top: number; bottom: number }) => {
-      if (at.bottom < rect.top || at.top > rect.bottom) return
+    const add = (type: string, at: { top: number; bottom: number; left?: number; right?: number }) => {
       const element = document.createElement('div')
       element.className = `vmd-diff-${type}`
       element.style.top = at.top - rect.top + 'px'
       element.style.height = at.bottom - at.top + 'px'
+      if (at.left !== undefined) {
+        element.style.left = at.left - rect.left + 'px'
+        element.style.width = at.right - at.left + 'px'
+      }
       elements.push(element)
+      return element
     }
-    for (const { type, isMissing, place } of marks) {
-      const at = place()
+    const isSeen = (at: { top: number; bottom: number }) => at.bottom >= rect.top && at.top <= rect.bottom
+    for (const mark of marks) {
+      const at = mark.place()
+      if (!at || !isSeen(at)) continue
       // The margins of the blocks are between them
-      if (at && !(isMissing && spaces.some(({ top, bottom }) => top < at.bottom + 40 && bottom > at.top))) add(type, at)
+      if (mark.isMissing && spaces.some(({ top, bottom }) => top < at.bottom + 40 && bottom > at.top)) continue
+      const words = wordsOf(mark)
+      add(mark.type, at).classList.toggle('vmd-diff-partial', !!words)
+      // What changed but is not shown, such as the url of a link, must not go unnoticed
+      if (words?.isHidden) add('hidden', at)
+      for (const place of words?.places || []) if (isSeen(place)) add('word', place)
     }
-    for (const at of spaces) add('space', at)
+    for (const at of spaces) if (isSeen(at)) add('space', at)
     layer.replaceChildren(...elements)
   }
   const drawLater = () => {
     frame ||= requestAnimationFrame(draw)
   }
-  const blockMark = (block: Tracked): Mark => ({ type: 'block', block, place: () => ownPlace(block.element) })
+  const blockMark = (block: typeof typed[0]): Mark =>
+    ({ type: 'block', block, words: block.words, place: () => ownPlace(block.element) })
   const refresh = () => {
     if (!diff || !shown) marks = []
     else if (shown === sv.element) {
@@ -177,8 +209,8 @@ export function initDiffMarks(getMarkdown: () => string) {
       const markdown = getMarkdown()
       const blocks = findBlocks(shown, markdown)
       marks = renderedMarks(shown, blocks, markdown, diff.ranges)
-      typed = typed.filter(({ element }) => shown.contains(element) && !isMarked(element))
-      marks.push(...typed.map(blockMark))
+      typed = typed.filter(({ element }) => shown.contains(element))
+      marks.push(...typed.filter(({ element }) => !isMarked(element)).map(blockMark))
       sendLayout(shown, blocks)
       observeBlocks()
     }
@@ -195,37 +227,54 @@ export function initDiffMarks(getMarkdown: () => string) {
   const isMarked = (element: HTMLElement) =>
     marks.some(({ type, block }) => type === 'block' && block?.element.contains(element))
   let typedTimer: number
-  /** Marks at once the block where one types. What is really changed is known after a pause. */
-  const markTyped = () => {
+  /** The block where the caret is */
+  const findTyped = (): HTMLElement | undefined => {
     const node = getSelection().focusNode
     if (!diff || shown === sv.element || !shown?.contains(node) || node === shown) return
-    clearTimeout(typedTimer)
-    // Nothing is received when the text is as before in the end
-    typedTimer = window.setTimeout(() => {
-      typed = []
-      refreshNow()
-    }, typedDelay)
     const parent = node instanceof Element ? node : node.parentElement
     let element: Element = parent.closest('tr, li') || parent.closest('p, h1, h2, h3, h4, h5, h6')
     if (!shown.contains(element)) {
       element = parent
       while (element.parentElement !== shown) element = element.parentElement
     }
-    if (isMarked(element as HTMLElement)) return
-    const [block] = track([element as HTMLElement], shown)
+    return element as HTMLElement
+  }
+  /** The block that is about to change, and its words */
+  let before: { element: HTMLElement; words: Word[] } | undefined
+  const readBefore = () => {
+    const element = findTyped()
+    before = element && !typed.some((block) => block.element === element)
+      ? { element, words: readWords(element) }
+      : undefined
+  }
+  /** Marks at once the block where one types. What is really changed is known after a pause. */
+  const markTyped = () => {
+    const element = findTyped()
+    if (!element) return
+    clearTimeout(typedTimer)
+    // Nothing is received when the text is as before in the end
+    typedTimer = window.setTimeout(() => {
+      typed = []
+      refreshNow()
+    }, typedDelay)
+    if (typed.some((block) => block.element === element)) return
+    const block = { ...track([element], shown)[0], words: before?.words }
     typed.push(block)
-    marks.push(blockMark(block))
+    if (!isMarked(element)) marks.push(blockMark(block))
     drawLater()
   }
 
   const mutations = new MutationObserver(() => {
     // Before the screen is drawn: otherwise the marks and the spaces would blink at each key
     followBlocks()
-    if (shown && shown !== sv.element) follow(marks.flatMap(({ block }) => block || []), shown)
+    version++
+    if (shown && shown !== sv.element) follow([...new Set([...typed, ...marks.flatMap(({ block }) => block || [])])], shown)
     refreshLater()
   })
   for (const view of [ir.element, wysiwyg.element]) {
     mutations.observe(view, { childList: true, subtree: true, characterData: true })
+    // Before Vditor renders the block again
+    view.addEventListener('beforeinput', readBefore)
     view.addEventListener('input', markTyped)
   }
   // A diagram or an image that is loaded, a section that is opened...
@@ -258,7 +307,10 @@ export function initDiffMarks(getMarkdown: () => string) {
     clearTimeout(typedTimer)
     typed = []
     mutations.disconnect()
-    for (const view of [ir.element, wysiwyg.element]) view.removeEventListener('input', markTyped)
+    for (const view of [ir.element, wysiwyg.element]) {
+      view.removeEventListener('beforeinput', readBefore)
+      view.removeEventListener('input', markTyped)
+    }
     sizes.disconnect()
     sv.element.removeEventListener('input', refreshLater)
     document.removeEventListener('scroll', drawLater, true)

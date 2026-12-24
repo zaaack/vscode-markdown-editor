@@ -25,6 +25,7 @@
 **Working with VS Code**
 - Changes are synced between the text editor and the markdown editor
 - Scrolls together with the text and diff views of the same file, and with the markdown previews as long as one of these views is visible
+- Diff view: shows the changes in the rendered text, side by side, see [below](#6-diff-view)
 - Line numbers in all modes
 - Sticky scroll: the headings of the current section stay at the top, in the instant rendering and WYSIWYG modes
 - Opens `.md`, `.markdown` and `.mdc` files
@@ -68,6 +69,25 @@ For more usage please see [vditor](https://github.com/Vanessa219/vditor).
 - click `Open With...`
 - select `Markdown Editor` to open temporary
 - or click `Configure default editor...` and select `Markdown Editor` to set it as default
+
+### 6. Diff view
+
+- open the diff of a markdown file, from the Source Control view for example
+- click `Reopen Editor With...` in the menu of the tab, or type it in the command palette
+- select `Markdown Editor`, the one with a toolbar (`Markdown Preview` is the preview of VS Code)
+
+Both versions are shown side by side, in the same mode, and scroll together. When the right side is the file itself, it can be edited, and the colors follow what you type. The older version is read-only.
+
+| What you see | What it means |
+| --- | --- |
+| Pale background with colored words | Only these words changed |
+| Full background | The block was added, removed, or nearly all rewritten |
+| Pale background only | Words are only in the other side |
+| Yellow dashes in the left margin | A part of the change is not visible in the text: url of a link, color, bold... |
+| Yellow dashes across the page | Something changed here that is not shown, such as a comment |
+| Hatched area | The other side has something here |
+
+In the split view, whole lines are colored, and there are no hatched areas.
 
 ## Settings
 

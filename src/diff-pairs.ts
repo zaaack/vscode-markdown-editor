@@ -6,7 +6,8 @@
 
 import * as vscode from 'vscode'
 import { alignSides, Layout } from './diff-align'
-import { Change, diffLines, rangesOf, Side, translateLine } from './line-diff'
+import { Change, diffLines, linesOf, rangesOf, Side, translateLine } from './line-diff'
+import { diffWords } from './word-diff'
 
 /** After an edit, for the side that changed to be measured again */
 const measureTime = 250
@@ -27,7 +28,11 @@ export class DiffEditor {
   private _other: DiffEditor | undefined
   private _side: Side = 'modified'
   private _changes: Change[] = []
+  /** The words of each change, where only a part of them differs */
+  private _words: ReturnType<typeof diffWords>[] = []
   private _layout: Layout | undefined
+  /** How this side shows the text, unless it is read-only */
+  private _mode: string | undefined
   /** What the webview has, to only send what changes */
   private _sentSpaces: string | undefined
   private _timer: NodeJS.Timeout | undefined
@@ -81,8 +86,20 @@ export class DiffEditor {
     }
   }
 
+  /** The user chose how this side shows the text: the other one follows. */
+  setMode(mode: string) {
+    this._mode = mode
+    this._other?._followMode()
+  }
+
+  private _followMode() {
+    const mode = this._other?._mode
+    if (mode) this._panel.webview.postMessage({ command: 'set-mode', mode })
+  }
+
   /** The webview is ready: it did not get what was sent before. */
   start() {
+    this._followMode()
     this._layout = undefined
     this._sentSpaces = undefined
     this.sendChanges()
@@ -92,7 +109,12 @@ export class DiffEditor {
     this._panel.webview.postMessage({
       command: 'diff',
       side: this._side,
-      ranges: this._other ? rangesOf(this._changes, this._side) : undefined,
+      ranges: this._other
+        ? rangesOf(this._changes, this._side).map((range, i) => {
+          const words = this._words[i]?.[this._side]
+          return words ? { ...range, words } : range
+        })
+        : undefined,
     })
   }
 
@@ -125,6 +147,8 @@ export class DiffEditor {
       this._channel = editor._channel = `vmd-diff-${Date.now()}-${++channelCount}`
       this._side = isOriginal ? 'original' : 'modified'
       editor._side = isOriginal ? 'modified' : 'original'
+      this._followMode()
+      editor._followMode()
       this._compare()
       // Two diffs of the same file
       orphan?._findOther()
@@ -140,7 +164,10 @@ export class DiffEditor {
   private _compare() {
     const other = this._other!
     const [original, modified] = this._side === 'original' ? [this, other] : [other, this]
-    this._changes = other._changes = diffLines(original._document.getText(), modified._document.getText())
+    const [a, b] = [original._document.getText(), modified._document.getText()]
+    this._changes = other._changes = diffLines(a, b)
+    const [aLines, bLines] = [linesOf(a), linesOf(b)]
+    this._words = other._words = this._changes.map((change) => diffWords(aLines, bLines, change))
     this.sendChanges()
     other.sendChanges()
     clearTimeout(this._timer)
@@ -171,6 +198,7 @@ export class DiffEditor {
     this._other = undefined
     this._sentSpaces = undefined
     this._changes = []
+    this._words = []
     this.sendChanges()
   }
 

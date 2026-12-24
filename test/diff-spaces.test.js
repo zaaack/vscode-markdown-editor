@@ -208,6 +208,16 @@ describe('webview', options, () => {
     await checkAligned(['one', 'two'])
   }))
 
+  test('both sides change of mode together, and stay aligned', inDiff(...cases['paragraph added'].slice(0, 2), async ({ original, modified, settle, checkAligned }) => {
+    const modes = () => Promise.all([original, modified].map(({ page }) => page.evaluate(() => window.vditor.vditor.currentMode)))
+    for (const mode of ['ir', 'wysiwyg', 'sv', 'ir']) {
+      await modified.editor.switchTo(mode)
+      await settle()
+      assert.deepEqual(await modes(), [mode, mode])
+      if (mode !== 'sv') await checkAligned([])
+    }
+  }))
+
   test('the spaces follow the size of the window', inDiff(...cases['longer paragraph'].slice(0, 2), async ({ original, modified, settle, checkAligned }) => {
     const [before] = await spacesOf(original)
     for (const { page } of [original, modified]) await page.setViewportSize({ width: 450, height: 400 })
