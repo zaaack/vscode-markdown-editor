@@ -228,7 +228,12 @@ describe('webview', options, () => {
     await settle(editor)
   }
   const isAtTop = async (editor, name, message = name) => {
-    const distance = await distanceOf(editor, name)
+    let distance = await distanceOf(editor, name)
+    // The editor corrects its place while the blocks above change of height, for 2 seconds
+    for (let i = 0; i < 20 && Math.abs(distance) >= 3; i++) {
+      await editor.page.waitForTimeout(100)
+      distance = await distanceOf(editor, name)
+    }
     assert.ok(Math.abs(distance) < 3, `${message}: ${distance}px from the top`)
   }
 
