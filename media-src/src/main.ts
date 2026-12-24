@@ -15,9 +15,17 @@ import Vditor from 'vditor'
 import { format } from 'date-fns'
 import 'vditor/dist/index.css'
 import { t, lang } from './lang'
+import { previewActions } from './vditor-texts'
 import { toolbar } from './toolbar'
 import { fixTableIr } from './fix-table-ir'
+import { fixMarkdown, setMarkdown } from './fix-markdown'
+import { fixUndo } from './fix-undo'
+import { editInlineHtml } from './inline-html'
+import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
+import { initLineNumbers } from './line-numbers'
+import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
+import { followTextView, sendLine } from './text-view-sync'
 import './main.css'
 
 // Set to true only for local debugging of scroll-position persistence; verbose and
@@ -28,20 +36,10 @@ function scrollLog(...args: any[]) {
   console.log('[vmd-scroll]', ...args)
 }
 
+/** The element that scrolls in the current mode: the other ones are hidden, and stay at 0. */
 function getScrollEl(): HTMLElement | null {
-  // The actual scrollable container isn't always the same node (depends on toolbar
-  // pin state / layout), so pick whichever candidate is really overflowing instead of
-  // hardcoding one selector.
-  const candidates = [
-    '.vditor-ir .vditor-reset',
-    '.vditor-ir',
-    '.vditor-content',
-    '.vditor-reset',
-  ]
-    .map((sel) => document.querySelector<HTMLElement>(sel))
-    .filter(Boolean) as HTMLElement[]
-  const overflowing = candidates.find((el) => el.scrollHeight - el.clientHeight > 10)
-  return overflowing || candidates[0] || null
+  const editor = window.vditor?.vditor
+  return editor?.[editor.currentMode]?.element || null
 }
 
 // Reports the current scroll position to the extension host so it can be restored
@@ -102,7 +100,7 @@ function restoreScrollPosition(scrollTop: number) {
 
   const apply = () => {
     if (userScrolled || done) return
-    el.scrollTop = scrollTop
+    setScrollTop(el, scrollTop)
     vmdRestoreState.lastApplied = scrollTop
   }
 
@@ -209,6 +207,34 @@ function fixClickPastLineEnd(e: MouseEvent) {
 // own edits so they never reset the editor (setValue throws the caret to line 1).
 let lastSentContent: string | null = null
 
+// Vditor reformats the text a little (blank lines, `~~~`...) when it loads a file or changes of
+// mode, but the file only changes with the first edit: until then, the line numbers of the
+// blocks are those of the text that was loaded. `value` is what Vditor made of it.
+let loaded: { content: string; value?: string } | null = null
+
+function loadMarkdown(content: string, clearUndo = false) {
+  setMarkdown(content, clearUndo)
+  loaded = { content, value: vditor.getValue() }
+}
+
+/** The text of the file, with the changes that are about to be sent. */
+function getFileMarkdown(): string {
+  const value = vditor.getValue()
+  if (!loaded) return value
+  loaded.value ??= value
+  return value === loaded.value ? loaded.content : value
+}
+
+function keepLoadedBetweenModes() {
+  vditor.vditor.toolbar.element.addEventListener('click', (event) => {
+    if (!(event.target as Element).closest('button[data-mode]')) return
+    if (!loaded || vditor.getValue() !== loaded.value) return
+    // Read again as soon as the mode has changed
+    loaded.value = undefined
+    setTimeout(getFileMarkdown)
+  }, true)
+}
+
 function getIrEl(): HTMLElement | null {
   return document.querySelector<HTMLElement>('.vditor-ir .vditor-reset')
 }
@@ -264,13 +290,13 @@ function applyExternalContent(content: string) {
   const caret = root ? saveCaretOffset(root) : null
   const scrollEl = getScrollEl()
   const scrollTop = scrollEl ? scrollEl.scrollTop : 0
-  vditor.setValue(content)
+  loadMarkdown(content)
   lastSentContent = content
   const newRoot = getIrEl()
   if (newRoot && caret !== null) {
     restoreCaretOffset(newRoot, caret)
   }
-  if (scrollEl) scrollEl.scrollTop = scrollTop
+  if (scrollEl) setScrollTop(scrollEl, scrollTop)
 }
 
 function initVditor(msg) {
@@ -286,11 +312,16 @@ function initVditor(msg) {
   let defaultOptions: any = {}
   defaultOptions = merge(defaultOptions, msg.options, {
     preview: {
+      // Otherwise Vditor rewrites `> [!NOTE]` as `> [!NOTE] ✏️ Note` in the file
+      markdown: { callout: false },
       math: {
         inlineDigit: true,
       }
     }
   })
+  // After the merge, which would keep the end of a longer list saved earlier
+  defaultOptions.preview.actions = previewActions
+  const { showLineNumbers = true } = defaultOptions
   // Apply theme from VS Code AFTER merge so it takes precedence over stored options
   if (msg.theme === 'dark') {
     defaultOptions.theme = 'dark'
@@ -310,13 +341,22 @@ function initVditor(msg) {
     height: '100%',
     minHeight: '100%',
     lang,
-    value: msg.content,
+    // The document is loaded in after(), once the converter is fixed
+    value: '',
     mode: 'ir',
     cache: { enable: false },
-    toolbar,
+    toolbar: toolbar.filter(({ name }) => showLineNumbers || name !== 'line-numbers'),
     toolbarConfig: { pin: true },
     ...defaultOptions,
     after() {
+      fixMarkdown()
+      fixUndo()
+      handleColorKeys()
+      editInlineHtml()
+      syncScroll()
+      loadMarkdown(msg.content, true)
+      keepLoadedBetweenModes()
+      initLineNumbers(showLineNumbers, getFileMarkdown)
       fixDarkTheme()
       handleToolbarClick()
       fixTableIr()
@@ -331,7 +371,11 @@ function initVditor(msg) {
         ;(window as any).__vmdClickFix = true
         document.addEventListener('mouseup', fixClickPastLineEnd)
       }
-      restoreScrollPosition(msg.scrollTop)
+      // A text view of the file is on the screen: start on the same line
+      const isFollowing = msg.line !== undefined
+      if (isFollowing) followTextView(msg.line, getFileMarkdown)
+      else restoreScrollPosition(msg.scrollTop)
+      placeSourceCaret(isFollowing ? getScrollEl().scrollTop : msg.scrollTop)
       // Reveal the editor (see main.css) only once Vditor's own DOM/CSS has fully
       // settled and the saved scroll position has already been applied, so the very
       // first thing the user ever sees is the final state - never an intermediate,
@@ -341,6 +385,7 @@ function initVditor(msg) {
       })
     },
     input() {
+      loaded = null
       inputTimer && clearTimeout(inputTimer)
       inputTimer = setTimeout(() => {
         lastSentContent = vditor.getValue()
@@ -395,6 +440,14 @@ window.addEventListener('message', (e) => {
       } else {
         applyExternalContent(msg.content)
       }
+      break
+    }
+    case 'show-line': {
+      followTextView(msg.line, getFileMarkdown)
+      break
+    }
+    case 'get-line': {
+      sendLine(getFileMarkdown)
       break
     }
     case 'focus': {
