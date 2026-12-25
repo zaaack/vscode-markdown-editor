@@ -10,7 +10,10 @@ import { drawnWords, FoundWords, findWords, readWords, Word } from './diff-words
 import { follow, track, Tracked } from './find-again'
 import { foldedTitleIn, foldedTitleOf, foldSection, listenToFolds, listSections } from './html-sections'
 import { BlockMatch, matchBlocks, matchRawBlocks } from './match-blocks'
-import { closeOthers, listSourceBlocks, openAttributes, openBlockOf, openOnly } from './open-blocks'
+import {
+  closeOthers, closeSourcesLeftOpen, isBeingEdited, isInline, listSourceBlocks, openAttributes, openBlockOf, openOnly,
+  sourceTextOf,
+} from './open-blocks'
 import { pauseAfterKey } from './pace'
 import { sourcePoints } from './split-scroll'
 import { scrollTopFor } from './sticky-headings'
@@ -51,17 +54,22 @@ interface Mark {
 interface SharedPlace {
   /** The change where it is, or the last one before it (-1 if there is none) */
   change: number
-  /** In a change: its place among the `count` similar ones of this change */
-  index?: number
-  count?: number
-  /** After a change: how many lines after it */
-  offset?: number
+  /** How many lines after the end of this change, or after its start when it is inside */
+  offset: number
+  inLine: Rank
+  /** When it is inside the change, which has `lineCount` lines */
+  inside?: { lineCount: number; rank: Rank }
+}
+/** The place of a section or a block among `count` similar ones */
+interface Rank {
+  index: number
+  count: number
 }
 /** What the user did in a side, that the other one does too */
 type Opening = { step: number } & (
   | { command: 'fold'; isOpen: boolean; title: string; place: SharedPlace }
   /** The block whose source is shown, if there is one */
-  | { command: 'open-block'; kind?: string; place?: SharedPlace }
+  | { command: 'open-block'; kind?: string; source?: string; place?: SharedPlace; isAgain: boolean }
 )
 
 const refreshDelay = 150
@@ -360,23 +368,31 @@ export function initDiffMarks(getMarkdown: () => string) {
   }
   const sharePlace = <T extends Line>(all: T[], found: T): SharedPlace => {
     const { line } = found
+    const rankIn = (similar: T[]) => ({ index: similar.indexOf(found), count: similar.length })
+    const inLine = rankIn(all.filter((other) => other.line === line))
     const change = diff.ranges.findIndex(({ start, end }) => line >= start && line < end)
     if (change >= 0) {
-      const inChange = linesIn(all, change)
-      return { change, index: inChange.indexOf(found), count: inChange.length }
+      const { start, end } = diff.ranges[change]
+      return { change, offset: line - start, inLine, inside: { lineCount: end - start, rank: rankIn(linesIn(all, change)) } }
     }
     const before = diff.ranges.findLastIndex(({ end }) => end <= line)
-    return { change: before, offset: line - (diff.ranges[before]?.end ?? 0) }
+    return { change: before, offset: line - (diff.ranges[before]?.end ?? 0), inLine }
   }
-  const findShared = <T extends Line>(all: T[], { change, index, count, offset }: SharedPlace): T | undefined => {
+  /** `isSame` is for when the other side does not have as many similar ones. */
+  const findShared = <T extends Line>(all: T[], place: SharedPlace, isSame = (_: T) => false): T | undefined => {
+    const { change, offset, inLine, inside } = place
     // The two sides may not have the same changes yet
     if (change >= diff.ranges.length) return
-    if (offset !== undefined) {
-      const line = (diff.ranges[change]?.end ?? 0) + offset
-      return all.find((other) => other.line === line)
+    const findIn = (similar: T[], { index, count }: Rank) => {
+      if (similar.length === count) return similar[index]
+      const same = similar.filter(isSame)
+      return same.length === 1 ? same[0] : undefined
     }
-    const inChange = linesIn(all, change)
-    return inChange.length === count ? inChange[index] : undefined
+    const { start, end } = diff.ranges[change] ?? { start: 0, end: 0 }
+    const findAt = (line: number) => findIn(all.filter((other) => other.line === line), inLine)
+    if (!inside) return findAt(end + offset)
+    // With as many lines, each one is most often the new version of the same one
+    return (end - start === inside.lineCount && findAt(start + offset)) || findIn(linesIn(all, change), inside.rank)
   }
 
   /** Whether the other side waits for what is measured here */
@@ -410,31 +426,43 @@ export function initDiffMarks(getMarkdown: () => string) {
   })
   const findSection = (title: string, place: SharedPlace) => {
     const all = sectionLines()
-    const isInChange = place.offset === undefined && place.change < diff.ranges.length
+    const isInChange = !!place.inside && place.change < diff.ranges.length
     // Its title may be what changed
     return (isInChange && linesIn(all, place.change).find((other) => other.title === title)) || findShared(all, place)
   }
 
-  /** The blocks that have a source to show, with their lines in the file */
+  const kindOf = (block: HTMLElement) => isInline(block) ? 'inline' : block.dataset.type
+  /** The blocks that have a source to show, with their lines in the file: for a formula, the one of its text */
   const sourceLines = (kind: string) => {
     const lines = new Map(readContent().blocks.map(({ element, line }) => [element, line]))
-    return listSourceBlocks(shown).flatMap((element) =>
-      element.dataset.type === kind && lines.has(element) ? { element, line: lines.get(element) } : [])
+    return listSourceBlocks(shown).flatMap((element) => {
+      if (kindOf(element) !== kind) return []
+      let block = element
+      if (kind === 'inline') while (block !== shown && !lines.has(block)) block = block.parentElement
+      return lines.has(block) ? { element, line: lines.get(block) } : []
+    })
   }
   /** The block that is open in this side */
   let opened: HTMLElement | undefined
   /** Whether it was opened by the user in this side */
   let isLeader = false
-  const tellOpened = () => {
-    const kind = opened?.dataset.type
+  /** `isAgain`: the changes are not the same any more, but the same block is open. */
+  const tellOpened = (isAgain = false) => {
+    const kind = opened && kindOf(opened)
     const all = opened ? sourceLines(kind) : []
     const found = all.find(({ element }) => element === opened)
-    tell({ command: 'open-block', step: nextStep(), ...(found && { kind, place: sharePlace(all, found) }) })
+    tell({
+      command: 'open-block',
+      step: nextStep(),
+      isAgain,
+      ...(found && { kind, source: sourceTextOf(opened), place: sharePlace(all, found) }),
+    })
   }
   const checkOpened = () => {
     if (!canOpen()) return
     const block = openBlockOf(shown)
-    if (block === opened) return
+    closeSourcesLeftOpen(shown, block)
+    if (block === opened || (!block && opened && isBeingEdited(opened))) return
     if (!block && shown.contains(opened) && !document.hasFocus()) {
       // Vditor closes it when the editor loses the focus: the text would move under the mouse, in both sides
       openOnly(shown, opened)
@@ -454,11 +482,14 @@ export function initDiffMarks(getMarkdown: () => string) {
       const found = findSection(opening.title, opening.place)
       if (found) foldSection(found.section, opening.isOpen)
     } else {
-      const { kind, place } = opening
+      const { kind, place, source, isAgain } = opening
+      const found = place && findShared(sourceLines(kind), place, ({ element }) => sourceTextOf(element) === source)
       isLeader = false
-      // Set first: it was not opened here
-      opened = place && findShared(sourceLines(kind), place)?.element
-      openOnly(shown, opened)
+      if (found || !isAgain) {
+        // Set first: it was not opened here
+        opened = found?.element
+        openOnly(shown, opened)
+      }
     }
     measureSoon()
   }
@@ -590,7 +621,7 @@ export function initDiffMarks(getMarkdown: () => string) {
   refreshNow = () => {
     refresh()
     // The changes may not have been those of the other side when it was opened
-    if (isLeader && canOpen()) tellOpened()
+    if (isLeader && canOpen()) tellOpened(true)
     drawLater()
   }
   drawNow = drawLater

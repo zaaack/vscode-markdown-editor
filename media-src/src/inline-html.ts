@@ -221,7 +221,8 @@ export function removeInlineHtml(html: string): string {
 /** Attributes and classes that only tell what is shown, and the style of a source that is shown or hidden */
 const stateInHtml = new RegExp(
   ` (?:${[shownAttribute, alertAttribute, editedAlertAttribute, ...stateAttributes].join('|')})="[^"]*"` +
-    '| vditor-ir__node--(?:expand|hidden)|(?<=<pre class="vditor-wysiwyg__pre") style="(?:display: ?(?:none|block);?)?"',
+    '| vditor-ir__node--(?:expand|hidden)|(?<=<pre class="vditor-wysiwyg__pre"|<code data-type="(?:math-inline|html-entity)")' +
+    ' style="(?:display: ?(?:none|block|inline-block);?)?"',
   'g'
 )
 /** Only in the tags: the text may have the same words */

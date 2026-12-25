@@ -1,6 +1,8 @@
 /**
  * Keeps the editor and the text views of the same file on the same line. The text views are also
- * a relay: the markdown previews follow them, and move them when they are scrolled.
+ * a relay: the markdown previews follow them, and move them when they are scrolled. VS Code has
+ * no API for the previews to follow the editor itself.
+ * See https://github.com/microsoft/vscode/issues/354842
  */
 
 import * as vscode from 'vscode'

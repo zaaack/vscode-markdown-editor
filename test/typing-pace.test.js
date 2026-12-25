@@ -61,7 +61,7 @@ describe('webview', options, () => {
     assert.ok(second < first / 2, `${first} ms, then ${second} ms`)
   }))
 
-  test('opening a block or folding a section does not convert the text again', inBoth(`<details>\n<summary>title</summary>\n\ninside\n\n</details>\n\n\`\`\`js\ncode\n\`\`\`\n\n${big}`, async (editor) => {
+  test('opening a block or folding a section does not convert the text again', inBoth(`<details>\n<summary>title</summary>\n\ninside\n\n</details>\n\n\`\`\`js\ncode\n\`\`\`\n\na $x$ formula\n\n${big}`, async (editor) => {
     const time = () => editor.page.evaluate(() => {
       const start = performance.now()
       const text = window.vditor.getValue()
@@ -72,7 +72,7 @@ describe('webview', options, () => {
     await editor.page.waitForTimeout(100)
     await editor.page.evaluate(() => window.vditor.vditor[window.vditor.vditor.currentMode].element.querySelectorAll('p')[5].append('new'))
     const [first, text] = await time()
-    for (const target of ['[data-html-part="head"]', '[data-type="code-block"] > pre:last-of-type']) {
+    for (const target of ['[data-html-part="head"]', '[data-type="code-block"] > pre:last-of-type', 'p .katex']) {
       await editor.page.locator(target).locator('visible=true').first().click()
       await editor.page.waitForTimeout(100)
       const [next, same] = await time()

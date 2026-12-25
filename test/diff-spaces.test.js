@@ -677,6 +677,129 @@ describe('blocks whose source is shown', options, () => {
   }
 })
 
+describe('formulas inside a text', options, () => {
+  const table = (...rows) => lines('| a | b |', '| - | - |', ...rows, '')
+  const older = lines('start', '',
+    table('| $a_1$ | some words and $a_2$ |', '| old | $b_1$ $b_2$ |', '| $c_1$ | gone $c_2$ |'),
+    'text $d_1$ and **bold $d_2$** $d_1$', '', '## title $e_1$', '', '- item $f_1$', '', 'end', '')
+  const newer = lines('start', '', 'added $g_1$', '',
+    table('| $a_1$ | some words and $a_2$ |', '| new | $b_1$ $b_2$ |', '| $c_1$ | |'),
+    'text $d_1$ and **bold $d_2$** $d_1$', '', '## title $e_1$', '', '- item $f_1$', '', 'end', '')
+  /** The formulas whose source is shown, with their place among all of them. */
+  const openOf = ({ page }) => page.evaluate(() => {
+    const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+    return [...view.querySelectorAll('code[data-type="math-inline"]')]
+      .filter((source) => source.getBoundingClientRect().width > 5)
+      .map((source) => source.textContent.replace(/\u200b/g, ''))
+  })
+  const placeOf = ({ page }, word, nth = 0) => page.evaluate(([word, nth]) => {
+    const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+    const text = (element) => element.textContent.replace(/\u200b/g, '')
+    const formula = [...view.querySelectorAll('code[data-type="math-inline"]')].filter((source) => text(source) === word)[nth]
+    const target = formula ? formula.nextElementSibling : [...view.querySelectorAll('p')].find((p) => text(p) === word)
+    target.scrollIntoView({ block: 'center' })
+    const { left, top, width, height } = target.getBoundingClientRect()
+    return { x: left + Math.min(width / 2, 20), y: top + height / 2 }
+  }, [word, nth])
+  const click = async (side, word, nth) => {
+    const { x, y } = await placeOf(side, word, nth)
+    await side.page.mouse.click(x, y)
+  }
+
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: open and close in both sides`, inDiff(older, newer, async ({ original, modified, settle, checkAligned }) => {
+      const check = async (side, word, left, right = left, nth = 0) => {
+        await click(side, word, nth)
+        await settle()
+        assert.deepEqual([await openOf(original), await openOf(modified)], [left, right], `click on ${word}`)
+        await checkAligned(['start', 'end'])
+      }
+      const texts = () => Promise.all([original, modified].map(({ editor }) => editor.markdown()))
+      const before = await texts()
+      await check(modified, 'a_2', ['a_2'])
+      // From one to another, in the same cell or not, and in a row that has changed
+      await check(modified, 'a_1', ['a_1'])
+      await check(original, 'b_2', ['b_2'])
+      await check(original, 'b_1', ['b_1'])
+      await check(modified, 'b_2', ['b_2'])
+      await check(modified, 'start', [])
+      // The other one of this row is only in a side
+      await check(modified, 'c_1', ['c_1'])
+      await check(original, 'c_2', ['c_2'], [])
+      await check(modified, 'g_1', [], ['g_1'])
+      await check(original, 'd_1', ['d_1'])
+      await check(original, 'end', [])
+      await check(modified, 'd_2', ['d_2'])
+      await check(modified, 'e_1', ['e_1'])
+      await check(original, 'f_1', ['f_1'])
+      await check(original, 'd_1', ['d_1'], ['d_1'], 1)
+      assert.ok(await modified.page.evaluate(() => {
+        const all = [...window.vditor.vditor[window.vditor.vditor.currentMode].element.querySelectorAll('code[data-type="math-inline"]')]
+          .filter((source) => source.textContent.includes('d_1'))
+        return all[1].getBoundingClientRect().width > 5
+      }), 'the second one')
+      await check(modified, 'end', [])
+      assert.deepEqual(await texts(), before)
+    }, { mode }))
+
+    test(`${mode}: stay open in the other side while typing`, inDiff(older, newer, async ({ original, modified, settle, checkAligned }) => {
+      for (const word of ['a_2', 'd_1']) {
+        await click(modified, word)
+        await settle()
+        await modified.editor.placeCaretAfter(word)
+        await modified.editor.type('+x')
+        // Vditor waits before it sends the text
+        await modified.page.waitForFunction((word) => window.sent.some(({ command, content }) => command === 'edit' && content.includes(`${word}+x`)), word)
+        await settle()
+        assert.deepEqual([await openOf(original), await openOf(modified)], [[word], [`${word}+x`]])
+        await checkAligned(['start', 'end'])
+      }
+      const typed = newer.replace('$a_2$', '$a_2+x$').replace('$d_1$', '$d_1+x$')
+      assert.equal((await modified.editor.markdown()).replace(/ +/g, ' ').replace(/-+/g, '-'), typed.replace(/-+/g, '-'))
+    }, { mode }))
+
+    test(`${mode}: are not opened by what is deleted beside them`, inDiff(older, newer, async ({ original, modified, settle }) => {
+      const sent = () => modified.page.evaluate(() => window.sent.filter(({ command }) => command === 'open-block').length)
+      await modified.editor.placeCaretAfter('text')
+      await settle()
+      const before = await sent()
+      await modified.page.keyboard.press('Backspace')
+      await settle()
+      assert.deepEqual([await openOf(original), await openOf(modified)], [[], []])
+      assert.equal(await sent(), before)
+      assert.match(await modified.editor.markdown(), /^tex \$d_1\$ and \*\*bold \$d_2\$\*\* \$d_1\$$/m)
+    }, { mode }))
+  }
+})
+
+describe('sources that Vditor leaves open', options, () => {
+  const text = lines('start', '', '```js', 'code = 1', '```', '', 'with $a^2$ and $b^2$', '', '| a      | b |', '| ------ | - |', '| &copy; | c |', '', 'end', '')
+  const openOf = ({ page }) => page.evaluate(() =>
+    [...window.vditor.vditor.wysiwyg.element.querySelectorAll('.vditor-wysiwyg__block > :first-child')]
+      .filter((source) => source.getBoundingClientRect().width > 5)
+      .map((source) => source.textContent.replace(/\u200b/g, '').trim()))
+  const click = async ({ page }, word) => {
+    const { x, y } = await page.evaluate((word) => {
+      const { element } = window.vditor.vditor.wysiwyg
+      const source = [...element.querySelectorAll('.vditor-wysiwyg__block > :first-child')].find((source) => source.textContent.includes(word))
+      const target = source ? source.nextElementSibling : [...element.querySelectorAll('p')].find((p) => p.textContent === word)
+      const { left, top, width, height } = target.getBoundingClientRect()
+      return { x: left + Math.min(width / 2, 20), y: top + height / 2 }
+    }, word)
+    await page.mouse.click(x, y)
+  }
+  test('wysiwyg: only the last one stays open, in both sides', inDiff(text, 'added\n\n' + text, async ({ original, modified, settle, checkAligned }) => {
+    for (const word of ['code = 1', 'a^2', 'b^2', '&copy;', 'a^2', 'code = 1', 'end']) {
+      await click(modified, word)
+      await settle()
+      const expected = word === 'end' ? [] : [word]
+      assert.deepEqual([await openOf(original), await openOf(modified)], [expected, expected], `click on ${word}`)
+      await checkAligned(['start', 'end'])
+    }
+    assert.equal(await modified.editor.markdown(), 'added\n\n' + text)
+  }, { mode: 'wysiwyg' }))
+})
+
 describe('footnotes', options, () => {
   const older = lines('text[^1] and[^long]', '', '[^1]: Short note.', '', '[^long]: Other note.', '', 'end', '')
   const versions = {
