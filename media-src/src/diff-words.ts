@@ -129,15 +129,45 @@ export function findWords(block: HTMLElement, words: Word[], isTyped: boolean): 
   return { changed, added }
 }
 
+/** Sources that are hidden, except when they are open: what they give is shown after them */
+const sourceSelector = 'code[data-type="math-inline"], code[data-type="html-entity"], [data-type="math-block"] > pre'
+
+/** The formula or the character that is shown instead of `element`, if it is in a source that is hidden. */
+function resultOf(element: Element): Element | undefined {
+  const source = element.closest(sourceSelector)
+  const result = source?.nextElementSibling
+  if (!result?.matches(previewSelector)) return
+  const { width, height } = source.getBoundingClientRect()
+  return width < 1 || height < 1 ? result : undefined
+}
+
+/** Where a formula is, line by line: its parts do not have the same height. */
+function linesOfResult(result: Element): Place[] {
+  const parts = result.querySelectorAll('.katex-html > .base')
+  if (!parts.length) return [...result.getClientRects()]
+  const lines: Place[] = []
+  for (const part of parts) {
+    const { top, bottom, left, right } = part.getBoundingClientRect()
+    const line = lines[lines.length - 1]
+    if (line && left > line.right - 1) {
+      Object.assign(line, { top: Math.min(line.top, top), bottom: Math.max(line.bottom, bottom), right })
+    } else lines.push({ top, bottom, left, right })
+  }
+  return lines
+}
+
 /** The part of `range` that is on the screen: syntax may be hidden, and long tables and code scroll. */
 function placesOf(range: Range): Place[] {
   // The type of an alert is not shown, but its title tells it
   const title = alertTitleOf(range.startContainer, range.startOffset)
   if (title) return [title]
-  const parent = range.startContainer.parentElement
+  const source = range.startContainer.parentElement
+  const result = source && resultOf(source)
+  const shown = result || source
   const clips = ['.vditor-ir__marker', 'table', 'pre:not(.vditor-reset)']
-    .flatMap((selector) => parent?.closest(selector)?.getBoundingClientRect() || [])
-  return [...range.getClientRects()].flatMap(({ top, bottom, left, right }) => {
+    .flatMap((selector) => shown?.closest(selector)?.getBoundingClientRect() || [])
+  const places: Place[] = result ? linesOfResult(result) : [...range.getClientRects()]
+  return places.flatMap(({ top, bottom, left, right }) => {
     for (const clip of clips) {
       left = Math.max(left, clip.left)
       right = Math.min(right, clip.right)

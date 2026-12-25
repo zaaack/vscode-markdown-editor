@@ -182,6 +182,48 @@ describe('webview', options, () => {
       assert.equal(await editor.markdown(), lines(newComment, '', 'end', ''))
     }))
 
+    // What is shown in place of a source that has changed, then this source once it is open
+    const rendered = {
+      formula: ['one two $a + n$ three', 'one two $a + m$ three', '.katex-html', ['m']],
+      'formula in a table': [
+        '| a         | b             |\n| --------- | ------------- |\n| one $x+1$ | two $n^2 + 1$ |',
+        '| a         | b             |\n| --------- | ------------- |\n| one $x+1$ | two $m^2 + 1$ |', 'td:last-child .katex-html', ['m'],
+      ],
+      'formula of its own': ['$$\na + n\n$$', '$$\na + m\n$$', '.katex-html', ['m']],
+      'formula that is new': ['one two three', 'one two $m$ three', '.katex-html', ['m']],
+      entity: ['one two &copy; three', 'one two &reg; three', '[data-type="html-entity"] > :last-child', ['reg']],
+    }
+    for (const [name, [original, modified, target, words]] of Object.entries(rendered)) {
+      const [a, b] = [original, modified].map((text) => lines(text, '', 'end', ''))
+      test(`${mode}: what replaces a source that has changed: ${name}`, inEditor(b, async (editor) => {
+        await editor.switchTo(mode)
+        await editor.page.waitForTimeout(500)
+        const text = await editor.markdown()
+        await send(editor, a, b)
+        const { marks, place } = await editor.page.evaluate((target) => {
+          const rectOf = (element) => {
+            const { left, top, right, bottom } = element.getBoundingClientRect()
+            return [left, top, right, bottom]
+          }
+          const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+          const shown = element.querySelector(target)
+          const parts = [...shown.querySelectorAll('.base')].map(rectOf)
+          const place = parts.length
+            ? [0, 1, 2, 3].map((side) => Math[side < 2 ? 'min' : 'max'](...parts.map((part) => part[side])))
+            : rectOf(shown)
+          return { marks: [...document.querySelectorAll('.vmd-diff-marks > .vmd-diff-word')].map(rectOf), place }
+        }, target)
+        assert.equal(marks.length, 1)
+        assert.ok(marks[0].every((side, i) => Math.abs(side - place[i]) < 2), `${marks[0]} / ${place}`)
+        assert.deepEqual((await look(editor)).blocks, ['pale'], 'nothing is hidden any more')
+        await editor.page.mouse.click((place[0] + place[2]) / 2, (place[1] + place[3]) / 2)
+        await editor.page.waitForTimeout(300)
+        const open = await look(editor)
+        assert.deepEqual([open.words.map((word) => word.replace(/[$&;\u200b]/g, '')).filter(Boolean), open.blocks], [words, ['pale']])
+        assert.equal(await editor.markdown(), text)
+      }))
+    }
+
     const alert = lines('> [!WARNING]', '> one two three four', '> last line', '', 'end', '')
     test(`${mode}: the older version shows the line removed in an alert`, inEditor(alert, async (editor) => {
       await editor.switchTo(mode)

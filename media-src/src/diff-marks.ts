@@ -617,6 +617,8 @@ export function initDiffMarks(getMarkdown: () => string) {
   // An image that is loaded or a section that is opened moves what is below
   document.addEventListener('load', drawLater, true)
   document.addEventListener('toggle', drawLater, true)
+  // In ir mode, the space around a source grows while it opens
+  document.addEventListener('transitionend', drawLater, true)
   window.addEventListener('resize', drawLater)
   refreshNow = () => {
     refresh()
@@ -644,6 +646,7 @@ export function initDiffMarks(getMarkdown: () => string) {
     document.removeEventListener('scroll', drawLater, true)
     document.removeEventListener('load', drawLater, true)
     document.removeEventListener('toggle', drawLater, true)
+    document.removeEventListener('transitionend', drawLater, true)
     window.removeEventListener('resize', drawLater)
     layer.remove()
   }
