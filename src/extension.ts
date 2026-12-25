@@ -744,6 +744,9 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
         case 'mode':
           diff.setMode(message.mode)
           break
+        case 'fold':
+          diff.foldOther(message.fold)
+          break
         case 'scroll':
           if (!readOnly) EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)
           if (message.isLeader) diff.scrollOtherTo(message.top, message.isRealigned)

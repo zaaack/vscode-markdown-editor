@@ -104,6 +104,13 @@ export class DiffEditor {
     this._other?._followMode()
   }
 
+  /** The user folded or unfolded the section at `fold.line`. */
+  foldOther(fold: { line: number }) {
+    if (!this._other || !Number.isFinite(fold?.line)) return
+    const line = translateLine(fold.line, this._changes, this._side)
+    this._other._panel.webview.postMessage({ command: 'fold', fold: { ...fold, line } })
+  }
+
   private _followMode() {
     const mode = this._other?._mode
     if (mode) this._panel.webview.postMessage({ command: 'set-mode', mode })

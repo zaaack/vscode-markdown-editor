@@ -6,6 +6,7 @@
 import { followBlocks, sendLayout, setSpaces, spaceInside, spacePlaces } from './diff-spaces'
 import { drawnWords, FoundWords, findWords, readWords, Word } from './diff-words'
 import { follow, track, Tracked } from './find-again'
+import { foldedTitleIn, foldedTitleOf, foldSection, listenToFolds, listSections } from './html-sections'
 import { BlockMatch, matchBlocks, matchRawBlocks } from './match-blocks'
 import { pauseAfterKey } from './pace'
 import { sourcePoints } from './split-scroll'
@@ -21,6 +22,10 @@ interface LineRange {
 interface Place {
   top: number
   bottom: number
+  /** The title of the folded section that hides the change: the place is the one of this title */
+  fold?: HTMLElement
+  /** The block is the end of this section */
+  isEnd?: boolean
 }
 interface Mark {
   /** Index of the change, the same in both sides. Undefined for what was just typed. */
@@ -39,6 +44,18 @@ interface Mark {
   found?: { words?: FoundWords; version: number }
 }
 
+/** A section that was folded or unfolded in a side */
+interface Fold {
+  isOpen: boolean
+  title: string
+  /** In the version of the side that gets it */
+  line: number
+  /** When the section is in a change: which one, and its place among the `count` sections of it */
+  change?: number
+  index?: number
+  count?: number
+}
+
 const refreshDelay = 150
 const placeHeight = 4
 /** Space left above the change where one goes */
@@ -52,11 +69,21 @@ let typed: (Tracked & { words?: Word[] })[] = []
 let refreshNow = () => {}
 let drawNow = () => {}
 let goTo = (_step: 1 | -1) => {}
+let fold = (_fold: Fold) => {}
 let stop = () => {}
 
-/** The part of a block that is not in the blocks inside it. */
-function ownPlace(element: HTMLElement) {
-  if (!element.isConnected || !element.getClientRects().length) return
+function foldPlace(head: HTMLElement): Place {
+  const { top, bottom } = head.getBoundingClientRect()
+  return { top, bottom, fold: head }
+}
+
+/** The part of a block that is not in the blocks inside it, or the title of the section that hides it. */
+function ownPlace(element: HTMLElement): Place | undefined {
+  if (!element.isConnected) return
+  if (!element.getClientRects().length) {
+    const title = foldedTitleOf(element)
+    return title && { ...foldPlace(title.head), isEnd: title.isAfter }
+  }
   const { top, bottom } = element.getBoundingClientRect()
   const nested = element.tagName === 'LI' && element.querySelector(':scope > ul, :scope > ol')
   return { top: top + spaceInside(element), bottom: nested ? nested.getBoundingClientRect().top : bottom }
@@ -78,27 +105,49 @@ function renderedMarks(root: HTMLElement, blocks: BlockMatch[], markdown: string
     const limit = blocks[i + 1]?.line ?? lines.length
     while (block.end < limit && lines[block.end].trim()) block.end++
   })
+  /** Whether `line` is under the title of a section, in the same html block: it may be folded */
+  const isInSection = (block: BlockMatch, line: number) =>
+    line < block.end && /<\/summary\s*>/i.test(lines.slice(block.line, line).join('\n'))
+  const placeIn = (element: HTMLElement, isInSection: boolean) => {
+    const place = ownPlace(element)
+    const head = place && !place.fold && isInSection && foldedTitleIn(element)
+    return head ? foldPlace(head) : place
+  }
   const marks: Mark[] = []
   ranges.forEach(({ start, end, words }, change) => {
-    const changed = blocks.filter((block) => block.line < end && block.end > start)
+    const isParagraph = ({ element }: BlockMatch) => /^(P|LI)$/.test(element.tagName)
+    // Words out of the range: those of the paragraph where a side has more lines
+    const isAround = !!words?.length && (words[0].line < start || words[words.length - 1].line >= end)
+    const around = isAround && start === end
+      ? blocks.filter((block) => isParagraph(block) && words.some(({ line }) => line >= block.line && line < block.end))
+      : []
+    const changed = around.length ? around : blocks.filter((block) => block.line < end && block.end > start)
     track(changed.map(({ element }) => element), root).forEach((block, i) => {
-      const own = words?.filter(({ line }) => line >= changed[i].line && line < changed[i].end)
-      marks.push({ type: 'block', change, block, words: own, place: () => ownPlace(block.element) })
+      const own = isAround && !isParagraph(changed[i]) ? undefined : words?.filter(({ line }) => line >= changed[i].line && line < changed[i].end)
+      const isInside = isInSection(changed[i], start)
+      marks.push({ type: 'block', change, block, words: own, place: () => placeIn(block.element, isInside) })
     })
     const isKnown = (line: number) => changed.some((block) => block.line <= line && line < block.end)
-    let isHidden = start === end
+    let isHidden = start === end && !around.length
     for (let line = start; line < end; line++) isHidden ||= !!lines[line]?.trim() && !isKnown(line)
     if (!isHidden) return
     // Nothing shows this change (comment, lines that are only in the other side...): mark its place
     const last = blocks.filter((block) => block.line < start).pop()
     const [before] = last ? track([last.element], root) : []
+    const isInside = !!last && isInSection(last, start)
+    const following = blocks.find((block) => block.line >= start)
+    const [after] = following ? track([following.element], root) : []
     marks.push({
       type: 'place',
       change,
       isMissing: start === end,
       block: before,
       place: () => {
-        const place = before && ownPlace(before.element)
+        const place = before && placeIn(before.element, isInside)
+        if (place?.fold && !place.isEnd) return place
+        // Between the title of a folded section and its content
+        const next = !place?.fold && after && ownPlace(after.element)
+        if (next && next.fold) return next
         const top = place ? place.bottom : before ? undefined : root.getBoundingClientRect().top - root.scrollTop
         return top === undefined ? undefined : { top, bottom: top + placeHeight }
       },
@@ -133,6 +182,9 @@ export function setDiff(side: string, ranges?: LineRange[]) {
   document.body.classList.toggle('vmd-in-diff', !!diff)
   refreshNow()
 }
+
+/** The user folded or unfolded a section in the other side. */
+export const followFold = (message: Fold) => fold(message)
 
 /** Shows the next change, or the previous one. After the last one, goes back to the first one. */
 export const goToChange = (step: 1 | -1) => goTo(step)
@@ -211,10 +263,17 @@ export function initDiffMarks(getMarkdown: () => string) {
       elements.push(element)
       return element
     }
+    const folds = new Set<HTMLElement>()
     const isSeen = (at: Place) => at.bottom >= rect.top && at.top <= rect.bottom
     for (const mark of marks) {
       const at = mark.place()
       if (!at || !isSeen(at)) continue
+      if (at.fold) {
+        // Once for each section, whatever changed in it
+        if (!folds.has(at.fold)) add('hidden', at)
+        folds.add(at.fold)
+        continue
+      }
       if (mark.isMissing && spaceAt(spaces, at)) continue
       const words = wordsOf(mark)
       add(mark.type, at).classList.toggle('vmd-diff-partial', !!words)
@@ -235,9 +294,13 @@ export function initDiffMarks(getMarkdown: () => string) {
     for (const { change, isMissing, place } of marks) {
       let at = change !== undefined && place()
       if (!at) continue
-      if (isMissing) at = spaceAt(spaces, at) || at
-      const { top, bottom } = places.get(change) || at
-      places.set(change, { top: Math.min(top, at.top), bottom: Math.max(bottom, at.bottom) })
+      if (isMissing && !at.fold) at = spaceAt(spaces, at) || at
+      const { top, bottom, fold } = places.get(change) || at
+      places.set(change, {
+        top: Math.min(top, at.top),
+        bottom: Math.max(bottom, at.bottom),
+        fold: fold === at.fold ? fold : undefined,
+      })
     }
     return places
   }
@@ -245,6 +308,8 @@ export function initDiffMarks(getMarkdown: () => string) {
     if (!diff || !shown?.isConnected) return
     const origin = shown.getBoundingClientRect().top - shown.scrollTop
     const targets = [...changePlaces()]
+      // The changes of a folded section are at the same place: only one stop
+      .filter(([, { fold }], i, all) => !fold || all.findIndex(([, other]) => other.fold === fold) === i)
       .map(([change, { top }]) => ({ change, top: scrollTopFor(shown, top - origin) - marginAbove }))
       .sort((a, b) => a.change - b.change)
     if (!targets.length) return
@@ -261,6 +326,47 @@ export function initDiffMarks(getMarkdown: () => string) {
     shown.scrollTop = target.top
     current = { change: target.change, top: shown.scrollTop }
     drawLater()
+  }
+  /** The sections, with their lines in the file */
+  const sectionLines = () => {
+    const blocks = findBlocks(shown, getMarkdown())
+    return listSections().flatMap(({ section, line, title }) => {
+      const block = blocks.find(({ element }) => element === section.firstBlock)
+      return block ? { section, title, line: block.line + line } : []
+    })
+  }
+  const canFold = () => diff && shown?.isConnected && shown !== sv.element
+  const sectionsIn = (all: ReturnType<typeof sectionLines>, { start, end }: LineRange) =>
+    all.filter(({ line }) => line >= start && line < end)
+  listenToFolds((section) => {
+    if (!canFold()) return
+    const all = sectionLines()
+    const found = all.find((other) => other.section === section)
+    if (!found) return
+    const { title, line } = found
+    const change = diff.ranges.findIndex(({ start, end }) => line >= start && line < end)
+    const inChange = change < 0 ? undefined : sectionsIn(all, diff.ranges[change])
+    vscode.postMessage({
+      command: 'fold',
+      fold: {
+        isOpen: section.isOpen,
+        title,
+        line,
+        ...(inChange && { change, index: inChange.indexOf(found), count: inChange.length }),
+      },
+    })
+  })
+  fold = ({ isOpen, title, line, change, index, count }) => {
+    if (!canFold()) return
+    let found = sectionLines()
+    if (change === undefined) found = found.filter((other) => other.line === line)
+    else {
+      const inChange = diff.ranges[change] ? sectionsIn(found, diff.ranges[change]) : []
+      found = inChange.filter((other) => other.title === title)
+      // Its title may be what changed
+      if (!found.length && inChange.length === count) found = [inChange[index]]
+    }
+    if (found.length) foldSection(found[0].section, isOpen)
   }
   const drawLater = () => {
     frame ||= requestAnimationFrame(draw)

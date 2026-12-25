@@ -444,3 +444,48 @@ for (const mode of ['ir', 'wysiwyg', 'sv']) {
     }))
   })
 }
+
+describe('folded sections', options, () => {
+  const section = (title, ...content) => lines('<details>', `<summary>${title}</summary>`, '', ...content, '', '</details>', '')
+  const older = lines(section('same', 'text'), section('gone', 'text'), 'middle', '',
+    '<details><summary>before</summary>', 'words', '</details>', '', section('outer', 'deep text', '', section('inner', 'text').trimEnd()), 'end', '')
+  const newer = lines('added', '', section('same', 'text', '', 'more text', '', long), 'middle', '',
+    '<details><summary>after</summary>', 'words', '</details>', '', section('outer', 'deep text', '', section('inner', 'text').trimEnd()), section('new', 'text'), 'end', '')
+  const titles = '[data-html-part="head"]'
+  /** The titles of the open sections. */
+  const openOf = ({ page }) => page.evaluate(() => {
+    const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+    return [...view.querySelectorAll('[data-html-part="head"][data-html-open]')].map((head) => head.querySelector('[data-html-part="title"]').textContent.trim())
+  })
+  const click = ({ page }, title) =>
+    page.locator(`${titles}:visible`, { hasText: title }).first().click({ position: { x: 4, y: 10 } })
+
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: both sides fold and unfold together`, inDiff(older, newer, async ({ original, modified, settle, checkAligned }) => {
+      const check = async (side, title, left, right) => {
+        await click(side, title)
+        await settle()
+        assert.deepEqual([await openOf(original), await openOf(modified)], [left, right], `click on ${title}`)
+        await checkAligned(['middle', 'end'])
+      }
+      await check(modified, 'same', ['same'], ['same'])
+      await check(original, 'same', [], [])
+      await check(original, 'gone', ['gone'], [])
+      await check(original, 'gone', [], [])
+      await check(modified, 'new', [], ['new'])
+      await check(modified, 'new', [], [])
+      // Its title is not the same in the two versions
+      await check(original, 'before', ['before'], ['after'])
+      await check(modified, 'after', [], [])
+      await check(modified, 'outer', ['outer'], ['outer'])
+      await check(original, 'inner', ['outer', 'inner'], ['outer', 'inner'])
+      assert.deepEqual([await original.editor.markdown(), await modified.editor.markdown()], [older, newer])
+    }, { mode }))
+  }
+
+  test('a section that opens for the caret opens in the other side', inDiff(older, newer, async ({ original, modified, settle }) => {
+    await modified.editor.placeCaretAfter('deep')
+    await settle()
+    assert.deepEqual([await openOf(original), await openOf(modified)], [['outer'], ['outer']])
+  }))
+})

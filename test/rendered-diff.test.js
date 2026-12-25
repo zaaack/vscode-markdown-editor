@@ -64,7 +64,8 @@ describe('lines that differ', () => {
 describe('extension', () => {
   const lastDiff = ({ posted }) => {
     const { side, ranges } = posted.filter((m) => m.command === 'diff').pop() || {}
-    return ranges && { side, ranges }
+    // The words are in diff-words.test.js
+    return ranges && { side, ranges: ranges.map(({ start, end }) => ({ start, end })) }
   }
   const sides = (original, modified) => [
     { side: 'original', ranges: [original] },
@@ -337,6 +338,61 @@ describe('webview', options, () => {
     assert.equal((await marksOf(editor, 'modified', [{ start: 2, end: 3 }])).length, 1)
     assert.deepEqual(await marksOf(editor, 'modified', undefined), [])
   }))
+
+  // What each line of a folded section shows when it changes, then when lines are missing before it
+  const folded = {
+    'in several blocks': [
+      ['<details>', 'block', 'place'], ['<summary>Title</summary>', 'block'], [''],
+      ['inside', 'hidden', 'hidden'], [''], ['- item', 'hidden', 'hidden'], [''], ['</details>', 'hidden', 'hidden'],
+    ],
+    'in one block': [
+      ['<details><summary>Title</summary>', 'block', 'place'], ['inside', 'hidden', 'hidden'], ['</details>', 'hidden', 'hidden'],
+    ],
+    'with another one inside': [
+      ['<details>'], ['<summary>Title</summary>'], [''], ['<details>', 'hidden', 'hidden'], ['<summary>Inside</summary>', 'hidden', 'hidden'], [''],
+      ['deep', 'hidden', 'hidden'], [''], ['</details>', 'hidden', 'hidden'], [''], ['</details>', 'hidden', 'hidden'],
+    ],
+  }
+  for (const mode of ['ir', 'wysiwyg']) {
+    for (const [name, section] of Object.entries(folded)) {
+      const all = [['before', 'block'], [''], ...section, [''], ['after', 'block', 'place'], ['']]
+      const markdown = all.map(([line]) => line).join('\n')
+      const types = async (editor, ranges) => (await marksOf(editor, 'modified', ranges)).map((mark) => mark.split(' ')[0])
+      test(`${mode}: folded section ${name}: its title tells the changes inside`, inEditor(markdown, async (editor) => {
+        for (const [i, [line, changed, missing]] of all.entries()) {
+          if (changed) assert.deepEqual(await types(editor, [{ start: i, end: i + 1 }]), [changed], `${line} changed`)
+          if (missing) assert.deepEqual(await types(editor, [{ start: i, end: i }]), [missing], `before ${line}`)
+        }
+        assert.equal(await editor.markdown(), markdown)
+      }, { options: { mode } }))
+    }
+
+    const text = lines('first', '', '<details>', '<summary>Title</summary>', '', 'one', '', 'two', '', '</details>', '', 'last', '')
+    test(`${mode}: folded section: one stop of the buttons, and the colors once it is open`, inEditor(text, async (editor) => {
+      const { page } = editor
+      const ranges = [[0, 1], [5, 6], [7, 8], [11, 12]].map(([start, end]) => ({ start, end }))
+      const types = () => page.evaluate(() => [...document.querySelectorAll('.vmd-diff-marks > div')].map((mark) => mark.className))
+      await marksOf(editor, 'modified', ranges)
+      assert.deepEqual(await types(), ['vmd-diff-block', 'vmd-diff-hidden', 'vmd-diff-block'])
+      const seen = []
+      for (let i = 0; i < 4; i++) {
+        await page.locator('button[data-type="next-change"]').click()
+        await page.waitForTimeout(150)
+        seen.push(await page.evaluate(() => {
+          const { top } = document.querySelector('.vmd-diff-current').getBoundingClientRect()
+          const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+          return [...view.querySelectorAll('p, [data-html-part="title"]')].filter((e) => e.getClientRects().length)
+            .find((e) => Math.abs(e.getBoundingClientRect().top - top) < 8)?.textContent.trim()
+        }))
+      }
+      assert.deepEqual(seen, ['first', 'Title', 'last', 'first'])
+      // On the arrow of the title
+      await page.locator('[data-html-part="head"]:visible').first().click({ position: { x: 4, y: 10 } })
+      await page.waitForTimeout(500)
+      assert.deepEqual((await types()).filter((type) => !type.includes('current')), Array(4).fill('vmd-diff-block'))
+      assert.equal(await editor.markdown(), text)
+    }, { options: { mode } }))
+  }
 
   test('the marks stay after typing and changing mode', inEditor(text, async (editor) => {
     await marksOf(editor, 'modified', [{ start: 2, end: 3 }])

@@ -32,9 +32,20 @@ describe('words', () => {
     assert.deepEqual(changedIn('one two', 'one two three', 'original'), [])
   })
   test('the whole lines when words tell nothing', () => {
-    assert.equal(changedIn('a', 'a\nb', 'modified'), undefined, 'a side is empty')
+    assert.equal(changedIn('a', 'a\n\nb', 'modified'), undefined, 'a side is empty')
     assert.equal(changedIn('one two', 'three four', 'modified'), undefined, 'all differs')
     assert.equal(changedIn('one two', 'one  two', 'modified'), undefined, 'only spaces')
+  })
+  test('a line more in a paragraph', () => {
+    assert.deepEqual(changedIn('a\nb', 'a\nb\nc d', 'modified'), ['2:c', '2:d'])
+    assert.deepEqual(changedIn('a\nb', 'a\nb\nc d', 'original'), [])
+    assert.deepEqual(changedIn('> a\n> b\n> c', '> a\n> c', 'original'), ['1:>', '1:b'])
+    assert.deepEqual(changedIn('- a\n  b\n- c', '- a\n- c', 'original'), ['1:b'])
+    // Not in the same paragraph
+    for (const added of ['- b', '1. b', '| b |', '# b', '```', '', '---', '<div>', '[b]: c']) {
+      assert.equal(changedIn('a', `a\n${added}`, 'modified'), undefined, added)
+    }
+    for (const before of ['# a', '| a |', '']) assert.equal(changedIn(before, `${before}\nb`, 'modified'), undefined, before)
   })
   test('a very long text does not block', () => {
     const text = (word) => Array.from({ length: 2400 }, (_, i) => word + i).join(' ')
@@ -97,7 +108,7 @@ describe('webview', options, () => {
   const pale = (...words) => ({ words, blocks: ['pale'] })
   const full = (...words) => ({ words, blocks: ['full'] })
   const hidden = (...words) => ({ words, blocks: ['pale, hidden change'] })
-  // Original, modified, what is seen in the modified text
+  // Original, modified, what is seen in the modified text (in wysiwyg mode too, unless there is another one)
   const cases = {
     'a word': ['one two three four', 'one 2 three four', pale('2')],
     'words that follow each other': ['one two three four five', 'one new words three four five', pale('new words')],
@@ -116,15 +127,28 @@ describe('webview', options, () => {
     'cell of a table': ['| a   | b   |\n| --- | --- |\n| c d | e f |', '| a   | b     |\n| --- | ----- |\n| c d | e new |', pale('new')],
     code: ['```\nlet a = 1\nlet b = 2\n```', '```\nlet a = 1\nlet c = 2\n```', pale('c')],
     'text beside a formula': ['with $x^2$ and one', 'with $x^2$ and two', pale('two')],
+    'before a line break': ['60 rows,<br> all of them full', '59 rows,<br> all of them full', pale('59')],
+    'after a line break': ['60 rows,<br/>all of them full', '60 rows,<br/>none of them full', pale('none')],
+    'line break in a heading': ['## The old<br>title', '## The new<br>title', pale('new')],
+    'line break in an item': ['- the first<br>item of all', '- the last<br>item of all', pale('last')],
+    'beside a comment': ['one two <!-- note --> three four', 'one 2 <!-- note --> three four', pale('2')],
+    'only a comment': ['one two <!-- old --> three', 'one two <!-- new --> three', hidden(), pale('new')],
+    'line added at the end of a paragraph': ['one two three', 'one two three\nlast line', pale('last line')],
+    'line added in a paragraph': ['one two three\nsix seven eight', 'one two three\nfour five\nsix seven eight', pale('four five')],
+    'line removed at the end of a paragraph': ['one two three\nlast line', 'one two three', pale()],
+    'line removed at the start of a paragraph': ['first line\none two three', 'one two three', pale()],
+    'line removed in an alert': ['> [!WARNING]\n> one two three four\n> last line', '> [!WARNING]\n> one two three four', pale()],
+    'line removed in an item': ['- one two three\n  last line\n- other', '- one two three\n- other', pale()],
+    'line added in some code': ['```\none two\n```', '```\none two\nthree\n```', full()],
     'word repeated in what is hidden': ['go [here](http://here.b) or home', 'go [there](http://here.b) or home', pale('there')],
   }
   for (const mode of ['ir', 'wysiwyg']) {
-    for (const [name, [original, modified, expected]] of Object.entries(cases)) {
+    for (const [name, [original, modified, inIr, inWysiwyg = inIr]] of Object.entries(cases)) {
       const [a, b] = [original, modified].map((text) => lines('start', '', text, '', 'end', ''))
       test(`${mode}: ${name}`, inEditor(b, async (editor) => {
         await editor.switchTo(mode)
         await send(editor, a, b)
-        assert.deepEqual(await look(editor), expected)
+        assert.deepEqual(await look(editor), mode === 'ir' ? inIr : inWysiwyg)
         assert.equal(await editor.markdown(), b)
       }))
     }
@@ -133,6 +157,14 @@ describe('webview', options, () => {
       await editor.switchTo(mode)
       await send(editor, 'one two three four\n', 'one three 4\n', 'original')
       assert.deepEqual(await look(editor), pale('two', 'four'))
+    }, { readOnly: true }))
+
+    const alert = lines('> [!WARNING]', '> one two three four', '> last line', '', 'end', '')
+    test(`${mode}: the older version shows the line removed in an alert`, inEditor(alert, async (editor) => {
+      await editor.switchTo(mode)
+      await send(editor, alert, alert.replace('> last line\n', ''), 'original')
+      assert.deepEqual(await look(editor), pale('last line'))
+      assert.equal(await editor.page.locator('.vmd-diff-place').count(), 0)
     }, { readOnly: true }))
 
     test(`${mode}: a word that is scrolled out of a wide table`, inEditor(

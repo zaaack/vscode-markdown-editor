@@ -65,6 +65,14 @@ describe('line numbers of the blocks', options, () => {
     assert.deepEqual(await linesOf(editor), [1, 5, 7, 10, 14, 20, 26, 27, 28, 30, 32, 34, 36, 38, 40, 42, 46])
   }))
 
+  const breaks = [
+    'one,<br> two', '', '<br>three', '', '`<br>` four<BR />five', '', 'six <!-- note --> seven', '', '- eight<br>nine', '- ten <!-- note -->', '',
+    '| a<br>b | c |', '| - | - |', '| d<br>e | f |', '', 'last', '',
+  ].join('\n')
+  test('are there beside line breaks and comments in the text', inBoth(breaks, async (editor) => {
+    assert.deepEqual(await linesOf(editor), [1, 3, 5, 7, 9, 10, 12, 14, 16])
+  }))
+
   test('count the blank lines that the editor does not keep', inBoth('a\n\n\n\n\nb\n', async (editor) => {
     assert.deepEqual(await linesOf(editor), [1, 6])
     // The file is then saved without them

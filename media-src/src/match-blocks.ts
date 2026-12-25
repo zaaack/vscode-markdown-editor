@@ -21,7 +21,7 @@ const codeSelector =
 const blockSelector = `h1, h2, h3, h4, h5, h6, p, li, tr, hr, summary, ${codeSelector}`
 /** Text that is not in both the source and the rendered block */
 const ignoredSelector =
-  '.vditor-ir__marker, code[data-html-tag], code[data-type="math-inline"], .footnotes-ref, [data-type="footnotes-ref"], .language-math, .katex, style, script'
+  '.vditor-ir__marker, code[data-html-tag], code[data-type="html-inline"], code[data-type="math-inline"], .footnotes-ref, [data-type="footnotes-ref"], .language-math, .katex, style, script'
 const nestedSelector = 'ul, ol, p, pre, table, blockquote, div, details'
 
 /** Only the letters and digits: the rest may be markdown syntax. */
@@ -49,8 +49,10 @@ const inlineSyntax = new RegExp(
   ].map((part) => part.source).join('|'),
   'gi'
 )
+/** `<br>` becomes a line feed. */
 const stripSyntax = (text: string): string =>
   text.replace(inlineSyntax, (...args) => {
+    if (/^<br[\s/>]/i.test(args[0])) return '\n'
     const { code, link } = args[args.length - 1]
     return code ?? (link ? stripSyntax(link) : '')
   })
@@ -98,7 +100,9 @@ function readSource(lines: string[]): SourceBlock[] {
       }
     } else {
       const heading = text.match(/^(#{1,6})\s+(.*?)(?:\s*\{#[^}]*\})?\s*$/)
-      const words = simplify(stripSyntax(heading ? heading[2] : text))
+      const shown = stripSyntax(heading ? heading[2] : text)
+      // As `firstLine`
+      const words = simplify(text.startsWith('|') ? shown : shown.split('\n').find(simplify) || '')
       const image = text.match(/!\[[^\]]*\]\(\s*<?([^\s)>]+)/) || text.match(/<img\s[^>]*?src=["']?([^\s"'>]+)/i)
       if (words) add(`${heading ? 'h' + heading[1].length : 'text'}:${words}`, start)
       else if (image) add(imageKey(image[1]), start)

@@ -345,10 +345,59 @@ function applyState(root: Element) {
 const rootOf = (node: Node) =>
   (node instanceof Element ? node : node.parentElement)?.closest('.vditor-reset')
 
+/** Called when a section is folded or unfolded, but not by `foldSection`. */
+let onFold = (_section: Section) => {}
+export const listenToFolds = (listener: typeof onFold) => {
+  onFold = listener
+}
+
+/** The sections that are shown, with the line of each one in the source of its first block. */
+export const listSections = () =>
+  sections.map((section) => {
+    const before = document.createRange()
+    before.selectNodeContents(codeOf(section.firstBlock))
+    before.setEndBefore(section.tags[0])
+    const line = before.toString().replace(/\u200b/g, '').trimStart().split('\n').length - 1
+    return { section, line, title: section.head.querySelector(title)?.textContent.trim() }
+  })
+
+/** Does as in the other side of a diff. */
+export function foldSection(section: Section, isOpen: boolean) {
+  if (section.isOpen !== isOpen) changeState(section, isOpen)
+}
+
 function setOpen(section: Section, isOpen: boolean) {
+  changeState(section, isOpen)
+  onFold(section)
+}
+
+function changeState(section: Section, isOpen: boolean) {
   section.isOpen = isOpen
   known[sections.indexOf(section)].isOpen = isOpen
   applyState(rootOf(section.head))
+}
+
+/**
+ * The title that is shown instead of `node`, when it is in a folded section. `isAfter` tells that
+ * `node` only holds the end of the section: what follows it is not in the section.
+ */
+export function foldedTitleOf(node: Node): { head: HTMLElement; isAfter: boolean } | undefined {
+  for (const section of sections) {
+    // The first one is the outermost: the others are folded with it
+    if (section.isOpen || !section.head.getClientRects().length) continue
+    const head = section.head as HTMLElement
+    if (contentOf(section).some((element) => element.contains(node))) return { head, isAfter: false }
+    if (section.lastBlock !== section.firstBlock && section.lastBlock.contains(node)) return { head, isAfter: true }
+  }
+}
+
+/** The title of the section that is alone in the html block of `node`, with all its content, if it is folded. */
+export function foldedTitleIn(node: Element): HTMLElement | undefined {
+  const block = node.closest(htmlBlock)
+  const inside = sections.filter(({ firstBlock, lastBlock }) => firstBlock === block || lastBlock === block)
+  const [section] = inside
+  if (inside.length !== 1 || section.isOpen || section.firstBlock !== section.lastBlock) return
+  return section.head as HTMLElement
 }
 
 /** Opens the sections that hide `node`. */

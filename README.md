@@ -76,18 +76,19 @@ For more usage please see [vditor](https://github.com/Vanessa219/vditor).
 - click `Reopen Editor With...` in the menu of the tab, or type it in the command palette
 - select `Markdown Editor`, the one with a toolbar (`Markdown Preview` is the preview of VS Code)
 
-Both versions are shown side by side, in the same mode, and scroll together. When the right side is the file itself, it can be edited, and the colors follow what you type. The older version is read-only.
+Both versions are shown side by side, in the same mode. They scroll together, also with a text view of the file beside them, and collapsible sections fold and unfold in both. When the right side is the file itself, it can be edited, and the colors follow what you type. The older version is read-only.
 
 | What you see | What it means |
 | --- | --- |
 | Pale background with colored words | Only these words changed |
 | Full background | The block was added, removed, or nearly all rewritten |
-| Pale background only | Words are only in the other side |
+| Pale background only | Words or lines of this block are only in the other side |
 | Yellow dashes in the left margin | A part of the change is not visible in the text: url of a link, color, bold... |
+| The same, next to the title of a folded section | Something changed inside: unfold it to see what |
 | Yellow dashes across the page | Something changed here that is not shown, such as a comment |
 | Hatched area | The other side has something here |
 
-The arrows of the toolbar, or `alt+F5` and `shift+alt+F5`, go to the next and previous changes.
+The arrows of the toolbar, or `alt+F5` and `shift+alt+F5`, go to the next and previous changes. They stop at the title of a folded section, without unfolding it.
 
 In the split view, whole lines are colored, and there are no hatched areas.
 
