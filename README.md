@@ -77,7 +77,7 @@ For more usage please see [vditor](https://github.com/Vanessa219/vditor).
 - click `Reopen Editor With...` in the menu of the tab, or type it in the command palette
 - select `Markdown Editor`, the one with a toolbar (`Markdown Preview` is the preview of VS Code)
 
-Both versions are shown side by side, in the same mode. They scroll together, also with a text view of the file beside them, and collapsible sections fold and unfold in both. When the right side is the file itself, it can be edited, and the colors follow what you type. The older version is read-only.
+Both versions are shown side by side, in the same mode. They scroll together, also with a text view of the file beside them, and collapsible sections fold and unfold in both. Click a block of html, code or a formula to see its source: it opens in both too. When the right side is the file itself, it can be edited, and the colors follow what you type. The older version is read-only.
 
 | What you see | What it means |
 | --- | --- |

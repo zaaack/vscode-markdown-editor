@@ -8,6 +8,7 @@ import { drawnWords, FoundWords, findWords, readWords, Word } from './diff-words
 import { follow, track, Tracked } from './find-again'
 import { foldedTitleIn, foldedTitleOf, foldSection, listenToFolds, listSections } from './html-sections'
 import { BlockMatch, matchBlocks, matchRawBlocks } from './match-blocks'
+import { closeOthers, listSourceBlocks, openAttributes, openBlockOf, openOnly } from './open-blocks'
 import { pauseAfterKey } from './pace'
 import { sourcePoints } from './split-scroll'
 import { scrollTopFor } from './sticky-headings'
@@ -56,6 +57,17 @@ interface Fold {
   count?: number
 }
 
+/** The block whose source is shown in a side */
+interface OpenBlock {
+  kind: string
+  /** In the version of the side that gets it */
+  line: number
+  /** When it is in a change: which one, and its place among the `count` blocks of its kind in it */
+  change?: number
+  index?: number
+  count?: number
+}
+
 const refreshDelay = 150
 const placeHeight = 4
 /** Space left above the change where one goes */
@@ -70,6 +82,7 @@ let refreshNow = () => {}
 let drawNow = () => {}
 let goTo = (_step: 1 | -1) => {}
 let fold = (_fold: Fold) => {}
+let openBlock = (_block?: OpenBlock) => {}
 let stop = () => {}
 
 function foldPlace(head: HTMLElement): Place {
@@ -185,6 +198,9 @@ export function setDiff(side: string, ranges?: LineRange[]) {
 
 /** The user folded or unfolded a section in the other side. */
 export const followFold = (message: Fold) => fold(message)
+
+/** The user opened a block in the other side, to see its source, or closed it. */
+export const followOpenBlock = (message?: OpenBlock) => openBlock(message)
 
 /** Shows the next change, or the previous one. After the last one, goes back to the first one. */
 export const goToChange = (step: 1 | -1) => goTo(step)
@@ -336,16 +352,17 @@ export function initDiffMarks(getMarkdown: () => string) {
     })
   }
   const canFold = () => diff && shown?.isConnected && shown !== sv.element
-  const sectionsIn = (all: ReturnType<typeof sectionLines>, { start, end }: LineRange) =>
+  const linesIn = <T extends { line: number }>(all: T[], { start, end }: LineRange) =>
     all.filter(({ line }) => line >= start && line < end)
+  const changeAt = (line: number) => diff.ranges.findIndex(({ start, end }) => line >= start && line < end)
   listenToFolds((section) => {
     if (!canFold()) return
     const all = sectionLines()
     const found = all.find((other) => other.section === section)
     if (!found) return
     const { title, line } = found
-    const change = diff.ranges.findIndex(({ start, end }) => line >= start && line < end)
-    const inChange = change < 0 ? undefined : sectionsIn(all, diff.ranges[change])
+    const change = changeAt(line)
+    const inChange = change < 0 ? undefined : linesIn(all, diff.ranges[change])
     vscode.postMessage({
       command: 'fold',
       fold: {
@@ -361,12 +378,71 @@ export function initDiffMarks(getMarkdown: () => string) {
     let found = sectionLines()
     if (change === undefined) found = found.filter((other) => other.line === line)
     else {
-      const inChange = diff.ranges[change] ? sectionsIn(found, diff.ranges[change]) : []
+      const inChange = diff.ranges[change] ? linesIn(found, diff.ranges[change]) : []
       found = inChange.filter((other) => other.title === title)
       // Its title may be what changed
       if (!found.length && inChange.length === count) found = [inChange[index]]
     }
     if (found.length) foldSection(found[0].section, isOpen)
+  }
+
+  /** The blocks that have a source to show, with their lines in the file */
+  const sourceLines = () => {
+    const lines = new Map(findBlocks(shown, getMarkdown()).map(({ element, line }) => [element, line]))
+    return listSourceBlocks(shown).flatMap((element) =>
+      lines.has(element) ? { element, kind: element.dataset.type, line: lines.get(element) } : [])
+  }
+  /** The block that is open in this side */
+  let opened: HTMLElement | undefined
+  /** Whether it was opened by the user in this side */
+  let isLeader = false
+  const tellOpened = () => {
+    const all = opened ? sourceLines() : []
+    const found = all.find(({ element }) => element === opened)
+    if (!found) {
+      vscode.postMessage({ command: 'open-block' })
+      return
+    }
+    const { kind, line } = found
+    const change = changeAt(line)
+    const inChange = change < 0 ? undefined : linesIn(all, diff.ranges[change]).filter((other) => other.kind === kind)
+    vscode.postMessage({
+      command: 'open-block',
+      block: { kind, line, ...(inChange && { change, index: inChange.indexOf(found), count: inChange.length }) },
+    })
+  }
+  const checkOpened = () => {
+    if (!canFold()) return
+    const block = openBlockOf(shown)
+    if (block === opened) return
+    if (!block && shown.contains(opened) && !document.hasFocus()) {
+      // Vditor closes it when the editor loses the focus: the text would move under the mouse, in both sides
+      openOnly(shown, opened)
+      return
+    }
+    // Vditor renders it again when one types in it
+    const isSame = block && opened && !shown.contains(opened)
+    opened = block
+    if (isSame) return
+    isLeader = !!block
+    tellOpened()
+  }
+  openBlock = (block) => {
+    if (!canFold()) return
+    let found: ReturnType<typeof sourceLines>[0]
+    if (block) {
+      const { kind, line, change, index, count } = block
+      const all = sourceLines().filter((other) => other.kind === kind)
+      if (change === undefined) found = all.find((other) => other.line === line)
+      else {
+        const inChange = diff.ranges[change] ? linesIn(all, diff.ranges[change]) : []
+        if (inChange.length === count) found = inChange[index]
+      }
+    }
+    isLeader = false
+    // Set first: it was not opened here
+    opened = found?.element
+    openOnly(shown, opened)
   }
   const drawLater = () => {
     frame ||= requestAnimationFrame(draw)
@@ -444,8 +520,16 @@ export function initDiffMarks(getMarkdown: () => string) {
     if (shown && shown !== sv.element) follow([...new Set([...typed, ...marks.flatMap(({ block }) => block || [])])], shown)
     refreshLater()
   })
+  const openings = new MutationObserver(checkOpened)
+  const closeWhenReadOnly = ({ target, currentTarget }: MouseEvent) => {
+    const view = currentTarget as HTMLElement
+    if (view.getAttribute('contenteditable') === 'false') closeOthers(view, target as Element)
+  }
   for (const view of [ir.element, wysiwyg.element]) {
     mutations.observe(view, { childList: true, subtree: true, characterData: true })
+    openings.observe(view, { childList: true, subtree: true, attributeFilter: openAttributes })
+    // After Vditor
+    view.addEventListener('click', closeWhenReadOnly)
     // Before Vditor renders the block again
     view.addEventListener('beforeinput', readBefore)
     view.addEventListener('input', markTyped)
@@ -469,6 +553,8 @@ export function initDiffMarks(getMarkdown: () => string) {
   window.addEventListener('resize', drawLater)
   refreshNow = () => {
     refresh()
+    // The lines may not have been those of the other side when it was opened
+    if (isLeader && canFold()) tellOpened()
     drawLater()
   }
   drawNow = drawLater
@@ -480,9 +566,11 @@ export function initDiffMarks(getMarkdown: () => string) {
     clearTimeout(typedTimer)
     typed = []
     mutations.disconnect()
+    openings.disconnect()
     for (const view of [ir.element, wysiwyg.element]) {
       view.removeEventListener('beforeinput', readBefore)
       view.removeEventListener('input', markTyped)
+      view.removeEventListener('click', closeWhenReadOnly)
     }
     sizes.disconnect()
     sv.element.removeEventListener('input', refreshLater)

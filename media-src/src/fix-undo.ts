@@ -1,5 +1,7 @@
 import { withoutShownTags } from './inline-html'
 
+const rendered = '[data-render="1"] > :is(.language-math, .language-echarts, .language-plantuml, .language-mindmap)'
+
 /**
  * Vditor adds the changes to the undo history after a delay. Before that delay:
  * - typing just after the document is opened, or the mode changed, could not be undone;
@@ -12,13 +14,21 @@ export function fixUndo() {
   /** Mode whose content was added to the history since it is shown. */
   let recordedMode = ''
 
+  // Nor which block shows its source
   const withoutCaret = (text: string) =>
-    withoutShownTags(text).replace('<wbr>', '').replace(/ vditor-ir__node--expand/g, '')
+    withoutShownTags(text)
+      .replace('<wbr>', '')
+      .replace(/ vditor-ir__node--expand/g, '')
+      .replace(/(<pre class="vditor-wysiwyg__pre") style="(?:display: ?(?:none|block);?)?"/g, '$1')
   const isRecorded = () => {
     const { undoStack, lastText } = undo[editor.currentMode]
     const { element } = editor[editor.currentMode]
-    const text = editor.currentMode === 'sv' ? element.value : element.innerHTML
-    return undoStack.length > 0 && withoutCaret(lastText) === withoutCaret(text)
+    if (!undoStack.length) return false
+    const isLast = (text: string) => withoutCaret(lastText) === withoutCaret(text)
+    if (editor.currentMode === 'sv') return isLast(element.value)
+    // The history has the source of the formulas and charts, not what they show
+    return isLast(element.innerHTML) ||
+      (!!element.querySelector(rendered) && isLast(addCaret.call(undo, editor)))
   }
   undo.addToUndoStack = (...args: unknown[]) => {
     recordedMode = editor.currentMode

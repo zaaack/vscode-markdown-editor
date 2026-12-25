@@ -490,6 +490,119 @@ describe('folded sections', options, () => {
   }))
 })
 
+describe('blocks whose source is shown', options, () => {
+  const html = (address) => lines('<div align="center">', '  <b>html</b> block', `  <a href="https://example.${address}">link</a>`, '</div>', '')
+  const code = (language, text) => lines('```' + language, `${text} = 1`, 'other = 2', '```', '')
+  const formula = (text) => lines('$$', text, '$$', '')
+  const older = lines('start', '', html('com'), code('js', 'first'), '- item', '', '  ```', '  inside = 1', '  ```', '',
+    'middle', '', formula('a^2'), formula('b^2'), 'end', '')
+  const newer = lines('start', '', 'added', '', html('org/new'), code('ts', 'first'), '- item', '', '  ```', '  inside = 1', '  ```', '',
+    'middle', '', code('js', 'only'), formula('c^2'), formula('d^2'), 'end', '')
+  /** The first word of each source that is shown. */
+  const openOf = ({ page }) => page.evaluate(() => {
+    const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+    return [...view.querySelectorAll('div > pre:not(.vditor-ir__preview, .vditor-wysiwyg__preview)')]
+      .filter((source) => source.getBoundingClientRect().height > 5)
+      .map((source) => source.textContent.replace(/\u200b/g, '').trim().split(/\s/)[0])
+  })
+  /** Clicks on the preview of the block whose source starts with `word`, or on a paragraph. */
+  const click = async ({ page }, word) => {
+    const { x, y } = await page.evaluate((word) => {
+      const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+      const find = (selector) => [...view.querySelectorAll(selector)].find((element) =>
+        element.textContent.replace(/\u200b/g, '').trim().split(/\s/)[0] === word)
+      const target = find('div > pre:not(.vditor-ir__preview, .vditor-wysiwyg__preview)')?.parentElement.querySelector(':scope > pre:last-of-type') || find('p')
+      target.scrollIntoView({ block: 'center' })
+      const { left, top, height } = target.getBoundingClientRect()
+      return { x: left + 12, y: top + height / 2 }
+    }, word)
+    await page.mouse.click(x, y)
+  }
+
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: opens and closes in both sides`, inDiff(older, newer, async ({ original, modified, settle, checkAligned }) => {
+      const check = async (side, word, left, right) => {
+        await click(side, word)
+        await settle()
+        assert.deepEqual([await openOf(original), await openOf(modified)], [left, right], `click on ${word}`)
+        await checkAligned(['start', 'middle', 'end'])
+      }
+      await check(modified, '<div', ['<div'], ['<div'])
+      await check(modified, 'start', [], [])
+      await check(original, '<div', ['<div'], ['<div'])
+      // From one block to another, also when the line that starts it has changed
+      await check(original, 'first', ['first'], ['first'])
+      await check(modified, 'inside', ['inside'], ['inside'])
+      await check(original, 'middle', [], [])
+      await check(modified, 'd^2', ['b^2'], ['d^2'])
+      await check(original, 'a^2', ['a^2'], ['c^2'])
+      await check(modified, 'only', [], ['only'])
+      await check(modified, 'middle', [], [])
+      assert.deepEqual([await original.editor.markdown(), await modified.editor.markdown()], [older, newer])
+    }, { mode }))
+
+    test(`${mode}: stays open in the other side while typing`, inDiff(older, newer, async ({ original, modified, settle }) => {
+      await click(modified, 'first')
+      await settle()
+      await modified.editor.placeCaretAfter('first')
+      await modified.editor.type('Z')
+      await settle()
+      assert.deepEqual([await openOf(original), await openOf(modified)], [['first'], ['firstZ']])
+      assert.match(await modified.editor.markdown(), /^firstZ = 1$/m)
+      await modified.editor.type('Y')
+      await settle()
+      assert.deepEqual([await openOf(original), await openOf(modified)], [['first'], ['firstZY']])
+    }, { mode }))
+
+    test(`${mode}: opens in the other side just after lines are added above`, inDiff(older, newer, async ({ original, modified, settle }) => {
+      await modified.editor.placeCaretAfter('start')
+      await modified.page.keyboard.press('Enter')
+      await modified.editor.type('new')
+      await click(modified, 'inside')
+      await settle()
+      assert.deepEqual([await openOf(original), await openOf(modified)], [['inside'], ['inside']])
+    }, { mode }))
+
+    const section = lines('<details open><summary>title</summary>', '<table><tr><td>cell</td></tr></table>', '</details>', '', 'end', '')
+    test(`${mode}: the content of a section`, inDiff(section, 'added\n\n' + section, async ({ original, modified, settle, checkAligned }) => {
+      const isOpen = ({ page }) => page.evaluate(() => {
+        const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+        return view.querySelector('[data-html-part="body"]').getBoundingClientRect().height > 5
+      })
+      for (const [side, target, expected] of [[modified, 'td', true], [modified, 'p:last-of-type', false], [original, 'td', true], [original, 'p:last-of-type', false]]) {
+        await side.page.locator(`${target}:visible`).last().click()
+        await settle()
+        assert.deepEqual([await isOpen(original), await isOpen(modified)], [expected, expected], `click on ${target}`)
+        await checkAligned(['end'])
+      }
+    }, { mode }))
+
+    test(`${mode}: stays open when the window loses the focus`, inDiff(older, newer, async ({ original, modified, settle }) => {
+      await click(modified, 'first')
+      await settle()
+      await modified.page.evaluate(() => {
+        document.hasFocus = () => false
+        document.activeElement.dispatchEvent(new FocusEvent('blur'))
+      })
+      await settle()
+      assert.deepEqual([await openOf(original), await openOf(modified)], [['first'], ['first']])
+    }, { mode }))
+
+    test(`${mode}: what the other side opens is not a change to undo`, inDiff(older, newer, async ({ original, modified, settle }) => {
+      await modified.editor.placeCaretAfter('middle')
+      await modified.editor.type('Z')
+      await settle()
+      await modified.page.waitForTimeout(1000)
+      await click(original, 'first')
+      await settle()
+      assert.deepEqual(await openOf(modified), ['first'])
+      await modified.page.keyboard.press('Control+z')
+      await modified.page.waitForTimeout(300)
+      assert.equal(await modified.editor.markdown(), newer)
+    }, { mode }))
+  }
+})
+
 describe('footnotes', options, () => {
   const older = lines('text[^1] and[^long]', '', '[^1]: Short note.', '', '[^long]: Other note.', '', 'end', '')
   const versions = {

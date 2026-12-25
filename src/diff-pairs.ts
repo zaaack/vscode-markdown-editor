@@ -111,6 +111,13 @@ export class DiffEditor {
     this._other._panel.webview.postMessage({ command: 'fold', fold: { ...fold, line } })
   }
 
+  /** The user opened the block at `block.line`, to see its source, or closed the one that was open. */
+  openInOther(block?: { line: number }) {
+    if (!this._other || (block && !Number.isFinite(block.line))) return
+    const translated = block && { ...block, line: translateLine(block.line, this._changes, this._side) }
+    this._other._panel.webview.postMessage({ command: 'open-block', block: translated })
+  }
+
   private _followMode() {
     const mode = this._other?._mode
     if (mode) this._panel.webview.postMessage({ command: 'set-mode', mode })

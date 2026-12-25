@@ -422,6 +422,11 @@ export const isShownTwice = (node: Node) =>
     `[${sectionAttribute}]:not([${complexAttribute}]) > pre:last-child, [${sectionAttribute}] > pre:last-child > details > summary`
   )
 
+/** Whether the source of the content of this block is shown, instead of its preview. */
+export const isEditedSection = (block: Element) => block.hasAttribute(editedAttribute)
+export const setEditedSection = (block: Element, isEdited: boolean) =>
+  block.toggleAttribute(editedAttribute, isEdited)
+
 /** To call when the caret moves. */
 export function followCaret(root: Element) {
   const caret = window.getSelection()?.anchorNode
