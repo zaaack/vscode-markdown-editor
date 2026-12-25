@@ -122,6 +122,8 @@ describe('webview', options, () => {
       'one two <span style="color:red">red</span> three', 'one two <span style="color:blue">sky</span> three', hidden('sky'),
     ],
     'nearly all is new': ['one two three four five', 'one 2 3 4 5', full()],
+    'nearly all is new, after the same start': ['one two three four', 'one two three 4 5 6 7 8 9 10', pale('4 5 6 7 8 9 10')],
+    'nearly all is new, before the same end': ['four one two three', '4 5 6 7 8 9 10 one two three', pale('4 5 6 7 8 9 10')],
     heading: ['## The old title', '## The new title', pale('new')],
     'item with a list inside': ['- the first item\n  - inside', '- the last item\n  - inside', pale('last')],
     'cell of a table': ['| a   | b   |\n| --- | --- |\n| c d | e f |', '| a   | b     |\n| --- | ----- |\n| c d | e new |', pale('new')],
@@ -160,6 +162,23 @@ describe('webview', options, () => {
       await send(editor, 'one two three four\n', 'one three 4\n', 'original')
       assert.deepEqual(await look(editor), pale('two', 'four'))
     }, { readOnly: true }))
+
+    const comment = '<!-- HTML comment: it must stay in the file -->'
+    const newComment = "<!-- HTML comment: it is new, but still not shown on the screen -->"
+    test(`${mode}: the words of a comment, once it is open`, inEditor(lines(newComment, '', 'end', ''), async (editor) => {
+      await editor.switchTo(mode)
+      await send(editor, lines(comment, '', 'end', ''), lines(newComment, '', 'end', ''))
+      assert.deepEqual(await look(editor), hidden())
+      const { x, y } = await editor.page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        const { left, top, height } = element.querySelector('[data-type="html-block"]').getBoundingClientRect()
+        return { x: left + 20, y: top + height / 2 }
+      })
+      await editor.page.mouse.click(x, y)
+      await editor.page.waitForTimeout(300)
+      assert.deepEqual(await look(editor), pale('is', 'new,', 'but', 'still', 'not', 'shown', 'on', 'screen'))
+      assert.equal(await editor.markdown(), lines(newComment, '', 'end', ''))
+    }))
 
     const alert = lines('> [!WARNING]', '> one two three four', '> last line', '', 'end', '')
     test(`${mode}: the older version shows the line removed in an alert`, inEditor(alert, async (editor) => {

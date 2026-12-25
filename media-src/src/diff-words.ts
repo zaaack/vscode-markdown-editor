@@ -82,13 +82,25 @@ const isAlertType = (words: Word[], i: number) =>
 export const readWords = (block: HTMLElement): Word[] =>
   readRendered(block).map(({ text }) => ({ text, line: 0, isChanged: false }))
 
+/** Beyond this share of words that changed, the few others are most often there by chance */
+const maxChanged = 0.6
+/** Unless the text still starts or ends with this many of the same words */
+const minKept = 3
+
+/** Whether too few words are the same for the others to be shown one by one. */
+function isRewritten(words: Word[]): boolean {
+  const real = words.filter(({ text }, i) => isWord(text) && !isAlertType(words, i))
+  const isKept = (part: Word[]) => part.length === minKept && part.every(({ isChanged }) => !isChanged)
+  return real.filter(({ isChanged }) => isChanged).length > real.length * maxChanged &&
+    !isKept(real.slice(0, minKept)) && !isKept(real.slice(-minKept))
+}
+
 /**
  * Finds `words`, those of the source of `block`. With `isTyped`, what is not in them was added
  * since. Undefined when it is clearer to show the whole block as changed.
  */
 export function findWords(block: HTMLElement, words: Word[], isTyped: boolean): FoundWords | undefined {
-  const real = words.filter(({ text }, i) => isWord(text) && !isAlertType(words, i))
-  if (real.filter(({ isChanged }) => isChanged).length > real.length * 0.6 || !words.length) return
+  if (!words.length || isRewritten(words)) return
   // Code has a source and a preview: only one of them is shown
   const preview = [...block.children].find((child) => child.matches(previewSelector)) as HTMLElement
   const parts = preview
