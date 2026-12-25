@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { file, gitFile, startExtension } = require('./helpers/extension-host')
-const { inEditor, options } = require('./helpers/in-editor')
+const { inBoth, inEditor, options } = require('./helpers/in-editor')
 const { diffLines, translateLine } = require('../out/line-diff')
 
 const note = '/project/note.md'
@@ -358,7 +358,7 @@ describe('webview', options, () => {
     assert.equal((await marksOf(editor, 'modified', [{ start: 2, end: 3 }, { start: 5, end: 7 }])).length, 2)
   }))
 
-  test('the marks go away with the diff', inEditor(text, async (editor) => {
+  test('the marks go away with the diff', inBoth(text, async (editor) => {
     assert.equal((await marksOf(editor, 'modified', [{ start: 2, end: 3 }])).length, 1)
     assert.deepEqual(await marksOf(editor, 'modified', undefined), [])
   }))
@@ -452,7 +452,7 @@ describe('webview', options, () => {
     }
   }
 
-  test('the marks are under the headings that stay at the top', inEditor(long, async (editor) => {
+  test('the marks are under the headings that stay at the top', inBoth(long, async (editor) => {
     const { page } = editor
     await page.evaluate(() => window.postMessage({ command: 'show-line', line: 44 }, '*'))
     await marksOf(editor, 'modified', [{ start: 4, end: 120 }])
@@ -547,7 +547,7 @@ describe('webview', options, () => {
     assert.equal(tops[5], tops[0])
   }))
 
-  test('the buttons are only shown in a diff', inEditor(long, async (editor) => {
+  test('the buttons are only shown in a diff', inBoth(long, async (editor) => {
     const count = () => editor.page.locator('button[data-type$="-change"]:visible').count()
     assert.equal(await count(), 0)
     await marksOf(editor, 'modified', [])
@@ -557,15 +557,23 @@ describe('webview', options, () => {
     await marksOf(editor, 'modified', undefined)
     assert.equal(await count(), 0)
     await editor.page.keyboard.press('Alt+F5')
-    assert.equal(await editor.page.evaluate(() => window.vditor.vditor.ir.element.scrollTop), 0)
+    assert.equal(await editor.page.evaluate(() => {
+      const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+      return element.scrollTop
+    }), 0)
   }))
 
-  test('the older version cannot be edited', inEditor(text, async (editor) => {
-    await editor.placeCaretAfter('First')
-    await editor.type('Z')
-    assert.equal(await editor.markdown(), text)
-    assert.ok(!(await editor.commands()).includes('edit'))
-    const opacity = await editor.page.evaluate(() => getComputedStyle(window.vditor.vditor.ir.element).opacity)
-    assert.equal(opacity, '1', 'readable')
-  }, { readOnly: true }))
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: the older version cannot be edited`, inEditor(text, async (editor) => {
+      await editor.placeCaretAfter('First')
+      await editor.type('Z')
+      assert.equal(await editor.markdown(), text)
+      assert.ok(!(await editor.commands()).includes('edit'))
+      const seen = await editor.page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        return [currentMode, getComputedStyle(element).opacity]
+      })
+      assert.deepEqual(seen, [mode, '1'], 'readable')
+    }, { readOnly: true, options: { mode } }))
+  }
 })

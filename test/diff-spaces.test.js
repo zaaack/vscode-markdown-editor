@@ -51,6 +51,8 @@ before(async () => {
 })
 after(() => browser?.close())
 
+const modeOf = ({ page }) => page.evaluate(() => window.vditor.vditor.currentMode)
+
 /**
  * Opens the two sides in real pages, with the extension between them. With `isLinked`, they can
  * also talk to each other directly, as in VS Code.
@@ -118,11 +120,18 @@ const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [
   try {
     for (const { panel } of sides) await panel.send({ command: 'ready' })
     await settle()
+    const { mode } = modifiedOptions
+    if (mode) assert.deepEqual(await Promise.all(sides.map(modeOf)), [mode, mode])
     await check({ host, original: sides[0], modified: sides[1], settle, checkAligned })
   } finally {
     await Promise.all(sides.map(({ editor }) => editor.close()))
     await context?.close()
   }
+}
+
+/** Runs `check` in a new diff for each mode. */
+const inBothModes = (original, modified, check) => async (t) => {
+  for (const mode of ['wysiwyg', 'ir']) await t.test(mode, inDiff(original, modified, check, { mode }))
 }
 
 const long = 'many words '.repeat(60).trim()
@@ -173,13 +182,13 @@ describe('webview', options, () => {
     }
   }
 
-  test('the space is drawn where the block is missing', inDiff(...cases['paragraph added'].slice(0, 2), async ({ original, modified }) => {
+  test('the space is drawn where the block is missing', inBothModes(...cases['paragraph added'].slice(0, 2), async ({ original, modified }) => {
     assert.deepEqual([(await spacesOf(original)).length, await spacesOf(modified)], [1, []])
     assert.ok((await spacesOf(original))[0] > 50)
     assert.equal(await original.page.locator('.vmd-diff-place').count(), 0, 'the space is enough')
   }))
 
-  test('both sides take the same scroll position, without moving back', inDiff(lines(filler, 'end', ''), lines(long, '', filler, 'end', ''), async ({ original, modified, settle }) => {
+  test('both sides take the same scroll position, without moving back', inBothModes(lines(filler, 'end', ''), lines(long, '', filler, 'end', ''), async ({ original, modified, settle }) => {
     for (const [leader, top] of [[modified, 150], [original, 300], [modified, 0], [original, 150]]) {
       await scrollTo(leader, top)
       await settle()
@@ -214,7 +223,7 @@ describe('webview', options, () => {
   }))
 
   test('both sides change of mode together, and stay aligned', inDiff(...cases['paragraph added'].slice(0, 2), async ({ original, modified, settle, checkAligned }) => {
-    const modes = () => Promise.all([original, modified].map(({ page }) => page.evaluate(() => window.vditor.vditor.currentMode)))
+    const modes = () => Promise.all([original, modified].map(modeOf))
     for (const mode of ['ir', 'wysiwyg', 'sv', 'ir']) {
       await modified.editor.switchTo(mode)
       await settle()
@@ -223,7 +232,7 @@ describe('webview', options, () => {
     }
   }))
 
-  test('the other side follows when one goes to a change', inDiff(
+  test('the other side follows when one goes to a change', inBothModes(
     lines(filler, 'gone', '', filler, 'old', '', filler), lines(filler, filler, 'new', '', filler),
     async ({ original, modified, settle }) => {
       const tops = []
@@ -245,7 +254,7 @@ describe('webview', options, () => {
     }
   ))
 
-  test('the spaces follow the size of the window', inDiff(...cases['longer paragraph'].slice(0, 2), async ({ original, modified, settle, checkAligned }) => {
+  test('the spaces follow the size of the window', inBothModes(...cases['longer paragraph'].slice(0, 2), async ({ original, modified, settle, checkAligned }) => {
     const [before] = await spacesOf(original)
     for (const { page } of [original, modified]) await page.setViewportSize({ width: 450, height: 400 })
     await settle()
@@ -254,7 +263,7 @@ describe('webview', options, () => {
     assert.equal(await settle(), 0, 'nothing is sent at rest')
   }))
 
-  test('the sides scroll each other directly', inDiff(lines(filler, 'end', ''), lines(long, '', filler, 'end', ''), async ({ original, modified, settle }) => {
+  test('the sides scroll each other directly', inBothModes(lines(filler, 'end', ''), lines(long, '', filler, 'end', ''), async ({ original, modified, settle }) => {
     const { channel } = modified.panel.posted.filter((m) => m.command === 'diff-spaces').pop()
     assert.equal(original.panel.posted.filter((m) => m.command === 'diff-spaces').pop().channel, channel)
     // The pages of the tests are not in the same browser profile: this stands for the other side
@@ -277,9 +286,10 @@ describe('webview', options, () => {
     assert.notEqual(await modified.page.evaluate(() => window.got.at(-1)), 90, 'it is not sent back')
   }))
 
-  test('the spaces stay while typing beside them', inDiff(lines('one', '', 'two', '', 'end', ''), lines('one', '', long, '', 'two', '', 'end', ''), async ({ original, modified, settle, checkAligned }) => {
+  test('the spaces stay while typing beside them', inBothModes(lines('one', '', 'two', '', 'end', ''), lines('one', '', long, '', 'two', '', 'end', ''), async ({ original, modified, settle, checkAligned }) => {
     const gap = () => modified.page.evaluate(() => {
-      const [, , two, end] = window.vditor.vditor.ir.element.children
+      const { currentMode, [currentMode]: { element: view } } = window.vditor.vditor
+      const [, , two, end] = view.children
       return end.getBoundingClientRect().top - two.getBoundingClientRect().top
     })
     // On the longer side, then with a space above what is typed
@@ -288,10 +298,11 @@ describe('webview', options, () => {
     await modified.editor.type('abc')
     assert.equal(await gap(), before)
     const topOf = () => original.page.evaluate(() => {
-      const [one, two] = window.vditor.vditor.ir.element.children
+      const { currentMode, [currentMode]: { element: view } } = window.vditor.vditor
+      const [one, two] = view.children
       two.outerHTML = two.outerHTML
       return new Promise((resolve) => requestAnimationFrame(() => resolve(
-        window.vditor.vditor.ir.element.children[1].getBoundingClientRect().top - one.getBoundingClientRect().top)))
+        view.children[1].getBoundingClientRect().top - one.getBoundingClientRect().top)))
     })
     assert.ok((await topOf()) > 80, 'the block that is rendered again keeps its space')
     await settle()
@@ -372,7 +383,8 @@ describe('webview', options, () => {
     }
   }
 
-  test('the spaces go away with the diff', inDiff(...cases['paragraph removed'].slice(0, 2), async ({ original, modified, settle }) => {
+  test('the spaces go away with the diff', inBothModes(...cases['paragraph removed'].slice(0, 2), async ({ original, modified, settle }) => {
+    assert.equal((await spacesOf(modified)).length, 1)
     original.panel.dispose()
     await settle()
     assert.deepEqual(await spacesOf(modified), [])
@@ -488,7 +500,7 @@ describe('folded sections', options, () => {
     }, { mode }))
   }
 
-  test('a section that opens for the caret opens in the other side', inDiff(older, newer, async ({ original, modified, settle }) => {
+  test('a section that opens for the caret opens in the other side', inBothModes(older, newer, async ({ original, modified, settle }) => {
     await modified.editor.placeCaretAfter('deep')
     await settle()
     assert.deepEqual([await openOf(original), await openOf(modified)], [['outer'], ['outer']])

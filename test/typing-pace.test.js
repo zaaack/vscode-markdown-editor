@@ -110,7 +110,7 @@ describe('webview', options, () => {
     }
   }))
 
-  test('the line numbers wait for a pause in a big file, then are right', inEditor(`first\n\n${big}`, async (editor) => {
+  test('the line numbers wait for a pause in a big file, then are right', inBoth(`first\n\n${big}`, async (editor) => {
     await editor.placeCaretAfter('first')
     await editor.page.keyboard.press('Enter')
     await editor.type('new')
