@@ -1,5 +1,9 @@
 import { withoutState } from './inline-html'
 
+/** The preview of a diagram, which may be drawn after a step was recorded: this is not a change. */
+const diagram = /<pre class="vditor-(?:ir|wysiwyg)__preview"[^>]*><(code|div) class="language-mermaid"[^]*?<\/\1><\/pre>/g
+/** Same, if it is not drawn yet */
+const undrawn = /(<pre class="vditor-(?:ir|wysiwyg)__preview" data-render=)"1"(?=><(?:code|div) class="language-mermaid">)/g
 const rendered = '[data-render="1"] > :is(.language-math, .language-echarts, .language-plantuml, .language-mindmap)'
 
 /**
@@ -10,11 +14,15 @@ const rendered = '[data-render="1"] > :is(.language-math, .language-echarts, .la
 export function fixUndo() {
   const editor = vditor.vditor as any
   const { undo } = editor
-  const { addToUndoStack, addCaret, clearStack } = undo
+  const { addToUndoStack, clearStack } = undo
+  /** Gives the content to record. Vditor only draws what has `data-render="2"` when it comes back. */
+  const addCaret = (...args: unknown[]): string =>
+    Object.getPrototypeOf(undo).addCaret.apply(undo, args).replace(undrawn, '$1"2"')
+  undo.addCaret = addCaret
   /** Mode whose content was added to the history since it is shown. */
   let recordedMode = ''
 
-  const withoutCaret = (text: string) => withoutState(text).replace('<wbr>', '')
+  const withoutCaret = (text: string) => withoutState(text).replace(diagram, '').replace('<wbr>', '')
   const isRecorded = () => {
     const { undoStack, lastText } = undo[editor.currentMode]
     const { element } = editor[editor.currentMode]
@@ -23,7 +31,7 @@ export function fixUndo() {
     if (editor.currentMode === 'sv') return isLast(element.value)
     // The history has the source of the formulas and charts, not what they show
     return isLast(element.innerHTML) ||
-      (!!element.querySelector(rendered) && isLast(addCaret.call(undo, editor)))
+      (!!element.querySelector(rendered) && isLast(addCaret(editor)))
   }
   undo.addToUndoStack = (...args: unknown[]) => {
     recordedMode = editor.currentMode
@@ -39,9 +47,9 @@ export function fixUndo() {
     if (editor[editor.currentMode].composingLock) return
     // Setting the focus while a key is pressed breaks the first input, see Vditor's
     // recordFirstPosition()
-    undo.addCaret = () => addCaret.call(undo, editor)
+    undo.addCaret = () => addCaret(editor)
     undo.addToUndoStack(editor)
-    delete undo.addCaret
+    undo.addCaret = addCaret
   }
   const recordBeforeEdit = () => {
     if (recordedMode !== editor.currentMode) record()

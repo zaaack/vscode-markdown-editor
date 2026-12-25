@@ -149,7 +149,8 @@ class EditorPanel {
    * Hides #app until BOTH of these are true: (a) the external main.css has actually
    * finished loading (its <link>'s onload sets data-vmd-css-loaded="1" - see below),
    * and (b) main.ts confirms Vditor has fully finished building its UI and applying
-   * the saved scroll position (sets data-vmd-ready="1" - see main.ts). Both
+   * the saved scroll position (sets data-vmd-ready="1" - see main.ts), or that it shows
+   * the beginning of a long file (data-vmd-beginning - see load-text.ts). Both
    * conditions are necessary: a script's execution is not guaranteed to wait for an
    * earlier stylesheet to finish loading, so Vditor can finish building (and fire
    * its ready signal) *before* its own real CSS sizing has actually loaded, which
@@ -159,7 +160,7 @@ class EditorPanel {
    * rather than placed in main.css itself, since that stylesheet is exactly the
    * thing this rule needs to not depend on to take effect.
    */
-  static appVisibilityCss = `#app{opacity:0}body[data-vmd-ready="1"][data-vmd-css-loaded="1"] #app{opacity:1}`
+  static appVisibilityCss = `#app{opacity:0}body:is([data-vmd-ready="1"],[data-vmd-beginning])[data-vmd-css-loaded="1"] #app{opacity:1}`
 
   private _disposables: vscode.Disposable[] = []
   private readonly _scrollSync: ScrollSync
@@ -654,6 +655,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     // Send update to webview
     const updateWebview = (props: { type?: 'init' | 'update'; options?: any; theme?: 'dark' | 'light' } = {}) => {
       lastSyncedContent = undefined
+      if (props.type === 'init') diff.hasBeginning = false
       webviewPanel.webview.postMessage({
         command: 'update',
         content: document.getText(),
@@ -662,6 +664,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             // The two sides of a diff start together
             scrollTop: (!readOnly && !diff.isInDiff && EditorPanel._scrollPositions.get(uri.fsPath)) || 0,
             readOnly,
+            isInDiff: diff.isInDiff,
             line: scrollSync.topLine(),
           }
           : {}),
@@ -741,11 +744,15 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           this.context.globalState.update(KeyVditorOptions, options)
           break
         }
+        case 'beginning':
+          diff.showBeginning()
+          break
         case 'mode':
           diff.setMode(message.mode)
           break
         case 'fold':
         case 'open-block':
+        case 'show-diagrams':
         case 'view':
           diff.tellOther(message)
           break

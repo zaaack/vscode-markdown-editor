@@ -12,5 +12,14 @@ export function setConversionTime(time: number) {
   conversionTime = time
 }
 
+let lastUse = -Infinity
+
+/** The user typed or scrolled, here or in the other side of a diff. */
+export function markUse() {
+  lastUse = performance.now()
+}
+
+export const timeSinceUse = () => performance.now() - lastUse
+
 /** How long to wait after a key: at least `shortest`. */
 export const pauseAfterKey = (shortest: number) => Math.max(shortest, Math.min(longestPause, conversionTime * 5))

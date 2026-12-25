@@ -68,7 +68,7 @@ function setAttribute(element: Element, name: string, value: string | undefined)
 }
 
 /** `isUsed`: whether the caret is where the user put it. */
-function markAlerts(root: Element, isUsed: boolean) {
+export function markAlerts(root: Element, isUsed: boolean) {
   for (const quote of root.querySelectorAll('blockquote')) {
     const alert = readAlert(quote)
     setAttribute(quote, alertAttribute, alert?.type)

@@ -31,6 +31,7 @@
 - Outline of the headings (menu `…` of the toolbar), on the left or on the right: the buttons in its title move it to the other side and close it
 - Sticky scroll: the headings of the current section stay at the top, in the instant rendering and WYSIWYG modes
 - Opens `.md`, `.markdown` and `.mdc` files
+- Long files: their beginning is shown at once, to read it. The text can be edited once the whole file is loaded, when the moving bar under the toolbar goes away
 
 For more usage please see [vditor](https://github.com/Vanessa219/vditor).
 

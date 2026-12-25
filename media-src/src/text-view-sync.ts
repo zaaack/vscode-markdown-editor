@@ -1,7 +1,7 @@
 /** Follows the text views of the file in VS Code, and tells them which line is shown here. */
 
 import { isAligned, takeAwaited } from './diff-spaces'
-import { isPlaced, scrollerOf, setScrollTop, showLine, topLine } from './split-scroll'
+import { isPlaced, markPlaced, scrollerOf, showLine, topLine } from './split-scroll'
 
 /** The text of the file, as long as `element` does not change: it is slow to get from Vditor. */
 let known: { element: HTMLElement; markdown: string } | undefined
@@ -43,7 +43,7 @@ export function sendLine(getMarkdown: () => string) {
     if (!takeAwaited(element)) return
   } else {
     if (isPlaced(element)) return
-    setScrollTop(element, element.scrollTop)
+    markPlaced(element)
   }
   const line = Math.max(0, topLine(mode, markdownOf(element, getMarkdown)))
   vscode.postMessage({ command: 'scroll-line', line })

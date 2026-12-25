@@ -232,7 +232,7 @@ function addRows(matches: BlockMatch[], root: HTMLElement): BlockMatch[] {
 }
 
 /** Pairs the blocks shown in `root` with the lines (from 0) of `markdown`, in order. */
-export function matchBlocks(markdown: string, root: HTMLElement): BlockMatch[] {
+function findMatches(markdown: string, root: HTMLElement): BlockMatch[] {
   const lines = markdown.split('\n')
   const source = readSource(lines)
   const rendered = readRendered(root)
@@ -245,6 +245,35 @@ export function matchBlocks(markdown: string, root: HTMLElement): BlockMatch[] {
     return { element, line, end: next ? Math.min(end, source[next[0]].line) : end }
   })
   return addRows(matches, root)
+}
+
+/** What Vditor draws from the source of a block: colors of the code, formulas, diagrams... */
+const drawnSelector = ['ir', 'wysiwyg']
+  .map((mode) => `[data-type]:not([data-type="html-block"]) > .vditor-${mode}__preview[data-render]`).join()
+
+/** Whether only something drawn from the text changed at `node`, later: not the text. */
+export function isDrawn(node: Node): boolean {
+  const element = node instanceof Element ? node : node.parentElement
+  return !!element?.closest(drawnSelector)
+}
+
+/** The last blocks of each editor: several parts ask for the same ones */
+const found = new WeakMap<HTMLElement, { markdown: string; matches: BlockMatch[]; changes: MutationObserver }>()
+
+export function matchBlocks(markdown: string, root: HTMLElement): BlockMatch[] {
+  const last = found.get(root)
+  const isSame = last?.markdown === markdown && last.changes.takeRecords().every(({ target }) => isDrawn(target))
+  if (isSame) return last.matches.map((match) => ({ ...match }))
+  last?.changes.disconnect()
+  const matches = findMatches(markdown, root)
+  const changes = new MutationObserver((records) => {
+    if (records.every(({ target }) => isDrawn(target))) return
+    changes.disconnect()
+    found.delete(root)
+  })
+  changes.observe(root, { childList: true, subtree: true, characterData: true })
+  found.set(root, { markdown, matches, changes })
+  return matches.map((match) => ({ ...match }))
 }
 
 /**

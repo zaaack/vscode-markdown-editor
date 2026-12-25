@@ -42,6 +42,8 @@ export class DiffEditor {
   private _openTimer: NodeJS.Timeout | undefined
   /** How this side shows the text, unless it is read-only */
   private _mode: string | undefined
+  /** This side shows at least the beginning of its text */
+  hasBeginning = false
   /** What the webview has, to only send what changes */
   private _sentSpaces: string | undefined
   private _timer: NodeJS.Timeout | undefined
@@ -125,6 +127,16 @@ export class DiffEditor {
   private _followMode() {
     const mode = this._other?._mode
     if (mode) this._panel.webview.postMessage({ command: 'set-mode', mode })
+  }
+
+  /**
+   * This side shows the beginning of its text. Loading the rest of a long file may block both
+   * sides: they only do it once each of them shows something.
+   */
+  showBeginning() {
+    this.hasBeginning = true
+    if (this._other && !this._other.hasBeginning) return
+    for (const side of [this, this._other]) side?._panel.webview.postMessage({ command: 'load' })
   }
 
   /** The webview is ready: it did not get what was sent before. */

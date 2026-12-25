@@ -52,6 +52,42 @@ body.vmd-table-nowrap .vditor-reset table th {
   white-space: nowrap;
   overflow-wrap: normal;
 }
+/* While a long text is loaded, see load-text.ts */
+.vmd-loading {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: 2px;
+  overflow: hidden;
+}
+/* Only moved, which still works while the page is busy */
+.vmd-loading::before {
+  content: '';
+  display: block;
+  width: 15%;
+  height: 100%;
+  background-color: var(--vscode-progressBar-background, #0e70c0);
+  animation: vmd-loading 2s linear infinite;
+}
+@keyframes vmd-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(700%);
+  }
+}
+/* Where the diagrams are drawn and measured, see diagrams.ts */
+.vmd-diagram-bench {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
 /* The outline: see outline.ts */
 .vditor-outline--right {
   order: 1;
@@ -99,6 +135,19 @@ body.vmd-in-diff .vmd-outline-close {
 }
 .vditor-ir pre.vditor-reset {
   position: relative;
+}
+/* The marks of markdown around a text, such as **, which Vditor hides. In a long file, there are
+   thousands of them. Vditor puts each one in a scrollable box without a size, and animates it: the
+   browser was slow to open the file and to scroll. A text without a size needs none of this.
+   Not the html tags that are shown, see below. */
+.vditor-ir .vditor-ir__node .vditor-ir__marker {
+  transition: none;
+}
+.vditor-ir .vditor-ir__node:not(.vditor-ir__node--expand)
+  .vditor-ir__marker:not(.vditor-ir__marker--heading, .vditor-ir__marker--pre, [data-html-shown] > *, [data-html-tag='raw'] > *) {
+  overflow: visible;
+  font-size: 0;
+  line-height: 0;
 }
 /* Prevent the browser's native scroll-anchoring from autonomously shifting scrollTop
    as async content above the viewport (mermaid diagrams, images, lazily-sized
@@ -163,13 +212,22 @@ body.vmd-in-diff .vmd-outline-close {
 :where(.vmd-line-numbers) .vditor-toolbar.vditor-toolbar--pin {
   padding-left: calc(var(--vmd-line-digits, 4) * 7px + 32px) !important;
 }
-.vmd-line-numbers-gutter {
+.vmd-scroll-layer {
   position: fixed;
+  /* Under the headings that stay at the top */
   z-index: 0;
-  box-sizing: border-box;
-  width: calc(var(--vmd-line-digits, 4) * 7px + 4px);
   overflow: hidden;
   pointer-events: none;
+}
+.vmd-scroll-layer > div {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.vmd-line-numbers-clip {
+  box-sizing: border-box;
+  width: calc(var(--vmd-line-digits, 4) * 7px + 4px);
   user-select: none;
   border-right: 1px solid rgba(128, 128, 128, 0.12);
 }
@@ -701,13 +759,6 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
 }
 
 /* What changed, in a diff: see diff-marks.ts */
-.vmd-diff-marks {
-  position: fixed;
-  overflow: hidden;
-  pointer-events: none;
-  /* Under the headings that stay at the top */
-  z-index: 0;
-}
 .vmd-diff-marks > div {
   position: absolute;
   left: 0;

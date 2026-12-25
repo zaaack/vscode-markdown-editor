@@ -6,6 +6,7 @@
  */
 
 import { matchBlocks } from './match-blocks'
+import { listenToModes } from './modes'
 import { hiddenHeight, scrollTopFor } from './sticky-headings'
 
 /**
@@ -170,10 +171,13 @@ function syncSplitView() {
 /** Where the code put the views, to tell its moves from those of the user */
 const placed = new WeakMap<HTMLElement, number>()
 
+/** For a move of the user that is dealt with. Without setting its position: it may already be further. */
+export const markPlaced = (element: HTMLElement) => placed.set(element, element.scrollTop)
+
 export function setScrollTop(element: HTMLElement, top: number) {
   element.scrollTop = top
   // It may be less than asked, at the end of the text
-  placed.set(element, element.scrollTop)
+  markPlaced(element)
 }
 
 /** False once the user has scrolled `element`. */
@@ -228,14 +232,19 @@ export function showLine(mode: string, markdown: string, line: number, onMove?: 
     setScrollTop(element, scrollTopFor(element, convert(pointsOf(mode, markdown), line, 'line', 'y')))
     onMove?.(element)
   }
-  show()
+  // Before each image, for the text not to be seen elsewhere: sections are folded right after this
+  const watch = () => {
+    frame = requestAnimationFrame(watch)
+    show()
+  }
+  let frame = 0
+  watch()
   const stop = () => {
-    clearInterval(timer)
+    cancelAnimationFrame(frame)
     clearTimeout(end)
     for (const name of userEvents) document.removeEventListener(name, stop, true)
   }
   const userEvents = ['wheel', 'pointerdown', 'keydown', 'click']
-  const timer = setInterval(show, 150)
   const end = setTimeout(stop, 2000)
   stopShowing = stop
   for (const name of userEvents) document.addEventListener(name, stop, true)
@@ -257,25 +266,21 @@ export function placeSourceCaret(scrollTop = 0) {
   setScrollTop(source, scrollTop)
 }
 
-function keepPlaceBetweenModes() {
-  // The keyboard shortcuts of Vditor click on these buttons too
-  window.vditor.vditor.toolbar.element.addEventListener('click', (event) => {
-    const button = (event.target as Element).closest?.('button[data-mode]')
+function keepPlaceBetweenModes(getMarkdown: () => string) {
+  listenToModes((mode) => {
     const { currentMode } = window.vditor.vditor
-    const mode = button?.getAttribute('data-mode')
-    if (!mode || mode === currentMode) return
-    const markdown = window.vditor.getValue()
+    const markdown = getMarkdown()
     const line = scrollerOf(currentMode).scrollTop ? topLine(currentMode, markdown) : -1
-    // Once Vditor has changed the mode
-    setTimeout(() => {
-      if (window.vditor.vditor.currentMode !== mode) return
+    return (isChanged) => {
+      if (!isChanged) return
       if (mode === 'sv') setSourceCaret(line)
       showLine(mode, markdown, line)
-    })
-  }, true)
+    }
+  })
 }
 
-export function syncScroll() {
+/** To call each time Vditor is created. `getMarkdown` gives the text of the file. */
+export function syncScroll(getMarkdown: () => string) {
   syncSplitView()
-  keepPlaceBetweenModes()
+  keepPlaceBetweenModes(getMarkdown)
 }

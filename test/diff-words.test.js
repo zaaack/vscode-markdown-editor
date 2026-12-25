@@ -182,6 +182,26 @@ describe('webview', options, () => {
       assert.equal(await editor.markdown(), lines(newComment, '', 'end', ''))
     }))
 
+    test(`${mode}: the words follow the marks that open before them`, inEditor(lines('one **bold** new', '', 'end', ''), async (editor) => {
+      await editor.switchTo(mode)
+      await send(editor, lines('one **bold** old', '', 'end', ''), lines('one **bold** new', '', 'end', ''))
+      const isOnWord = () => editor.page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        const text = [...element.querySelector('p').childNodes].pop()
+        const range = document.createRange()
+        range.setStart(text, text.data.indexOf('new'))
+        range.setEnd(text, text.data.indexOf('new') + 3)
+        const mark = document.querySelector('.vmd-diff-marks > .vmd-diff-word').getBoundingClientRect()
+        return Math.abs(mark.left - range.getBoundingClientRect().left) < 2
+      })
+      assert.ok(await isOnWord())
+      await editor.placeCaretAfter('bo')
+      await editor.page.keyboard.press('ArrowRight')
+      await editor.page.waitForTimeout(300)
+      assert.equal(await editor.page.evaluate(() => !!document.querySelector('.vditor-ir__node--expand')), mode === 'ir')
+      assert.ok(await isOnWord())
+    }))
+
     // What is shown in place of a source that has changed, then this source once it is open
     const rendered = {
       formula: ['one two $a + n$ three', 'one two $a + m$ three', '.katex-html', ['m']],

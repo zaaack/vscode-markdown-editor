@@ -6,7 +6,9 @@
 
 import { follow, track, Tracked } from './find-again'
 import { BlockMatch } from './match-blocks'
-import { isPlaced, setScrollTop, stopShowing } from './split-scroll'
+import { markUse } from './pace'
+import { tellMoved } from './scroll-layer'
+import { isPlaced, markPlaced, setScrollTop, stopShowing } from './split-scroll'
 
 /** See src/diff-align.ts */
 interface Spaces {
@@ -144,6 +146,7 @@ function applySpaces() {
   })
   fitSpaces()
   setScrollTop(root, root.scrollTop + heightOfSeen() - seenAt)
+  tellMoved()
 }
 
 /** `spaces` is undefined when the two sides cannot be aligned. */
@@ -160,7 +163,7 @@ export function setSpaces(spaces?: Spaces, channelName?: string) {
  * Tells VS Code where the `blocks` of `view` are, without the spaces. `view` is undefined when
  * the source is shown: its lines have nothing to do with the blocks of the other side.
  */
-export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[]) {
+export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[], isWhole = true) {
   if (view !== root) {
     hideSpaces()
     shown = []
@@ -185,7 +188,8 @@ export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[]) 
   hideSpaces()
   const origin = originOf()
   const tops = [...targets].map(([line, element]) => [line, (measured.get(element) || element).getBoundingClientRect().top - origin])
-  const end = root.lastElementChild ? root.lastElementChild.getBoundingClientRect().bottom - origin : 0
+  const last = root.lastElementChild
+  const end = !isWhole ? undefined : last ? last.getBoundingClientRect().bottom - origin : 0
   fitSpaces()
   // Without the spaces, the text may have been too short for it
   if (root.scrollTop !== scrollTop) root.scrollTop = scrollTop
@@ -229,10 +233,23 @@ export function takeAwaited(element: HTMLElement): boolean {
   return isAwaited
 }
 
+/** Where the other side is, further than the text that is loaded in this one */
+let missedTop: number | undefined
+
+/** To call when a part of a long text was added. */
+export function catchUp() {
+  if (missedTop !== undefined) placeAt(missedTop)
+}
+function placeAt(top: number) {
+  setScrollTop(root, top)
+  missedTop = top - root.scrollTop > 1 ? top : undefined
+}
+
 /** Whether the other side must take the same scroll position as `element`, moved by the user. */
 export function leadsOther(element: HTMLElement): boolean {
   if (!isAligned(element) || isPlaced(element)) return false
-  setScrollTop(element, element.scrollTop)
+  missedTop = undefined
+  markPlaced(element)
   awaitedTop = element.scrollTop
   return true
 }
@@ -253,17 +270,17 @@ function link(name?: string) {
     if (!isLinked) channel.postMessage({})
     isLinked = true
     if (data.top !== undefined) followOther(data.top)
-    if (data.message) onTold(data.message)
+    if (data.message) listeners.get(data.message.command)?.(data.message)
   }
   channel.postMessage({})
 }
 
 export const isDirect = () => isLinked
 
-let onTold = (_message: any) => {}
-/** `listener` gets what `tellOther` sends from the other side, when they are linked. */
-export const listenToOther = (listener: typeof onTold) => {
-  onTold = listener
+const listeners = new Map<string, (message: any) => void>()
+/** `listener` gets these messages that `tellOther` sends from the other side, when they are linked. */
+export function listenToOther(commands: string[], listener: (message: any) => void) {
+  for (const command of commands) listeners.set(command, listener)
 }
 export function tellOther(message: object) {
   if (isLinked) channel.postMessage({ message })
@@ -288,6 +305,8 @@ export function scrollOther(top: number) {
 export function followOther(top: number, isRealigned?: boolean) {
   if (!root || !wanted || !Number.isFinite(top)) return
   stopShowing()
-  setScrollTop(root, top)
-  if (!isRealigned) awaitedTop = root.scrollTop
+  placeAt(top)
+  if (isRealigned) return
+  awaitedTop = root.scrollTop
+  markUse()
 }

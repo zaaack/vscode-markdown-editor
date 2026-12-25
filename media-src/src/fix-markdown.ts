@@ -92,11 +92,12 @@ function markSoftBreaks(html: string): string {
   const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT)
   const texts: Text[] = []
   while (walker.nextNode()) texts.push(walker.currentNode as Text)
+  // Only one: the browser updates all those that exist each time a text is split
+  const range = document.createRange()
   for (const text of texts) {
     const block = text.parentElement?.closest('p, li, h1, h2, h3, h4, h5, h6')
     if (!block || !text.data.includes('\n')) continue
     if (text.parentElement.closest(notText)) continue
-    const range = document.createRange()
     let rest = text
     for (let at = rest.data.indexOf('\n'); at >= 0; at = rest.data.indexOf('\n')) {
       const lineFeed = rest.splitText(at)
@@ -596,12 +597,76 @@ function insertHardBreak(event: KeyboardEvent) {
   element.closest('.vditor-reset').dispatchEvent(new InputEvent('input', init))
 }
 
-/** Loads `markdown` in place of the current document. */
-export function setMarkdown(markdown: string, clearUndo = false) {
+/** Reads how `markdown` is written, to write it back in the same way. To call before converting it. */
+export function readStyle(markdown: string) {
   hardBreak = findHardBreak(markdown)
   findSpacing(markdown)
   findStyle(markdown)
-  vditor.setValue(markdown, clearUndo)
+}
+
+const converterOf = (mode: string) => mode === 'ir' ? 'Md2VditorIRDOM' : 'Md2VditorDOM'
+
+/** The blocks that the editor shows for `markdown`, without what is drawn in them. */
+export function toNodes(markdown: string): Node[] {
+  const { currentMode, lute } = vditor.vditor
+  const template = document.createElement('template')
+  template.innerHTML = lute[converterOf(currentMode)](markdown)
+  return [...template.content.childNodes]
+}
+
+/**
+ * Has Vditor draw what is in these blocks: colors of the code, formulas, diagrams... It does it in
+ * the editor, and has the browser place the whole text again for each block of code. Here, they
+ * are not in the page yet.
+ */
+export function renderNodes(nodes: Node[]): Node[] {
+  const editor = vditor.vditor as any
+  const { currentMode, lute, outline } = editor
+  const view = editor[currentMode]
+  const { element } = view
+  const name = converterOf(currentMode)
+  const convert = lute[name]
+  const aside = document.createElement('div')
+  // What Vditor does with the result of the converter
+  Object.defineProperty(aside, 'innerHTML', { set: () => aside.append(...nodes) })
+  view.element = aside
+  lute[name] = () => ''
+  outline.render = () => {}
+  try {
+    vditor.setValue('-')
+  } finally {
+    view.element = element
+    lute[name] = convert
+    delete outline.render
+  }
+  return [...aside.childNodes]
+}
+
+/** Loads `markdown` in place of the current document. */
+export function setMarkdown(markdown: string, clearUndo = false) {
+  const { currentMode, [currentMode]: { element } } = vditor.vditor
+  readStyle(markdown)
+  if (currentMode === 'sv' || !markdown) {
+    vditor.setValue(markdown, clearUndo)
+    return
+  }
+  element.replaceChildren(...renderNodes(toNodes(markdown)))
+  endLoading(clearUndo)
+}
+
+/** To call once the whole text is in the editor. */
+export function endLoading(clearUndo: boolean) {
+  const editor = vditor.vditor as any
+  editor.outline.render(editor)
+  // Nothing to undo in the older version of a diff
+  if (clearUndo && editor[editor.currentMode].element.getAttribute('contenteditable') !== 'false') vditor.clearStack()
+}
+
+/** What the editor contains, when it is already known */
+let given: string | undefined
+/** Until it is called again without a text, Vditor gets `markdown` when it asks for the whole text. */
+export function giveMarkdown(markdown?: string) {
+  given = markdown
 }
 
 /**
@@ -689,6 +754,7 @@ export function fixMarkdown() {
     convertPart[name] = lute[name]
     // Vditor, the line numbers, the diff... ask for the same text one after the other
     wrap([name], (html, convert) => {
+      if (given !== undefined) return given
       if (last?.name === name) {
         if (last.html === html) return last.markdown
         // Opening a block or folding a section is not a change of the text

@@ -3,6 +3,7 @@
  * the editor, as line-numbers.ts does: its content, which Vditor reads back, is left as it is.
  */
 
+import { showDiagrams } from './diagrams'
 import {
   followBlocks, followStep, listenToOther, nextStep, sendLayout, setSpaces, spaceInside, spacePlaces, tellOther,
 } from './diff-spaces'
@@ -10,13 +11,15 @@ import { followView, View } from './diff-view'
 import { drawnWords, FoundWords, findWords, readWords, Word } from './diff-words'
 import { follow, track, Tracked } from './find-again'
 import { foldedTitleIn, foldedTitleOf, foldSection, listenToFolds, listSections } from './html-sections'
-import { BlockMatch, matchBlocks, matchRawBlocks } from './match-blocks'
+import { isLoading } from './load-text'
+import { BlockMatch, isDrawn, matchBlocks, matchRawBlocks } from './match-blocks'
 import {
   closeOthers, closeSourcesLeftOpen, isBeingEdited, isInline, listSourceBlocks, openAttributes, openBlockOf, openOnly,
   sourceTextOf,
 } from './open-blocks'
 import { setOutlineVersion } from './outline'
 import { pauseAfterKey } from './pace'
+import { listenToMoves, ScrollLayer } from './scroll-layer'
 import { sourcePoints } from './split-scroll'
 import { scrollTopFor } from './sticky-headings'
 
@@ -70,6 +73,8 @@ interface Rank {
 /** What the user did in a side, that the other one does too */
 type Opening = { step: number } & (
   | { command: 'view'; view: View }
+  /** Those that are drawn, but not shown yet */
+  | { command: 'show-diagrams' }
   | { command: 'fold'; isOpen: boolean; title: string; place: SharedPlace }
   /** The block whose source is shown, if there is one */
   | { command: 'open-block'; kind?: string; source?: string; place?: SharedPlace; isAgain: boolean }
@@ -92,6 +97,7 @@ let drawNow = () => {}
 let goTo = (_step: 1 | -1) => {}
 let open = (_opening: Opening) => {}
 let share = (_view: View) => {}
+let shareShown = () => {}
 let stop = () => {}
 
 function foldPlace(head: HTMLElement): Place {
@@ -211,7 +217,13 @@ export const shareView = (view: View) => share(view)
 
 /** The user folded a section in the other side, opened a block to see its source, or changed how the text is shown. */
 export const openAsOther = (opening: Opening) => open(opening)
-listenToOther(openAsOther)
+listenToOther(['fold', 'open-block', 'show-diagrams', 'view'], openAsOther)
+
+/** To call when diagrams are about to be shown: the other side shows them at the same time. */
+export const shareDiagrams = () => shareShown()
+
+/** To call once a long text is loaded. */
+export const refreshDiffMarks = () => refreshNow()
 
 /** Shows the next change, or the previous one. After the last one, goes back to the first one. */
 export const goToChange = (step: 1 | -1) => goTo(step)
@@ -235,10 +247,7 @@ export function initDiffMarks(getMarkdown: () => string) {
   stop()
   const { ir, wysiwyg, sv } = window.vditor.vditor
   const views: HTMLElement[] = [ir.element, wysiwyg.element, sv.element]
-  const layer = document.createElement('div')
-  layer.className = 'vmd-diff-marks'
-  layer.setAttribute('aria-hidden', 'true')
-  document.body.append(layer)
+  const layer = new ScrollLayer('vmd-diff-marks', 'vmd-diff-clip')
   let marks: Mark[] = []
   let shown: HTMLElement
   let frame = 0
@@ -258,43 +267,43 @@ export function initDiffMarks(getMarkdown: () => string) {
     return mark.found.words && drawnWords(mark.found.words)
   }
 
+  /** Whether the user scrolled since the last change where one went */
+  const hasLeft = () => current && Math.abs(current.top - shown.scrollTop) > 2
+
   const draw = () => {
     frame = 0
     const view = views.find((element) => element.getClientRects().length)
-    layer.hidden = !view || !diff
-    if (layer.hidden) return
+    if (!view || !diff) {
+      layer.hide()
+      return
+    }
     if (view !== shown) {
       shown = view
       refresh()
     }
-    const rect = view.getBoundingClientRect()
-    Object.assign(layer.style, {
-      left: rect.left + 'px',
-      top: rect.top + 'px',
-      width: view.clientWidth + 'px',
-      height: view.clientHeight + 'px',
-    })
-    layer.dataset.side = diff.side
-    layer.style.setProperty('--vmd-background', getComputedStyle(view).backgroundColor)
+    const { left } = view.getBoundingClientRect()
+    const { from, to, origin } = layer.begin(view, view.clientWidth)
+    layer.content.dataset.side = diff.side
+    layer.content.style.setProperty('--vmd-background', getComputedStyle(view).backgroundColor)
     const elements: HTMLElement[] = []
     const spaces = view === sv.element ? [] : spacePlaces()
     const add = (type: string, at: { top: number; bottom: number; left?: number; right?: number }) => {
       const element = document.createElement('div')
       element.className = `vmd-diff-${type}`
-      element.style.top = at.top - rect.top + 'px'
+      element.style.top = at.top - origin + 'px'
       element.style.height = at.bottom - at.top + 'px'
       if (at.left !== undefined) {
-        element.style.left = at.left - rect.left + 'px'
+        element.style.left = at.left - left + 'px'
         element.style.width = at.right - at.left + 'px'
       }
       elements.push(element)
       return element
     }
     const folds = new Set<HTMLElement>()
-    const isSeen = (at: Place) => at.bottom >= rect.top && at.top <= rect.bottom
+    const isNear = (at: Place) => at.bottom - origin >= from && at.top - origin <= to
     for (const mark of marks) {
       const at = mark.place()
-      if (!at || !isSeen(at)) continue
+      if (!at || !isNear(at)) continue
       if (at.fold) {
         // Once for each section, whatever changed in it
         if (!folds.has(at.fold)) add('hidden', at)
@@ -306,13 +315,13 @@ export function initDiffMarks(getMarkdown: () => string) {
       add(mark.type, at).classList.toggle('vmd-diff-partial', !!words)
       // What changed but is not shown, such as the url of a link, must not go unnoticed
       if (words?.isHidden) add('hidden', at)
-      for (const place of words?.places || []) if (isSeen(place)) add('word', place)
+      for (const place of words?.places || []) if (isNear(place)) add('word', place)
     }
-    for (const at of spaces) if (isSeen(at)) add('space', at)
-    if (current && Math.abs(current.top - view.scrollTop) > 2) current = undefined
+    for (const at of spaces) if (isNear(at)) add('space', at)
+    if (hasLeft()) current = undefined
     const at = current && changePlaces().get(current.change)
     if (at) add('current', at)
-    layer.replaceChildren(...elements)
+    layer.content.replaceChildren(...elements)
   }
   /** Where each change is on the screen, but those that are not shown at all */
   const changePlaces = () => {
@@ -341,7 +350,7 @@ export function initDiffMarks(getMarkdown: () => string) {
       .sort((a, b) => a.change - b.change)
     if (!targets.length) return
     const from = shown.scrollTop
-    let index = current && Math.abs(current.top - from) <= 2
+    let index = current && !hasLeft()
       ? targets.findIndex(({ change }) => change === current.change)
       : -1
     if (index >= 0) index += step
@@ -419,6 +428,9 @@ export function initDiffMarks(getMarkdown: () => string) {
   share = (view) => {
     if (diff) tell({ command: 'view', step: nextStep(), view })
   }
+  shareShown = () => {
+    if (diff) tell({ command: 'show-diagrams', step: nextStep() })
+  }
 
   /** The sections, with their lines in the file */
   const sectionLines = () => {
@@ -494,6 +506,11 @@ export function initDiffMarks(getMarkdown: () => string) {
       measureSoon()
       return
     }
+    if (opening.command === 'show-diagrams') {
+      showDiagrams()
+      measureSoon()
+      return
+    }
     if (!canOpen()) return
     if (opening.command === 'fold') {
       const found = findSection(opening.title, opening.place)
@@ -523,10 +540,11 @@ export function initDiffMarks(getMarkdown: () => string) {
       sendLayout(undefined, [])
     } else {
       const { markdown, blocks } = readContent()
-      marks = renderedMarks(shown, blocks, markdown, diff.ranges)
+      const lineCount = isLoading() ? markdown.split('\n').length : Infinity
+      marks = renderedMarks(shown, blocks, markdown, diff.ranges.filter(({ start }) => start < lineCount))
       typed = typed.filter(({ element }) => shown.contains(element))
       marks.push(...typed.filter(({ element }) => !isMarked(element)).map(blockMark))
-      sendLayout(shown, blocks)
+      sendLayout(shown, blocks, !isLoading())
       observeBlocks()
     }
   }
@@ -579,10 +597,23 @@ export function initDiffMarks(getMarkdown: () => string) {
     drawLater()
   }
 
+  /** Finds the words again in the blocks where `nodes` are: the same text was drawn again */
+  const forgetWords = (nodes: Node[]) => {
+    const redrawn = marks.filter(({ found, block }) => found && nodes.some((node) => block.element.contains(node)))
+    if (!redrawn.length) return
+    for (const mark of redrawn) mark.found = undefined
+    drawLater()
+  }
+
   const onMutation = (records: MutationRecord[]) => {
     // The buttons of the tables are in the page, but not in the text
     const isButtons = (node: Node) => node instanceof Element && !!node.closest(tableButtons)
-    if (records.every(({ target, addedNodes }) => isButtons(target) || (addedNodes.length && [...addedNodes].every(isButtons)))) return
+    const isText = ({ target, addedNodes }: MutationRecord) =>
+      !isButtons(target) && !(addedNodes.length && [...addedNodes].every(isButtons)) && !isDrawn(target)
+    if (!records.some(isText)) {
+      forgetWords(records.map(({ target }) => target))
+      return
+    }
     // Before the screen is drawn: otherwise the marks and the spaces would blink at each key
     followBlocks()
     version++
@@ -590,7 +621,11 @@ export function initDiffMarks(getMarkdown: () => string) {
     refreshLater()
   }
   const mutations = new MutationObserver(onMutation)
-  const openings = new MutationObserver(checkOpened)
+  const openings = new MutationObserver(() => {
+    checkOpened()
+    // A source moves what follows it in its line, even when the block keeps its height
+    drawLater()
+  })
   const closeWhenReadOnly = ({ target, currentTarget }: MouseEvent) => {
     const view = currentTarget as HTMLElement
     if (view.getAttribute('contenteditable') === 'false') closeOthers(view, target as Element)
@@ -630,12 +665,14 @@ export function initDiffMarks(getMarkdown: () => string) {
   }
   for (const view of views) sizes.observe(view)
   sv.element.addEventListener('input', refreshLater)
-  document.addEventListener('scroll', drawLater, true)
+  const onScroll = ({ target }: Event) => {
+    if (layer.scrolled(target) || hasLeft()) drawLater()
+  }
+  document.addEventListener('scroll', onScroll, true)
+  const stopListening = listenToMoves(drawLater)
   // An image that is loaded or a section that is opened moves what is below
   document.addEventListener('load', drawLater, true)
   document.addEventListener('toggle', drawLater, true)
-  // In ir mode, the space around a source grows while it opens
-  document.addEventListener('transitionend', drawLater, true)
   window.addEventListener('resize', drawLater)
   refreshNow = () => {
     refresh()
@@ -660,10 +697,10 @@ export function initDiffMarks(getMarkdown: () => string) {
     }
     sizes.disconnect()
     sv.element.removeEventListener('input', refreshLater)
-    document.removeEventListener('scroll', drawLater, true)
+    document.removeEventListener('scroll', onScroll, true)
+    stopListening()
     document.removeEventListener('load', drawLater, true)
     document.removeEventListener('toggle', drawLater, true)
-    document.removeEventListener('transitionend', drawLater, true)
     window.removeEventListener('resize', drawLater)
     layer.remove()
   }

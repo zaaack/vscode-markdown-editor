@@ -5,7 +5,8 @@ import { Change } from './line-diff'
 /** What a side measures: the height of the start of its blocks, by line, and the one of its end. */
 export interface Layout {
   tops: [line: number, y: number][]
-  end: number
+  /** Undefined while the end of a long text is not loaded */
+  end?: number
 }
 /** The heights to add before some lines, and at the end. */
 export interface Spaces {
@@ -60,6 +61,7 @@ export function alignSides(changes: Change[], original: Layout, modified: Layout
       inModified -= gap
     }
   }
+  if (original.end === undefined || modified.end === undefined) return spaces
   const gap = modified.end + inModified - (original.end + inOriginal)
   if (gap > 0) spaces.original.end = gap
   else if (gap < 0) spaces.modified.end = -gap

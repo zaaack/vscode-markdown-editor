@@ -4,6 +4,8 @@
  * shown over the editor, outside of what Vditor turns into markdown.
  */
 
+import { endOf, listenToMoves } from './scroll-layer'
+
 /** Height of each heading kept at the top, see main.css */
 const rowHeight = 22
 /** The browser rounds the scroll positions */
@@ -108,6 +110,9 @@ function scrollToHeading(heading: HTMLElement) {
   scroller.scrollTop = scrollTopFor(scroller, heading.getBoundingClientRect().top - originOf(scroller))
 }
 
+/** The heading whose text each row has */
+const labelled = new WeakMap<Element, Heading>()
+
 /** The text of a heading, without the markdown that the "ir" mode has in it. */
 function labelOf(heading: HTMLElement): string {
   const copy = heading.cloneNode(true) as HTMLElement
@@ -130,11 +135,22 @@ function start(): () => void {
   let shown: HTMLElement
   let rows: Row[] = []
   let frame = 0
+  let headings: Heading[] = []
+  let end = 0
+  /** Whether the headings may not be where they were: scrolling does not move them in the text */
+  let isMoved = true
 
   const draw = () => {
     frame = 0
-    shown = editors.find((element) => element.getClientRects().length)
-    const headings = shown ? findHeadings(shown) : []
+    const view = editors.find((element) => element.getClientRects().length)
+    isMoved ||= view !== shown || !view || Math.abs(endOf(view) - end) > 0.5
+    shown = view
+    if (isMoved) {
+      headings = shown ? findHeadings(shown) : []
+      end = shown ? endOf(shown) : 0
+    }
+    const isPlaced = !isMoved && !list.hidden
+    isMoved = false
     rows = shown ? findRows(shown, headings) : []
     list.hidden = !rows.length
     if (!shown) return
@@ -146,17 +162,23 @@ function start(): () => void {
     if (shown.style.scrollPaddingTop !== padding) shown.style.scrollPaddingTop = padding
     if (!rows.length) return
 
-    const { left, top } = shown.getBoundingClientRect()
-    Object.assign(list.style, {
-      left: left + 'px', top: top + 'px', width: shown.clientWidth + 'px', height: height + 'px',
-      paddingLeft: getComputedStyle(shown).paddingLeft,
-    })
+    list.style.height = height + 'px'
+    if (!isPlaced) {
+      const { left, top } = shown.getBoundingClientRect()
+      Object.assign(list.style, {
+        left: left + 'px', top: top + 'px', width: shown.clientWidth + 'px',
+        paddingLeft: getComputedStyle(shown).paddingLeft,
+      })
+    }
     // The same elements are kept, for the clicks
     while (list.children.length > rows.length) list.lastChild.remove()
     rows.forEach(({ heading, y }, i) => {
       const row = (list.children[i] || list.appendChild(document.createElement('div'))) as HTMLElement
-      const label = labelOf(heading.element)
-      if (row.textContent !== label) row.textContent = label
+      if (!isPlaced || labelled.get(row) !== heading) {
+        const label = labelOf(heading.element)
+        if (row.textContent !== label) row.textContent = label
+        labelled.set(row, heading)
+      }
       row.style.top = y + 'px'
       // The next heading pushes a row behind the ones before
       row.style.zIndex = String(rows.length - i)
@@ -164,6 +186,10 @@ function start(): () => void {
   }
   const drawLater = () => {
     frame ||= requestAnimationFrame(draw)
+  }
+  const measureLater = () => {
+    isMoved = true
+    drawLater()
   }
 
   // The caret stays where it is
@@ -189,7 +215,7 @@ function start(): () => void {
   }
 
   // A block changes of height when an image is loaded, a section is opened...
-  const sizes = new ResizeObserver(drawLater)
+  const sizes = new ResizeObserver(measureLater)
   const observeSizes = () => {
     sizes.disconnect()
     for (const editor of editors) {
@@ -199,13 +225,14 @@ function start(): () => void {
   }
   const mutations = new MutationObserver((changes) => {
     if (changes.some(({ target }) => editors.includes(target as HTMLElement))) observeSizes()
-    drawLater()
+    measureLater()
   })
   for (const editor of editors) mutations.observe(editor, { childList: true, subtree: true, characterData: true })
   observeSizes()
   document.addEventListener('scroll', drawLater, true)
   document.addEventListener('click', followOutline, true)
-  window.addEventListener('resize', drawLater)
+  window.addEventListener('resize', measureLater)
+  const stopListening = listenToMoves(measureLater)
   drawLater()
 
   return () => {
@@ -214,7 +241,8 @@ function start(): () => void {
     mutations.disconnect()
     document.removeEventListener('scroll', drawLater, true)
     document.removeEventListener('click', followOutline, true)
-    window.removeEventListener('resize', drawLater)
+    window.removeEventListener('resize', measureLater)
+    stopListening()
     list.remove()
   }
 }

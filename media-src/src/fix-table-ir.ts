@@ -7,7 +7,7 @@ import $ from 'jquery'
 import { updateHotkeyTip } from 'vditor/src/ts/util/compatibility'
 import { lang } from './lang'
 
-const tablePanelId = 'fix-table-ir-wrapper'
+export const tablePanelId = 'fix-table-ir-wrapper'
 let disableVscodeHotkeys = false
 export function fixTableIr() {
   const eventRoot = vditor.vditor.ir.element

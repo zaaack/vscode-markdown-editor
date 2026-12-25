@@ -19,6 +19,40 @@ describe('GitHub alerts are saved as they were written', options, () => {
   test('caution', keeps('CAUTION'))
 })
 
+describe('marks that are hidden around a text', options, () => {
+  const text = '# title\n\n' + Array.from({ length: 5 }, () =>
+    '**bold** and *italic* and `code` and [link](https://example.com "title") and ~~gone~~ and $a^2$ and <kbd>key</kbd>\n\n' +
+    '- item **bold**\n\n| a **b** |\n| - |\n| `c` |\n\n```js\ncode\n```\n').join('\n')
+  test('take no room, and open without animation', inEditor(text, async (editor) => {
+    const { page } = editor
+    const heights = () => page.evaluate(() =>
+      [...window.vditor.vditor.ir.element.children].map((block) => block.getBoundingClientRect().height))
+    const before = await heights()
+    // As in Vditor
+    const style = await page.addStyleTag({
+      content: '.vditor-ir .vditor-ir__marker.vditor-ir__marker { overflow: hidden !important; font-size: inherit !important; line-height: inherit !important; }',
+    })
+    for (const [i, height] of (await heights()).entries()) {
+      // The place of a block changes how its height is rounded
+      assert.ok(Math.abs(height - before[i]) <= 1, `block ${i}: ${before[i]} instead of ${height}`)
+    }
+    await style.evaluate((element) => element.remove())
+    assert.equal(await page.evaluate(() =>
+      document.getAnimations().filter(({ timeline }) => timeline === document.timeline).length), 0)
+
+    const widthOf = () => page.locator('.vditor-ir [data-type="strong"] .vditor-ir__marker').first()
+      .evaluate((mark) => mark.getBoundingClientRect().width)
+    assert.equal(await widthOf(), 0)
+    await editor.placeCaretAfter('bo')
+    await page.keyboard.press('ArrowRight')
+    await page.waitForSelector('.vditor-ir__node--expand[data-type="strong"]')
+    const width = await widthOf()
+    assert.ok(width > 5, `${width} px`)
+    await page.waitForTimeout(200)
+    assert.equal(await widthOf(), width)
+  }))
+})
+
 describe('button for the cells of the tables', options, () => {
   test('stays as it is when the editor is created again', inBoth('| a |\n| - |\n| b |\n', async ({ page }, mode) => {
     const button = page.locator('button[data-type="table-wrap"]')

@@ -111,6 +111,28 @@ describe('extension', () => {
     }
   })
 
+  test('both sides show their beginning before one of them loads the rest', async () => {
+    const [original, modified] = await openDiff()
+    const loads = () => [original, modified].map(({ posted }) => posted.filter((m) => m.command === 'load').length)
+    // The second time, as when the theme changes
+    for (const count of [0, 1]) {
+      for (const panel of [original, modified]) await panel.send({ command: 'ready' })
+      assert.deepEqual([original, modified].map(({ posted }) => posted.filter((m) => m.type === 'init').pop().isInDiff), [true, true])
+      await modified.send({ command: 'beginning' })
+      assert.deepEqual(loads(), [count, count])
+      await original.send({ command: 'beginning' })
+      assert.deepEqual(loads(), [count + 1, count + 1])
+    }
+  })
+
+  test('an editor that is alone does not wait for another one', async () => {
+    const panel = await startExtension().openSide(file(note), 'a')
+    await panel.send({ command: 'ready' })
+    assert.equal(panel.posted.find((m) => m.type === 'init').isInDiff, false)
+    await panel.send({ command: 'beginning' })
+    assert.equal(panel.posted.filter((m) => m.command === 'load').length, 1)
+  })
+
   test('two versions in git: the first one opened is the original', async () => {
     const host = startExtension()
     const panels = [

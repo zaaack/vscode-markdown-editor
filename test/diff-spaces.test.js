@@ -57,7 +57,7 @@ const modeOf = ({ page }) => page.evaluate(() => window.vditor.vditor.currentMod
  * Opens the two sides in real pages, with the extension between them. With `isLinked`, they can
  * also talk to each other directly, as in VS Code.
  */
-const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [], isLinked = false) => async (t) => {
+const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [], isLinked = false, beforeLoad = undefined) => async (t) => {
   if (!browser) return t.skip('no Chrome, Edge or Playwright browser installed')
   const host = startExtension({ textEditors })
   const context = isLinked ? await browser.newContext() : undefined
@@ -65,7 +65,7 @@ const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [
   for (const [uri, text] of [[gitFile(note, 'HEAD'), original], [file(note), modified]]) {
     const readOnly = uri.scheme === 'git'
     const panel = await host.openSide(uri, text)
-    const editor = await openEditor(browser, files, text, { context, readOnly, options: readOnly ? {} : modifiedOptions })
+    const editor = await openEditor(browser, files, text, { context, readOnly, options: readOnly ? {} : modifiedOptions, beforeLoad })
     await editor.page.setViewportSize({ width: 700, height: 400 })
     sides.push({ panel, editor, page: editor.page, received: 0, sent: 0 })
   }
@@ -388,7 +388,8 @@ describe('webview', options, () => {
     original.panel.dispose()
     await settle()
     assert.deepEqual(await spacesOf(modified), [])
-    assert.equal(await modified.page.evaluate(() => document.getAnimations().length), 0)
+    assert.equal(await modified.page.evaluate(() =>
+      document.getAnimations().filter(({ timeline }) => timeline === document.timeline).length), 0)
   }))
 })
 
@@ -1011,6 +1012,104 @@ describe('footnotes', options, () => {
         })
         assert.equal(await gap(original), await gap(modified))
       }, { mode }))
+    }
+  }
+})
+
+describe('diagrams', options, () => {
+  const words = Array.from({ length: 12 }, (_, i) => `word${i}`)
+  const older = words.map((word) => lines(word, '', '```mermaid', 'graph TD', `${word}-->next`, '```', '')).join('\n')
+  // One more only in the file, and one that is taller there
+  const newer = older
+    .replace('word4\n', 'added\n\n```mermaid\ngraph TD\nadded-->next\n```\n\nword4\n')
+    .replace('word7-->next', 'word7-->next\nnext-->last')
+  for (const isLinked of [true, false]) {
+    for (const mode of ['ir', 'wysiwyg']) {
+      const how = isLinked ? 'linked' : 'through the extension'
+      test(`${mode}: the two sides are at the same height once all are drawn, ${how}`, inDiff(older, newer, async ({ original, modified, settle, checkAligned }) => {
+        const countDrawn = ({ page }, count) => page.waitForFunction((count) => {
+          const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+          return element.querySelectorAll(`.vditor-${currentMode}__preview .language-mermaid svg`).length === count
+        }, count, { timeout: 20000 })
+        await Promise.all([countDrawn(original, 12), countDrawn(modified, 13)])
+        await settle()
+        await checkAligned(words)
+        assert.equal(await modified.editor.markdown(), newer)
+      }, { mode }, [], isLinked))
+    }
+  }
+
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: one that both sides have is only drawn in one of them`, inDiff(older, newer, async ({ original, modified, settle, checkAligned }) => {
+      const pages = [original.page, modified.page]
+      await Promise.all(pages.map((page) => page.evaluate(() => clearInterval(window.using))))
+      await Promise.all(pages.map((page, i) => page.waitForFunction((count) => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        return element.querySelectorAll(`.vditor-${currentMode}__preview .language-mermaid svg`).length === count
+      }, 12 + i, { timeout: 20000 })))
+      await settle()
+      await checkAligned(words)
+      const [left, right] = await Promise.all(pages.map((page) => page.evaluate(() => window.drawing)))
+      assert.ok(left.length && right.length, `${left.length} and ${right.length}`)
+      assert.deepEqual([...new Set([...left, ...right])].length, left.length + right.length)
+    }, { mode }, [], true, () => {
+      window.drawing = []
+      const { postMessage } = BroadcastChannel.prototype
+      BroadcastChannel.prototype.postMessage = function (data) {
+        if (data.message?.command === 'drawing') window.drawing.push(data.message.key)
+        postMessage.call(this, data)
+      }
+      // As if one was scrolling, until both sides are linked
+      window.using = setInterval(() => document.dispatchEvent(new WheelEvent('wheel')), 50)
+    }))
+  }
+})
+
+describe('long file', options, () => {
+  const words = Array.from({ length: 700 }, (_, i) => `word${i}`)
+  const older = words.map((word) => `${word} ${'text '.repeat(12).trim()}\n`).join('\n')
+  const newer = older.replace('word3 ', 'added\n\nword3 ').replace('word600 ', `${long}\n\nword600 `)
+  for (const isLinked of [true, false]) {
+    for (const mode of ['ir', 'wysiwyg']) {
+      const how = isLinked ? 'linked' : 'through the extension'
+      test(`${mode}: both sides are scrolled together while it is loaded, ${how}`, inDiff(older, newer, async ({ original, modified, settle, checkAligned }) => {
+        await Promise.all([original, modified].map(({ page }, i) => page.evaluate(([content, mode, readOnly]) => {
+          document.body.removeAttribute('data-vmd-ready')
+          window.postMessage({ command: 'update', type: 'init', theme: 'light', options: { mode }, content, readOnly, isInDiff: true }, '*')
+        }, [i ? newer : older, mode, !i])))
+        for (const { page } of [original, modified]) await page.waitForSelector('.vmd-loading', { state: 'attached' })
+        await modified.page.mouse.move(300, 200)
+        await modified.page.mouse.wheel(0, 700)
+        await modified.page.waitForFunction(() => {
+          const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+          return element.scrollTop === 700
+        })
+        if (isLinked) {
+          await original.page.waitForFunction(() => {
+            const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+            return element.scrollTop === 700 && !!document.querySelector('.vmd-loading')
+          })
+        }
+        const watch = ({ page }) => page.evaluate(() => {
+          const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+          window.lowest = Infinity
+          const look = () => {
+            window.lowest = Math.min(window.lowest, element.scrollTop)
+            requestAnimationFrame(look)
+          }
+          look()
+        })
+        if (isLinked) await watch(original)
+        await watch(modified)
+        await settle()
+        for (const { page } of [original, modified]) await page.waitForSelector('body[data-vmd-ready]')
+        await settle()
+        assert.deepEqual([await scrollOf(original), await scrollOf(modified)], [700, 700])
+        await checkAligned(['word2', 'word3', 'word599', 'word600', 'word699'])
+        // Neither has gone back to the start
+        assert.equal(await modified.page.evaluate(() => window.lowest), 700)
+        if (isLinked) assert.equal(await original.page.evaluate(() => window.lowest), 700)
+      }, { mode }, [], isLinked))
     }
   }
 })
