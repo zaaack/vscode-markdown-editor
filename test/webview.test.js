@@ -41,6 +41,93 @@ describe('button for the cells of the tables', options, () => {
   }))
 })
 
+describe('side of the outline', options, () => {
+  const markdown = '# One\n\ntext\n\n## Two\n\nend\n'
+  /** Which side the outline is on, and whether what is drawn over the text is where the text is */
+  const stateOf = ({ page }) => page.evaluate(() => {
+    const { currentMode, [currentMode]: { element }, outline } = window.vditor.vditor
+    const leftOf = (it) => it.getBoundingClientRect().left
+    if (!outline.element.offsetWidth) return 'hidden'
+    if (leftOf(document.querySelector('.vmd-line-numbers-gutter')) !== leftOf(element)) return 'line numbers not moved'
+    return leftOf(outline.element) < leftOf(element) ? 'left' : 'right'
+  })
+  /** What is drawn over the text follows it a little later. */
+  const checkState = async (editor, expected) => {
+    const start = Date.now()
+    while (await stateOf(editor) !== expected && Date.now() - start < 3000) await editor.page.waitForTimeout(30)
+    assert.equal(await stateOf(editor), expected)
+  }
+  const savedSides = ({ page }) => page.evaluate(() =>
+    window.sent.filter(({ command }) => command === 'save-options').map(({ options }) => options.outlinePosition))
+  const open = ({ page }) => page.evaluate(() => document.querySelector('button[data-type="outline"]').click())
+
+  test('changes with its button, and is saved', inBoth(markdown, async (editor) => {
+    const { page } = editor
+    await checkState(editor, 'hidden')
+    await open(editor)
+    await checkState(editor, 'left')
+    await editor.placeCaretAfter('text')
+    await page.waitForTimeout(600)
+    const before = (await savedSides(editor)).length
+    await page.click('.vmd-outline-side')
+    await checkState(editor, 'right')
+    assert.deepEqual((await savedSides(editor)).slice(before), ['right'])
+    // The caret stayed in the text
+    await editor.type('Z')
+    assert.equal(await editor.lastEdit(), markdown.replace('text', 'textZ'))
+    await page.click('.vmd-outline-side')
+    await checkState(editor, 'left')
+    assert.deepEqual((await savedSides(editor)).slice(before), ['right', 'left'])
+  }))
+
+  test('closes with its other button, which stays on the screen', inBoth(
+    Array.from({ length: 60 }, (_, i) => `# Title ${i}\n`).join('\n') + '\ntext\n',
+    async (editor, mode) => {
+      const { page } = editor
+      await open(editor)
+      await editor.placeCaretAfter('text')
+      const isLit = () => page.evaluate(() => document.querySelector('button[data-type="outline"]').classList.contains('vditor-menu--current'))
+      assert.equal(await isLit(), true)
+      for (const name of ['side', 'close']) {
+        // What is really there, for a mouse
+        assert.equal(await page.evaluate((name) => {
+          const { element } = window.vditor.vditor.outline
+          element.scrollTop = element.scrollHeight
+          const { left, top, width, height } = document.querySelector(`.vmd-outline-${name}`).getBoundingClientRect()
+          return element.scrollTop > 100 && !!document.elementFromPoint(left + width / 2, top + height / 2).closest(`.vmd-outline-${name}`)
+        }, name), true, name)
+      }
+      await page.click('.vmd-outline-close')
+      await checkState(editor, 'hidden')
+      assert.equal(await isLit(), false)
+      await editor.type('Z')
+      assert.match(await editor.lastEdit(), /^textZ$/m)
+      // Still closed in the other mode, and one click opens it again
+      await editor.switchTo(mode === 'ir' ? 'wysiwyg' : 'ir')
+      await checkState(editor, 'hidden')
+      await open(editor)
+      await checkState(editor, 'left')
+    }
+  ))
+
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: on the side that was saved, also after other options change`, inEditor(markdown, async (editor) => {
+      await checkState(editor, 'right')
+      await editor.switchTo(mode === 'ir' ? 'wysiwyg' : 'ir')
+      await editor.page.waitForFunction(() => window.sent.some(({ command }) => command === 'save-options'))
+      assert.deepEqual(new Set(await savedSides(editor)), new Set(['right']))
+      await checkState(editor, 'right')
+      // Reset config: back to the left
+      await editor.page.evaluate((mode) => {
+        const options = { mode, outline: { enable: true } }
+        window.postMessage({ command: 'update', type: 'init', theme: 'dark', options, content: '# Other\n' }, '*')
+      }, mode)
+      await editor.page.waitForFunction(() => document.querySelector('.vditor--dark') && document.body.dataset.vmdReady)
+      await checkState(editor, 'left')
+    }, { options: { mode, outline: { enable: true }, outlinePosition: 'right' } }))
+  }
+})
+
 describe('pipes in the code of a table stay escaped', options, () => {
   const keeps = (cell) =>
     inEditor(`| a | b |\n| - | - |\n| ${cell} | end |\n`, async (editor) => {

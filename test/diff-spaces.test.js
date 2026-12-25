@@ -823,6 +823,52 @@ describe('buttons that change how the text is shown', options, () => {
   }))
 })
 
+describe('outline', options, () => {
+  const older = lines('# Title', '', filler, 'end', '')
+  const newer = lines('# Title', '', long, '', filler, 'end', '')
+  const press = ({ page }) => page.evaluate(() => document.querySelector('button[data-type="outline"]').click())
+  const close = ({ page }) => page.click('.vmd-outline-close')
+  /** The side of the outline, the buttons that it has, and the width of the text. */
+  const stateOf = ({ page }) => page.evaluate(() => {
+    const { currentMode, [currentMode]: { element }, outline } = window.vditor.vditor
+    const [text, list] = [element, outline.element].map((it) => it.getBoundingClientRect())
+    const buttons = ['side', 'close'].filter((name) => document.querySelector(`.vmd-outline-${name}`).getClientRects().length)
+    const isLit = document.querySelector('button[data-type="outline"]').classList.contains('vditor-menu--current')
+    return { side: list.width ? (list.left < text.left ? 'left' : 'right') : undefined, buttons, isLit, width: Math.round(text.width) }
+  })
+  // The page is 700 pixels wide, with a border of 1 pixel
+  const hidden = { side: undefined, buttons: [], isLit: false, width: 698 }
+  const shownOn = (side) => ({ side, buttons: ['close'], isLit: true, width: 698 - 251 })
+
+  test('on the outer side, only where it is opened', inBothModes(older, newer, async ({ original, modified, settle, checkAligned }) => {
+    const check = async (left, right, name) => {
+      await settle()
+      assert.deepEqual([await stateOf(original), await stateOf(modified)], [left, right], name)
+      await checkAligned(['Title', 'end'])
+    }
+    await check(hidden, hidden, 'at first')
+    await press(modified)
+    await check(hidden, shownOn('right'), 'on the right')
+    await press(original)
+    await check(shownOn('left'), shownOn('right'), 'in both')
+    await close(modified)
+    await check(shownOn('left'), hidden, 'on the left')
+    await close(original)
+    await check(hidden, hidden, 'closed')
+    await press(modified)
+    await check(hidden, shownOn('right'), 'opened again')
+  }))
+
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: on the side that was chosen once the diff is closed`, inDiff(older, newer, async ({ modified }) => {
+      assert.deepEqual(await stateOf(modified), shownOn('right'))
+      await modified.page.evaluate(() => window.postMessage({ command: 'diff', side: 'modified' }, '*'))
+      await modified.page.waitForFunction(() => !document.body.classList.contains('vmd-in-diff'))
+      assert.deepEqual(await stateOf(modified), { ...shownOn('left'), buttons: ['side', 'close'] })
+    }, { mode, outline: { enable: true } }))
+  }
+})
+
 describe('formulas inside a text', options, () => {
   const table = (...rows) => lines('| a | b |', '| - | - |', ...rows, '')
   const older = lines('start', '',

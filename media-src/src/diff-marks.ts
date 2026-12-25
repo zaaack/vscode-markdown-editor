@@ -15,6 +15,7 @@ import {
   closeOthers, closeSourcesLeftOpen, isBeingEdited, isInline, listSourceBlocks, openAttributes, openBlockOf, openOnly,
   sourceTextOf,
 } from './open-blocks'
+import { setOutlineVersion } from './outline'
 import { pauseAfterKey } from './pace'
 import { sourcePoints } from './split-scroll'
 import { scrollTopFor } from './sticky-headings'
@@ -201,6 +202,7 @@ export function setDiff(side: string, ranges?: LineRange[]) {
   if (!diff) setSpaces()
   // Shows the buttons
   document.body.classList.toggle('vmd-in-diff', !!diff)
+  setOutlineVersion(diff?.side)
   refreshNow()
 }
 

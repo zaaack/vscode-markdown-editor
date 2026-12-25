@@ -17,6 +17,7 @@ import { t, lang } from './lang'
 import { previewActions } from './vditor-texts'
 import { toolbar } from './toolbar'
 import { handleThemeMenus, initContentTheme } from './content-theme'
+import { forgetOutline, initOutline } from './outline'
 import { showTableWrap } from './table-wrap'
 import { fixTableIr } from './fix-table-ir'
 import { followMode, forgetMode, initDiffMode } from './diff-mode'
@@ -337,6 +338,7 @@ function initVditor(msg) {
   // After the merge, to take precedence over the theme in the stored options
   initContentTheme(defaultOptions, msg.theme)
   forgetMode()
+  forgetOutline()
   if (window.vditor) {
     vditor.destroy()
     window.vditor = null
@@ -369,6 +371,7 @@ function initVditor(msg) {
       handleThemeMenus((themes) => shareView({ themes }))
       showTableWrap()
       initDiffView(shareView)
+      initOutline(defaultOptions.outlinePosition, saveVditorOptions)
       handleToolbarClick()
       fixTableIr()
       fixPanelHover()
