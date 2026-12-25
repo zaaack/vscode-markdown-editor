@@ -73,6 +73,14 @@ describe('line numbers of the blocks', options, () => {
     assert.deepEqual(await linesOf(editor), [1, 3, 5, 7, 9, 10, 12, 14, 16])
   }))
 
+  const entities = [
+    'one &copy; two', '', '&copy; three', '', '**R&amp;D** four', '', 'caf&eacute; &#233;', '', '## Q&amp;A', '', '- a&nbsp;b', '- &lt;c&gt;', '',
+    '| &copy; | d |', '| - | - |', '| e&amp;f | g |', '', 'last', '',
+  ].join('\n')
+  test('are there beside entities in the text', inBoth(entities, async (editor) => {
+    assert.deepEqual(await linesOf(editor), [1, 3, 5, 7, 9, 11, 12, 14, 16, 18])
+  }))
+
   test('count the blank lines that the editor does not keep', inBoth('a\n\n\n\n\nb\n', async (editor) => {
     assert.deepEqual(await linesOf(editor), [1, 6])
     // The file is then saved without them

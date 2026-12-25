@@ -135,6 +135,8 @@ describe('webview', options, () => {
     'line break in an item': ['- the first<br>item of all', '- the last<br>item of all', pale('last')],
     'beside a comment': ['one two <!-- note --> three four', 'one 2 <!-- note --> three four', pale('2')],
     'only a comment': ['one two <!-- old --> three', 'one two <!-- new --> three', hidden(), pale('new')],
+    'beside an entity': ['one two &copy; three', 'one 2 &copy; three', pale('2')],
+    'beside a letter written as an entity': ['un caf&eacute; noir', 'un caf&eacute; long', pale('long')],
     'line added at the end of a paragraph': ['one two three', 'one two three\nlast line', pale('last line')],
     'line added in a paragraph': ['one two three\nsix seven eight', 'one two three\nfour five\nsix seven eight', pale('four five')],
     'line removed at the end of a paragraph': ['one two three\nlast line', 'one two three', pale()],

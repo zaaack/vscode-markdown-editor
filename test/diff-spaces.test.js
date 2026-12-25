@@ -773,7 +773,7 @@ describe('formulas inside a text', options, () => {
 })
 
 describe('sources that Vditor leaves open', options, () => {
-  const text = lines('start', '', '```js', 'code = 1', '```', '', 'with $a^2$ and $b^2$', '', '| a      | b |', '| ------ | - |', '| &copy; | c |', '', 'end', '')
+  const text = lines('start', '', '```js', 'code = 1', '```', '', 'with $a^2$ and $b^2$, then &copy; too', '', 'end', '')
   const openOf = ({ page }) => page.evaluate(() =>
     [...window.vditor.vditor.wysiwyg.element.querySelectorAll('.vditor-wysiwyg__block > :first-child')]
       .filter((source) => source.getBoundingClientRect().width > 5)

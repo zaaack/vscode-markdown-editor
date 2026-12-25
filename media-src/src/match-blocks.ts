@@ -21,7 +21,7 @@ const codeSelector =
 const blockSelector = `h1, h2, h3, h4, h5, h6, p, li, tr, hr, summary, ${codeSelector}`
 /** Text that is not in both the source and the rendered block */
 const ignoredSelector =
-  '.vditor-ir__marker, code[data-html-tag], code[data-type="html-inline"], code[data-type="math-inline"], .footnotes-ref, [data-type="footnotes-ref"], .language-math, .katex, style, script'
+  '.vditor-ir__marker, code[data-html-tag], code[data-type="html-inline"], code[data-type="math-inline"], [data-type="html-entity"], .footnotes-ref, [data-type="footnotes-ref"], .language-math, .katex, style, script'
 const nestedSelector = 'ul, ol, p, pre, table, blockquote, div, details'
 
 /** Only the letters and digits: the rest may be markdown syntax. */

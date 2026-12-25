@@ -100,12 +100,19 @@ async function openEditor(browser, files, markdown, { locale = 'en-US', context,
             [...document.querySelectorAll(selector)].find((el) => el.offsetParent),
             NodeFilter.SHOW_TEXT
           )
+          // Vditor splits a text at the caret when it records a step to undo
+          let last
+          let before = ''
           while (walker.nextNode()) {
-            const index = walker.currentNode.data.indexOf(text)
+            const node = walker.currentNode
+            if (node.previousSibling !== last) before = ''
+            const index = (before + node.data).indexOf(text)
             if (index >= 0) {
-              getSelection().collapse(walker.currentNode, index + text.length)
+              getSelection().collapse(node, index + text.length - before.length)
               return
             }
+            before += node.data
+            last = node
           }
           throw new Error(`Text not found: ${text}`)
         },
