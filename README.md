@@ -75,7 +75,17 @@ For more usage please see [vditor](https://github.com/Vanessa219/vditor).
 
 - open the diff of a markdown file, from the Source Control view for example
 - click `Reopen Editor With...` in the menu of the tab, or type it in the command palette
-- select `Markdown Editor`, the one with a toolbar (`Markdown Preview` is the preview of VS Code)
+- select `Markdown Editor`, the one that is not marked `Built-in` (VS Code has an editor of the same name, and its preview is `Markdown Preview`)
+
+This is only for the current tab. To open all the diffs of markdown files this way, click `Configure default editor (diff only) for '*.md'...` in the same list and select `Markdown Editor`, or add this to your settings:
+
+```json
+"workbench.diffEditorAssociations": {
+  "*.md": "markdown-editor.customEditor"
+}
+```
+
+The files themselves still open in their usual editor.
 
 Both versions are shown side by side, in the same mode. They scroll together, also with a text view of the file beside them, and collapsible sections fold and unfold in both. Click a block of html, code or a formula to see its source: it opens in both too. When the right side is the file itself, it can be edited, and the colors follow what you type. The older version is read-only.
 
