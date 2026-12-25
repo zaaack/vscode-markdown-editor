@@ -101,7 +101,9 @@ Both versions are shown side by side, in the same mode. They scroll together, al
 
 The arrows of the toolbar, or `alt+F5` and `shift+alt+F5`, go to the next and previous changes. They stop at the title of a folded section, without unfolding it.
 
-In the split view, whole lines are colored, and there are no hatched areas.
+The buttons that change how the text is shown (mode, line numbers, wrapping of the table cells, content theme, code theme, preview beside the source) change both sides, and so does `Reset config`. The preview that replaces the editor, and so the colors, is not available in a diff.
+
+**The split view (SV mode) comes with no guarantee in a diff.** It can be used, but whole lines are colored, there are no hatched areas, and some of the features above are missing or may not work well. Prefer the instant rendering or WYSIWYG mode.
 
 ## Settings
 

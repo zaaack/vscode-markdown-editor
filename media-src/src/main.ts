@@ -17,6 +17,7 @@ import { t, lang } from './lang'
 import { previewActions } from './vditor-texts'
 import { toolbar } from './toolbar'
 import { handleThemeMenus, initContentTheme } from './content-theme'
+import { showTableWrap } from './table-wrap'
 import { fixTableIr } from './fix-table-ir'
 import { followMode, forgetMode, initDiffMode } from './diff-mode'
 import { fixMarkdown, setMarkdown } from './fix-markdown'
@@ -31,7 +32,8 @@ import { initStickyHeadings } from './sticky-headings'
 import { markSent, sendOnLeave } from './send-on-leave'
 import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
-import { initDiffMarks, openAsOther, setDiff, setDiffSpaces } from './diff-marks'
+import { initDiffMarks, openAsOther, setDiff, setDiffSpaces, shareView } from './diff-marks'
+import { initDiffView } from './diff-view'
 import { followOther, isDirect, leadsOther, scrollOther, isAligned } from './diff-spaces'
 import './main.css'
 import './preview-themes.css'
@@ -364,7 +366,9 @@ function initVditor(msg) {
       initLineNumbers(showLineNumbers, getFileMarkdown)
       initStickyHeadings(stickyHeadings)
       initDiffMarks(getFileMarkdown)
-      handleThemeMenus()
+      handleThemeMenus((themes) => shareView({ themes }))
+      showTableWrap()
+      initDiffView(shareView)
       handleToolbarClick()
       fixTableIr()
       fixPanelHover()
@@ -458,8 +462,14 @@ window.addEventListener('message', (e) => {
       break
     }
     case 'fold':
-    case 'open-block': {
+    case 'open-block':
+    case 'view': {
       openAsOther(msg)
+      break
+    }
+    // The options were reset in the other side of a diff
+    case 'restart': {
+      vscode.postMessage({ command: 'ready' })
       break
     }
     case 'diff-spaces': {

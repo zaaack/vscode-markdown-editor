@@ -709,6 +709,10 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
 body:not(.vmd-in-diff) .vditor-toolbar__item:has(> [data-type='previous-change'], > [data-type='next-change']) {
   display: none;
 }
+/* It would replace the text and its colors in one side: see diff-view.ts */
+body.vmd-in-diff .vditor-toolbar button[data-type='preview'] {
+  display: none;
+}
 /* Vditor makes a text that cannot be edited very pale */
 .vmd-read-only .vditor pre.vditor-reset[contenteditable="false"],
 .vmd-read-only .vditor .vditor-sv:disabled {

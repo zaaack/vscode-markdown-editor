@@ -259,7 +259,13 @@ export function initLineNumbers(isEnabled: boolean, getFileMarkdown: () => strin
   update(isEnabled)
 }
 
-export function toggleLineNumbers() {
-  isShown = !isShown
+export function setLineNumbers(isWanted: boolean) {
+  isShown = isWanted
   update(true)
+}
+
+/** Returns whether they are shown now. */
+export function toggleLineNumbers(): boolean {
+  setLineNumbers(!isShown)
+  return isShown
 }

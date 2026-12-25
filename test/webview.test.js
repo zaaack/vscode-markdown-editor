@@ -19,6 +19,28 @@ describe('GitHub alerts are saved as they were written', options, () => {
   test('caution', keeps('CAUTION'))
 })
 
+describe('button for the cells of the tables', options, () => {
+  test('stays as it is when the editor is created again', inBoth('| a |\n| - |\n| b |\n', async ({ page }, mode) => {
+    const button = page.locator('button[data-type="table-wrap"]')
+    const stateOf = async () => [
+      await page.locator('td:visible').evaluate((cell) => getComputedStyle(cell).whiteSpace),
+      await button.evaluate((element) => element.classList.contains('vditor-icon--current')),
+    ]
+    assert.deepEqual(await stateOf(), ['normal', false])
+    await button.click()
+    assert.deepEqual(await stateOf(), ['nowrap', true])
+    await page.evaluate((mode) => {
+      const message = { command: 'update', type: 'init', theme: 'dark', options: { mode }, content: '| a |\n| - |\n| c |\n' }
+      window.postMessage(message, '*')
+    }, mode)
+    await page.locator('td:visible', { hasText: 'c' }).waitFor()
+    assert.deepEqual(await stateOf(), ['nowrap', true])
+    await button.click()
+    assert.deepEqual(await stateOf(), ['normal', false])
+    assert.ok(!(await page.evaluate(() => window.sent.map((m) => m.command))).includes('table-wrap'), 'not in a diff')
+  }))
+})
+
 describe('pipes in the code of a table stay escaped', options, () => {
   const keeps = (cell) =>
     inEditor(`| a | b |\n| - | - |\n| ${cell} | end |\n`, async (editor) => {

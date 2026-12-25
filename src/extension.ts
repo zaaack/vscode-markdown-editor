@@ -746,6 +746,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           break
         case 'fold':
         case 'open-block':
+        case 'view':
           diff.tellOther(message)
           break
         case 'scroll':
@@ -775,6 +776,8 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           break
         case 'reset-config':
           await this.context.globalState.update(KeyVditorOptions, {})
+          // This one asks for the new options itself
+          diff.tellOther({ command: 'restart' })
           break
         case 'save':
           await syncToEditor()

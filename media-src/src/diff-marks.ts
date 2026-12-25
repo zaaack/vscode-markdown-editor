@@ -6,6 +6,7 @@
 import {
   followBlocks, followStep, listenToOther, nextStep, sendLayout, setSpaces, spaceInside, spacePlaces, tellOther,
 } from './diff-spaces'
+import { followView, View } from './diff-view'
 import { drawnWords, FoundWords, findWords, readWords, Word } from './diff-words'
 import { follow, track, Tracked } from './find-again'
 import { foldedTitleIn, foldedTitleOf, foldSection, listenToFolds, listSections } from './html-sections'
@@ -67,6 +68,7 @@ interface Rank {
 }
 /** What the user did in a side, that the other one does too */
 type Opening = { step: number } & (
+  | { command: 'view'; view: View }
   | { command: 'fold'; isOpen: boolean; title: string; place: SharedPlace }
   /** The block whose source is shown, if there is one */
   | { command: 'open-block'; kind?: string; source?: string; place?: SharedPlace; isAgain: boolean }
@@ -88,6 +90,7 @@ let refreshNow = () => {}
 let drawNow = () => {}
 let goTo = (_step: 1 | -1) => {}
 let open = (_opening: Opening) => {}
+let share = (_view: View) => {}
 let stop = () => {}
 
 function foldPlace(head: HTMLElement): Place {
@@ -201,7 +204,10 @@ export function setDiff(side: string, ranges?: LineRange[]) {
   refreshNow()
 }
 
-/** The user folded a section in the other side, or opened a block to see its source. */
+/** To call when a button changed how this side shows the text: in a diff, the other one does the same. */
+export const shareView = (view: View) => share(view)
+
+/** The user folded a section in the other side, opened a block to see its source, or changed how the text is shown. */
 export const openAsOther = (opening: Opening) => open(opening)
 listenToOther(openAsOther)
 
@@ -408,6 +414,9 @@ export function initDiffMarks(getMarkdown: () => string) {
     tellOther(opening)
     measureSoon()
   }
+  share = (view) => {
+    if (diff) tell({ command: 'view', step: nextStep(), view })
+  }
 
   /** The sections, with their lines in the file */
   const sectionLines = () => {
@@ -477,6 +486,12 @@ export function initDiffMarks(getMarkdown: () => string) {
   }
   open = (opening) => {
     followStep(opening.step)
+    // Also when the source is shown: it is for the other modes too
+    if (opening.command === 'view') {
+      followView(opening.view)
+      measureSoon()
+      return
+    }
     if (!canOpen()) return
     if (opening.command === 'fold') {
       const found = findSection(opening.title, opening.place)

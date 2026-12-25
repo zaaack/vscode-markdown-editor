@@ -117,7 +117,7 @@ export class DiffEditor {
     this._other?._followMode()
   }
 
-  /** The user folded a section or opened a block in this side, and the two webviews are not linked. */
+  /** The user folded a section, opened a block... in this side, and the two webviews are not linked. */
   tellOther(message: object) {
     this._other?._panel.webview.postMessage(message)
   }
