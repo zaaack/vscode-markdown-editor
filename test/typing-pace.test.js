@@ -61,6 +61,46 @@ describe('webview', options, () => {
     assert.ok(second < first / 2, `${first} ms, then ${second} ms`)
   }))
 
+  test('opening a block or folding a section does not convert the text again', inBoth(`<details>\n<summary>title</summary>\n\ninside\n\n</details>\n\n\`\`\`js\ncode\n\`\`\`\n\n${big}`, async (editor) => {
+    const time = () => editor.page.evaluate(() => {
+      const start = performance.now()
+      const text = window.vditor.getValue()
+      return [performance.now() - start, text]
+    })
+    // In ir mode, the first click adds the buttons of the tables to the page
+    await editor.page.locator('p:visible').last().click()
+    await editor.page.waitForTimeout(100)
+    await editor.page.evaluate(() => window.vditor.vditor[window.vditor.vditor.currentMode].element.querySelectorAll('p')[5].append('new'))
+    const [first, text] = await time()
+    for (const target of ['[data-html-part="head"]', '[data-type="code-block"] > pre:last-of-type']) {
+      await editor.page.locator(target).locator('visible=true').first().click()
+      await editor.page.waitForTimeout(100)
+      const [next, same] = await time()
+      assert.equal(same, text)
+      assert.ok(next < first / 2, `${target}: ${first} ms, then ${next} ms`)
+    }
+  }))
+
+  // What is only the state of the page when it is in a tag, and text everywhere else
+  const words = ['class="vditor-ir__node--expand"', ' vditor-ir__node--expand', ' data-html-open=""', ' data-vmd-alert="tip"', ' style="display: block"']
+  test('words that look like the state of the page are saved', inBoth('some text\n\n`code`\n', async (editor) => {
+    for (const place of ['some', 'code']) {
+      for (const word of words) {
+        const change = (text) => editor.page.evaluate(([place, text]) => {
+          const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+          const find = (selector) => [...view.querySelectorAll(selector)].find((element) => element.textContent.includes(place))
+          const target = find(place === 'code' ? 'code' : 'p')
+          target.textContent = `${place}${text}`
+          return window.vditor.getValue()
+        }, [place, text])
+        const text = await change(word)
+        assert.ok(text.replace(/\\/g, '').includes(place + word), `${word}: ${text}`)
+        const without = await change('')
+        assert.ok(!without.includes(word.trim()), `${word}: ${without}`)
+      }
+    }
+  }))
+
   test('a text that is shown the same way is converted again', inBoth('> one\n>\n> > two\n', async (editor) => {
     const load = (content) => editor.page.evaluate((content) => window.postMessage({ command: 'update', content }, '*'), content)
     for (const text of ['> one\n>\n>> two\n', '> one\n>\n> > two\n']) {

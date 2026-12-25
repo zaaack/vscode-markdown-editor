@@ -745,10 +745,8 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           diff.setMode(message.mode)
           break
         case 'fold':
-          diff.foldOther(message.fold)
-          break
         case 'open-block':
-          diff.openInOther(message.block)
+          diff.tellOther(message)
           break
         case 'scroll':
           if (!readOnly) EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)
@@ -758,7 +756,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           else scrollSync.onScroll()
           break
         case 'diff-layout':
-          diff.setLayout(message.layout, message.isLost)
+          diff.setLayout(message.layout, message.isLost, message.step)
           break
         case 'scroll-line':
           diff.onLine(message.line)

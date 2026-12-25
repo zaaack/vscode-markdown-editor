@@ -98,24 +98,19 @@ function findSeen(): () => number {
   return () => block?.getBoundingClientRect().top ?? 0
 }
 
-function applySpaces() {
-  const heightOfSeen = findSeen()
-  const seenAt = heightOfSeen()
+function baseOf(element: HTMLElement): number {
+  if (isRow(element)) return px(getComputedStyle((element as HTMLTableRowElement).cells[0]).paddingTop)
+  const before = element.previousElementSibling
+  return Math.max(px(getComputedStyle(element).marginTop), before ? px(getComputedStyle(before).marginBottom) : 0)
+}
 
-  hideSpaces()
-  shown = []
+/** Draws the spaces, once they are hidden. The margins around them change when a section is folded beside. */
+function fitSpaces() {
   endBase = px(getComputedStyle(root).paddingBottom)
-  for (const [line, height] of wanted?.before || []) {
-    const element = targets.get(line)
-    if (!element?.isConnected) continue
-    const before = element.previousElementSibling
-    const base = isRow(element)
-      ? px(getComputedStyle((element as HTMLTableRowElement).cells[0]).paddingTop)
-      : Math.max(px(getComputedStyle(element).marginTop), before ? px(getComputedStyle(before).marginBottom) : 0)
-    shown.push({ ...track([element], root)[0], height, base, animations: [] })
-  }
+  const spaces = shown.filter(({ element }) => element.getClientRects().length)
+  for (const space of spaces) space.base = baseOf(space.element)
   const origin = originOf()
-  const natural = shown.map(({ element }) => element.getBoundingClientRect().top - origin)
+  const natural = spaces.map(({ element }) => element.getBoundingClientRect().top - origin)
   drawSpaces()
   // The margins of nested blocks are merged in ways that are easier to measure than to foresee
   for (let pass = 0; pass < 2; pass++) {
@@ -123,8 +118,8 @@ function applySpaces() {
     let sum = 0
     let last = 0
     let isExact = true
-    const starts = shown.map((space) => startOf(space, origin))
-    shown.forEach((space, i) => {
+    const starts = spaces.map((space) => startOf(space, origin))
+    spaces.forEach((space, i) => {
       sum += space.height
       const missing = natural[i] + sum - starts[i]
       if (Math.abs(missing - last) > 0.5) {
@@ -136,6 +131,18 @@ function applySpaces() {
     if (isExact) break
     drawSpaces()
   }
+}
+
+function applySpaces() {
+  const heightOfSeen = findSeen()
+  const seenAt = heightOfSeen()
+
+  hideSpaces()
+  shown = (wanted?.before || []).flatMap(([line, height]) => {
+    const element = targets.get(line)
+    return element?.isConnected ? [{ ...track([element], root)[0], height, base: 0, animations: [] }] : []
+  })
+  fitSpaces()
   setScrollTop(root, root.scrollTop + heightOfSeen() - seenAt)
 }
 
@@ -161,7 +168,7 @@ export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[]) 
   root = view
   targets = new Map()
   if (!root) {
-    vscode.postMessage({ command: 'diff-layout' })
+    vscode.postMessage({ command: 'diff-layout', step })
     return
   }
   const used = new Set<HTMLElement>()
@@ -179,13 +186,13 @@ export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[]) 
   const origin = originOf()
   const tops = [...targets].map(([line, element]) => [line, (measured.get(element) || element).getBoundingClientRect().top - origin])
   const end = root.lastElementChild ? root.lastElementChild.getBoundingClientRect().bottom - origin : 0
-  drawSpaces()
+  fitSpaces()
   // Without the spaces, the text may have been too short for it
   if (root.scrollTop !== scrollTop) root.scrollTop = scrollTop
   // Those that are not where they should be any more are asked again, even if they are the same
   const placed = new Set(shown.map(({ element }) => element))
   const isLost = wanted?.before.some(([line]) => targets.has(line) && !placed.has(targets.get(line)))
-  vscode.postMessage({ command: 'diff-layout', layout: { tops, end }, isLost })
+  vscode.postMessage({ command: 'diff-layout', layout: { tops, end }, isLost, step })
 }
 
 /** To call before the screen is drawn, when blocks changed. */
@@ -246,11 +253,32 @@ function link(name?: string) {
     if (!isLinked) channel.postMessage({})
     isLinked = true
     if (data.top !== undefined) followOther(data.top)
+    if (data.message) onTold(data.message)
   }
   channel.postMessage({})
 }
 
 export const isDirect = () => isLinked
+
+let onTold = (_message: any) => {}
+/** `listener` gets what `tellOther` sends from the other side, when they are linked. */
+export const listenToOther = (listener: typeof onTold) => {
+  onTold = listener
+}
+export function tellOther(message: object) {
+  if (isLinked) channel.postMessage({ message })
+  else vscode.postMessage(message)
+}
+
+/**
+ * The number of the last block opened or section folded, in any side. With it, VS Code knows
+ * when both sides have done it: until then, the heights of one are not to be compared.
+ */
+let step = 0
+export const nextStep = () => ++step
+export const followStep = (other: number) => {
+  step = Math.max(step, other)
+}
 
 export function scrollOther(top: number) {
   channel?.postMessage({ top })

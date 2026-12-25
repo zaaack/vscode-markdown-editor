@@ -12,6 +12,8 @@ import { diffWords } from './word-diff'
 
 /** After an edit, for the side that changed to be measured again */
 const measureTime = 250
+/** How long to wait at most for the other side to open the same block */
+const openTime = 500
 
 let channelCount = 0
 const editors: DiffEditor[] = []
@@ -35,6 +37,9 @@ export class DiffEditor {
   /** The words of each change, where only a part of them differs */
   private _words: ReturnType<typeof diffWords>[] = []
   private _layout: Layout | undefined
+  /** The last block opened or section folded, in any side, when it was measured */
+  private _step = 0
+  private _openTimer: NodeJS.Timeout | undefined
   /** How this side shows the text, unless it is read-only */
   private _mode: string | undefined
   /** What the webview has, to only send what changes */
@@ -83,12 +88,20 @@ export class DiffEditor {
 
   /**
    * The webview measured its blocks. `layout` is undefined if it shows the source, and `isLost`
-   * tells that it needs its spaces again.
+   * tells that it needs its spaces again. `step` is the number of the last block that was opened
+   * or section that was folded.
    */
-  setLayout(layout?: Layout, isLost?: boolean) {
+  setLayout(layout?: Layout, isLost?: boolean, step = 0) {
     if (isLost) this._sentSpaces = undefined
     this._layout = layout
-    this._align()
+    this._step = step
+    if (!this._other) return
+    clearTimeout(this._openTimer)
+    clearTimeout(this._other._openTimer)
+    // Before the other side has done the same, a space would be added for nothing
+    if (this.isAligned && step !== this._other._step) {
+      this._openTimer = setTimeout(() => this._align(), openTime)
+    } else this._align()
   }
 
   /** The user scrolled this side to the height `top`, or its spaces changed (`isRealigned`). */
@@ -104,18 +117,9 @@ export class DiffEditor {
     this._other?._followMode()
   }
 
-  /** The user folded or unfolded the section at `fold.line`. */
-  foldOther(fold: { line: number }) {
-    if (!this._other || !Number.isFinite(fold?.line)) return
-    const line = translateLine(fold.line, this._changes, this._side)
-    this._other._panel.webview.postMessage({ command: 'fold', fold: { ...fold, line } })
-  }
-
-  /** The user opened the block at `block.line`, to see its source, or closed the one that was open. */
-  openInOther(block?: { line: number }) {
-    if (!this._other || (block && !Number.isFinite(block.line))) return
-    const translated = block && { ...block, line: translateLine(block.line, this._changes, this._side) }
-    this._other._panel.webview.postMessage({ command: 'open-block', block: translated })
+  /** The user folded a section or opened a block in this side, and the two webviews are not linked. */
+  tellOther(message: object) {
+    this._other?._panel.webview.postMessage(message)
   }
 
   private _followMode() {
@@ -252,6 +256,7 @@ export class DiffEditor {
 
   private _unlink() {
     clearTimeout(this._timer)
+    clearTimeout(this._openTimer)
     this._other = undefined
     this._sentSpaces = undefined
     this._changes = []
@@ -261,6 +266,7 @@ export class DiffEditor {
 
   private _dispose() {
     clearTimeout(this._timer)
+    clearTimeout(this._openTimer)
     editors.splice(editors.indexOf(this), 1)
     this._other?._unlink()
     this._other = undefined

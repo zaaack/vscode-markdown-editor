@@ -1,4 +1,4 @@
-import { withoutShownTags } from './inline-html'
+import { withoutState } from './inline-html'
 
 const rendered = '[data-render="1"] > :is(.language-math, .language-echarts, .language-plantuml, .language-mindmap)'
 
@@ -14,12 +14,7 @@ export function fixUndo() {
   /** Mode whose content was added to the history since it is shown. */
   let recordedMode = ''
 
-  // Nor which block shows its source
-  const withoutCaret = (text: string) =>
-    withoutShownTags(text)
-      .replace('<wbr>', '')
-      .replace(/ vditor-ir__node--expand/g, '')
-      .replace(/(<pre class="vditor-wysiwyg__pre") style="(?:display: ?(?:none|block);?)?"/g, '$1')
+  const withoutCaret = (text: string) => withoutState(text).replace('<wbr>', '')
   const isRecorded = () => {
     const { undoStack, lastText } = undo[editor.currentMode]
     const { element } = editor[editor.currentMode]

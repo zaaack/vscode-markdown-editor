@@ -58,10 +58,10 @@ async function buildWebview() {
 /**
  * Opens `markdown` in the editor. Nothing is read from the network. `init` is added to the
  * message that opens the file, such as its `scrollTop` or the saved `options`. `locale` is the
- * language of VS Code.
+ * language of VS Code. Only the editors of the same `context` can be linked to each other.
  */
-async function openEditor(browser, files, markdown, { locale = 'en-US', ...init } = {}) {
-  const tab = await browser.newPage({ locale })
+async function openEditor(browser, files, markdown, { locale = 'en-US', context, ...init } = {}) {
+  const tab = await (context ? context.newPage() : browser.newPage({ locale }))
   await tab.route('**/*', (route) => {
     const { href, pathname } = new URL(route.request().url())
     if (href === origin + '/') {

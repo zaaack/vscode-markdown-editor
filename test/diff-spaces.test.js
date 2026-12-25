@@ -51,15 +51,19 @@ before(async () => {
 })
 after(() => browser?.close())
 
-/** Opens the two sides in real pages, with the extension between them. */
-const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = []) => async (t) => {
+/**
+ * Opens the two sides in real pages, with the extension between them. With `isLinked`, they can
+ * also talk to each other directly, as in VS Code.
+ */
+const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [], isLinked = false) => async (t) => {
   if (!browser) return t.skip('no Chrome, Edge or Playwright browser installed')
   const host = startExtension({ textEditors })
+  const context = isLinked ? await browser.newContext() : undefined
   const sides = []
   for (const [uri, text] of [[gitFile(note, 'HEAD'), original], [file(note), modified]]) {
     const readOnly = uri.scheme === 'git'
     const panel = await host.openSide(uri, text)
-    const editor = await openEditor(browser, files, text, { readOnly, options: readOnly ? {} : modifiedOptions })
+    const editor = await openEditor(browser, files, text, { context, readOnly, options: readOnly ? {} : modifiedOptions })
     await editor.page.setViewportSize({ width: 700, height: 400 })
     sides.push({ panel, editor, page: editor.page, received: 0, sent: 0 })
   }
@@ -117,6 +121,7 @@ const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [
     await check({ host, original: sides[0], modified: sides[1], settle, checkAligned })
   } finally {
     await Promise.all(sides.map(({ editor }) => editor.close()))
+    await context?.close()
   }
 }
 
@@ -488,6 +493,75 @@ describe('folded sections', options, () => {
     await settle()
     assert.deepEqual([await openOf(original), await openOf(modified)], [['outer'], ['outer']])
   }))
+})
+
+describe('blocks opened and sections folded', options, () => {
+  const section = lines('<details>', '<summary>title</summary>', '', 'inside', '')
+  const rest = lines('</details>', '', '```js', 'code = 1', '```', '', 'end', '', filler)
+  // What is inside does not have the same height
+  const [older, newer] = [lines(section, rest), lines('added', '', section, long, '', rest)]
+  /** Keeps where the text "end" is at each frame. */
+  const watch = ({ page }) => page.evaluate(() => {
+    const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+    const end = [...element.querySelectorAll('p')].find((p) => p.textContent.includes('end'))
+    window.seen = []
+    const look = () => {
+      const top = Math.round(end.getBoundingClientRect().top + element.scrollTop)
+      if (window.seen.at(-1) !== top) window.seen.push(top)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  const seen = ({ page }) => page.evaluate(() => window.seen.splice(0))
+  const click = ({ page }, target) => page.evaluate((target) => {
+    const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+    const element = target === 'title'
+      ? view.querySelector('[data-html-part="head"]')
+      : view.querySelector('[data-type="code-block"] > pre:last-of-type')
+    element.scrollIntoView({ block: 'nearest' })
+    const { left, top, height } = element.getBoundingClientRect()
+    return { x: left + 4, y: top + height / 2 }
+  }, target).then(({ x, y }) => page.mouse.click(x, y))
+
+  for (const isLinked of [true, false]) {
+    for (const mode of ['ir', 'wysiwyg']) {
+      const how = isLinked ? 'linked' : 'through the extension'
+      test(`${mode}, ${how}: the other side never goes further than its place`, inDiff(older, newer, async ({ original, modified, settle, checkAligned }) => {
+        for (const target of ['title', 'code', 'title']) {
+          await Promise.all([original, modified].map(watch))
+          await click(modified, target)
+          await settle()
+          await checkAligned(['end'])
+          const [first, ...tops] = await seen(original)
+          const last = tops.at(-1)
+          assert.ok(tops.length, `nothing moved: ${target}`)
+          const [low, high] = [Math.min(first, last), Math.max(first, last)]
+          assert.ok(tops.every((top) => top >= low - 2 && top <= high + 2), `${target}: from ${first}, ${tops}`)
+          assert.equal(modified.panel.posted.concat(original.panel.posted).some(({ command }) => /fold|open-block/.test(command)), !isLinked)
+        }
+      }, { mode }, [], isLinked))
+    }
+  }
+
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: the new places are told without the pause of the typing`, inDiff(older, newer, async ({ modified, settle }) => {
+      // The first click adds the buttons of the tables to the page
+      await modified.page.mouse.click(300, 200)
+      await settle()
+      // Timers of the page: they are late too when the computer is busy
+      await modified.page.evaluate(() => {
+        window.addEventListener('mousedown', () => {
+          const from = window.sent.length
+          setTimeout(() => {
+            window.early = window.sent.slice(from).filter(({ command }) => command === 'diff-layout').length
+          }, 140)
+        }, { capture: true, once: true })
+      })
+      await click(modified, 'title')
+      await modified.page.waitForFunction(() => window.early !== undefined)
+      assert.ok(await modified.page.evaluate(() => window.early))
+    }, { mode }))
+  }
 })
 
 describe('blocks whose source is shown', options, () => {

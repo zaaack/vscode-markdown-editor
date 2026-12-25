@@ -2,7 +2,7 @@
  * Corrects the markdown that Vditor's converter (Lute) writes. The links lead to the bugs
  * reported to Lute and Vditor: once one is fixed there, its correction can go.
  */
-import { removeInlineHtml, renderInlineHtml } from './inline-html'
+import { removeInlineHtml, renderInlineHtml, withoutState } from './inline-html'
 import { refreshRows } from './refresh-table'
 import { setConversionTime } from './pace'
 
@@ -616,7 +616,7 @@ export function fixMarkdown() {
       lute[name] = (text: string) => fix(text, convert)
     })
   /** The last conversion of the whole text. It also depends on what is known of the source. */
-  let last: { name: string; html: string; markdown: string } | undefined
+  let last: { name: string; html: string; markdown: string; text?: string } | undefined
   const convertPart: Record<string, (html: string) => string> = {}
   // For the preview: by default a simple line break is rendered as a hard one
   lute.SetSoftBreak2HardBreak(false)
@@ -689,7 +689,15 @@ export function fixMarkdown() {
     convertPart[name] = lute[name]
     // Vditor, the line numbers, the diff... ask for the same text one after the other
     wrap([name], (html, convert) => {
-      if (last?.name === name && last.html === html) return last.markdown
+      if (last?.name === name) {
+        if (last.html === html) return last.markdown
+        // Opening a block or folding a section is not a change of the text
+        last.text ??= withoutState(last.html)
+        if (last.text === withoutState(html)) {
+          last.html = html
+          return last.markdown
+        }
+      }
       const start = performance.now()
       const markdown = convert(html)
       setConversionTime(performance.now() - start)

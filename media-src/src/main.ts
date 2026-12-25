@@ -31,7 +31,7 @@ import { initStickyHeadings } from './sticky-headings'
 import { markSent, sendOnLeave } from './send-on-leave'
 import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
-import { followFold, followOpenBlock, initDiffMarks, setDiff, setDiffSpaces } from './diff-marks'
+import { initDiffMarks, openAsOther, setDiff, setDiffSpaces } from './diff-marks'
 import { followOther, isDirect, leadsOther, scrollOther, isAligned } from './diff-spaces'
 import './main.css'
 import './preview-themes.css'
@@ -457,12 +457,9 @@ window.addEventListener('message', (e) => {
       followMode(msg.mode)
       break
     }
-    case 'fold': {
-      followFold(msg.fold)
-      break
-    }
+    case 'fold':
     case 'open-block': {
-      followOpenBlock(msg.block)
+      openAsOther(msg)
       break
     }
     case 'diff-spaces': {
