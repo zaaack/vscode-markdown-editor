@@ -295,6 +295,62 @@ body[data-use-vscode-theme-color="1"] .vmd-sticky-headings > div {
   margin-top: 16px;
 }
 
+/* ── Alerts (`> [!NOTE]`), see alerts.ts ────────────────────────────────── */
+[data-vmd-alert] {
+  --vmd-alert-color: var(--callout-note-color, #3575f0);
+  --vmd-alert-title: '✏️ Note';
+}
+[data-vmd-alert='tip'] {
+  --vmd-alert-color: var(--callout-tip-color, #65b84d);
+  --vmd-alert-title: '💡 Tip';
+}
+[data-vmd-alert='important'] {
+  --vmd-alert-color: var(--callout-important-color, #8957e5);
+  --vmd-alert-title: '❗ Important';
+}
+[data-vmd-alert='warning'] {
+  --vmd-alert-color: var(--callout-warning-color, #ff9632);
+  --vmd-alert-title: '⚠️ Warning';
+}
+[data-vmd-alert='caution'] {
+  --vmd-alert-color: var(--callout-caution-color, #d23f31);
+  --vmd-alert-title: '🚨 Caution';
+}
+.vditor .vditor-reset blockquote[data-vmd-alert][data-vmd-alert] {
+  border-left-color: var(--vmd-alert-color);
+  background-color: color-mix(in srgb, var(--vmd-alert-color) 12%, transparent);
+}
+.vditor .vditor-reset blockquote[data-vmd-alert]::before {
+  background-color: var(--vmd-alert-color);
+}
+/* The title takes the height of the line that it replaces: nothing moves when it is edited */
+.vditor .vditor-reset blockquote[data-vmd-alert]:not([data-vmd-alert-edited]) > p:first-child {
+  position: relative;
+  padding-top: calc(4px + 1lh);
+}
+.vditor .vditor-reset blockquote[data-vmd-alert]:not([data-vmd-alert-edited]) > p:first-child::before {
+  content: var(--vmd-alert-title);
+  position: absolute;
+  top: 4px;
+  color: var(--vmd-alert-color);
+  font-weight: 600;
+}
+.vditor .vditor-reset blockquote[data-vmd-alert]:not([data-vmd-alert-edited]) > p:first-child::first-line {
+  font-size: 0;
+  line-height: 0;
+}
+.vditor .vditor-reset blockquote[data-vmd-alert-edited] > p:first-child::first-line {
+  color: var(--vmd-alert-color);
+}
+/* In the preview, this line is in an element instead */
+.vditor .vditor-preview blockquote[data-vmd-alert] > p:first-child::first-line {
+  font-size: inherit !important;
+  line-height: inherit !important;
+}
+.vmd-alert-line {
+  display: none;
+}
+
 /* ── Html tags in the text, see inline-html.ts ──────────────────────────── */
 /* Same as the markers of Vditor: with `display: none`, the caret would jump over the tags */
 .vditor .vditor-wysiwyg code[data-html-tag='rendered']:not([data-html-shown]),

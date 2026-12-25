@@ -8,6 +8,7 @@
  * removeInlineHtml() takes away before the content goes back to the converter.
  */
 
+import { alertAttribute, editedAlertAttribute } from './alerts'
 import {
   decorateSections, followCaret, forgetSections, handleSectionKey, handleSectionMouse,
   isSectionBlock, leaveSource, partAttribute, removeSections, removeSectionsPartlyIn,
@@ -217,8 +218,10 @@ export function removeInlineHtml(html: string): string {
   return template.innerHTML
 }
 
-/** For the undo history: showing the tags or folding a section is not a change. */
-const stateInHtml = new RegExp(` (?:${[shownAttribute, ...stateAttributes].join('|')})="[^"]*"`, 'g')
+/** For the undo history: showing the tags or an alert, or folding a section, is not a change. */
+const stateInHtml = new RegExp(
+  ` (?:${[shownAttribute, alertAttribute, editedAlertAttribute, ...stateAttributes].join('|')})="[^"]*"`, 'g'
+)
 export const withoutShownTags = (html: string) => html.replace(stateInHtml, '')
 
 /** Elements added around a text, which the caret goes through. */

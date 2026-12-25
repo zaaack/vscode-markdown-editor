@@ -22,6 +22,7 @@ import { followMode, forgetMode, initDiffMode } from './diff-mode'
 import { fixMarkdown, setMarkdown } from './fix-markdown'
 import { fixUndo } from './fix-undo'
 import { fixFormatSpaces } from './fix-format-spaces'
+import { initAlerts } from './alerts'
 import { editInlineHtml } from './inline-html'
 import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
@@ -321,7 +322,7 @@ function initVditor(msg) {
   let defaultOptions: any = {}
   defaultOptions = merge(defaultOptions, msg.options, {
     preview: {
-      // Otherwise Vditor rewrites `> [!NOTE]` as `> [!NOTE] ✏️ Note` in the file
+      // Otherwise Vditor rewrites `> [!NOTE]` as `> [!NOTE] ✏️ Note` in the file: see alerts.ts
       markdown: { callout: false },
       math: {
         inlineDigit: true,
@@ -356,6 +357,7 @@ function initVditor(msg) {
       fixFormatSpaces()
       handleColorKeys()
       editInlineHtml()
+      initAlerts()
       syncScroll()
       loadMarkdown(msg.content, true)
       keepLoadedBetweenModes()

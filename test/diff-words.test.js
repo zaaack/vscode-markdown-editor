@@ -138,6 +138,8 @@ describe('webview', options, () => {
     'line removed at the end of a paragraph': ['one two three\nlast line', 'one two three', pale()],
     'line removed at the start of a paragraph': ['first line\none two three', 'one two three', pale()],
     'line removed in an alert': ['> [!WARNING]\n> one two three four\n> last line', '> [!WARNING]\n> one two three four', pale()],
+    'type of an alert': ['> [!NOTE]\n> one two three', '> [!TIP]\n> one two three', pale('')],
+    'type and text of an alert': ['> [!NOTE]\n> one two three', '> [!TIP]\n> one 2 three', pale('', '2')],
     'line removed in an item': ['- one two three\n  last line\n- other', '- one two three\n- other', pale()],
     'line added in some code': ['```\none two\n```', '```\none two\nthree\n```', full()],
     'word repeated in what is hidden': ['go [here](http://here.b) or home', 'go [there](http://here.b) or home', pale('there')],

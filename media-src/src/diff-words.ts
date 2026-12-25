@@ -3,6 +3,7 @@
  * also have syntax that the editor hides: each word is searched, in order, in what is rendered.
  */
 
+import { alertTitleOf } from './alerts'
 import { samePairs } from '../../src/line-diff'
 import { maxDistance, splitWords, Word } from '../../src/word-diff'
 
@@ -73,6 +74,10 @@ function readRendered(block: HTMLElement, isSkipped = (_: Element) => false): Re
   })
 }
 
+/** The type of an alert, `[!NOTE]`: it is not a part of its text. */
+const isAlertType = (words: Word[], i: number) =>
+  words[i - 2]?.text === '[' && words[i - 1].text === '!' && words[i + 1]?.text === ']'
+
 /** The words of a block before it changes. */
 export const readWords = (block: HTMLElement): Word[] =>
   readRendered(block).map(({ text }) => ({ text, line: 0, isChanged: false }))
@@ -82,7 +87,7 @@ export const readWords = (block: HTMLElement): Word[] =>
  * since. Undefined when it is clearer to show the whole block as changed.
  */
 export function findWords(block: HTMLElement, words: Word[], isTyped: boolean): FoundWords | undefined {
-  const real = words.filter(({ text }) => isWord(text))
+  const real = words.filter(({ text }, i) => isWord(text) && !isAlertType(words, i))
   if (real.filter(({ isChanged }) => isChanged).length > real.length * 0.6 || !words.length) return
   // Code has a source and a preview: only one of them is shown
   const preview = [...block.children].find((child) => child.matches(previewSelector)) as HTMLElement
@@ -114,6 +119,9 @@ export function findWords(block: HTMLElement, words: Word[], isTyped: boolean): 
 
 /** The part of `range` that is on the screen: syntax may be hidden, and long tables and code scroll. */
 function placesOf(range: Range): Place[] {
+  // The type of an alert is not shown, but its title tells it
+  const title = alertTitleOf(range.startContainer, range.startOffset)
+  if (title) return [title]
   const parent = range.startContainer.parentElement
   const clips = ['.vditor-ir__marker', 'table', 'pre:not(.vditor-reset)']
     .flatMap((selector) => parent?.closest(selector)?.getBoundingClientRect() || [])

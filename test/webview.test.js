@@ -142,11 +142,15 @@ describe('a simple line break is shown as a space', options, () => {
       const range = document.createRange()
       const walker = document.createTreeWalker(root.firstElementChild, NodeFilter.SHOW_TEXT)
       const tops = []
+      // The title of an alert is shown in place of its first line
+      const alert = root.firstElementChild.matches('[data-vmd-alert]:not([data-vmd-alert-edited])')
+      if (alert) tops.push(root.querySelector('p').getBoundingClientRect().top)
       while (walker.nextNode()) {
         const { data, parentElement } = walker.currentNode
         if (!data.trim() || parentElement.closest('.vditor-ir__marker, [data-html-tag]')) continue
         range.selectNodeContents(walker.currentNode)
-        for (const { top } of range.getClientRects()) {
+        for (const { top, height } of range.getClientRects()) {
+          if (!height) continue
           if (tops.every((other) => Math.abs(other - top) > 10)) tops.push(top)
         }
       }

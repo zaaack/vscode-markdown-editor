@@ -20,6 +20,7 @@
 - Markdown extensions
 - KaTeX, Mermaid, Graphviz, ECharts, abc.js (notation) and more
 - Inline HTML (`<kbd>`, `<sub>`, `<mark>`...), collapsible sections (`<details>`) and progress bars, in the instant rendering and WYSIWYG modes
+- The alerts of GitHub (`> [!NOTE]`, `> [!TIP]`...), without changing them in the file: put the cursor on the title to edit the type
 - Multiple themes, with the preview themes of [Markdown Preview Enhanced](https://github.com/shd101wyy/markdown-preview-enhanced). By default, the content theme follows VS Code, and the code theme follows the content theme
 
 **Working with VS Code**

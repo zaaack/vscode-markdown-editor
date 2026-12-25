@@ -4,6 +4,7 @@
  * item, table row...) has the number of its first line, and none when this line is not known.
  */
 
+import { hasAlertTitle } from './alerts'
 import { matchBlocks, matchRawBlocks } from './match-blocks'
 import { pauseAfterKey } from './pace'
 import { copyTextStyle } from './split-scroll'
@@ -22,7 +23,8 @@ const matchDelay = 150
 function firstLineMiddle(element: HTMLElement): number {
   const style = getComputedStyle(element)
   const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6
-  return parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop) + lineHeight / 2
+  const title = hasAlertTitle(element) ? lineHeight : 0
+  return parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop) - title + lineHeight / 2
 }
 
 /** The numbers of the blocks shown in `root`, the editor of the "ir" or "wysiwyg" mode. */
