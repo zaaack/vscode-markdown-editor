@@ -1,5 +1,6 @@
 /** Finds the lines that differ between two versions of a text. */
 
+import { splitChanges } from './split-change'
 import { ignoreTablePadding } from './table-lines'
 
 /** Lines `start` to `end` (excluded) of the original became those of the modified text. */
@@ -11,6 +12,8 @@ export interface Change {
 }
 export type Side = 'original' | 'modified'
 
+/** Up to this many lines in both sides, `bestPairs` is fast enough. The same as in VS Code. */
+const maxLines = 1700
 /** Beyond this many different lines, what differs is shown as a single change, to stay fast. */
 const maxDistance = 2000
 
@@ -51,6 +54,39 @@ function readBack(history: Map<number, number>[], x: number, y: number): [number
   return pairs
 }
 
+/**
+ * Pairs of lines that are the same, in order, chosen as the text diffs of VS Code do: a long line
+ * counts more than a short one, an empty line for nearly nothing, and lines that follow each other
+ * are kept together. The shortest list of changes would often pair the wrong empty lines.
+ */
+function bestPairs(a: string[], b: string[]): [number, number][] {
+  const width = b.length + 1
+  const size = (a.length + 1) * width
+  const scores = new Float64Array(size)
+  /** How many pairs follow each other up to here. 0 if these lines are not a pair. */
+  const runs = new Uint32Array(size)
+  for (let x = 1; x <= a.length; x++) {
+    const line = a[x - 1]
+    const score = line.trim() ? 1 + Math.log(1 + line.length) : 0.1
+    for (let y = 1; y <= b.length; y++) {
+      const at = x * width + y
+      const without = Math.max(scores[at - width], scores[at - 1])
+      const before = at - width - 1
+      const withPair = line === b[y - 1] ? scores[before] + runs[before] + score : -1
+      scores[at] = Math.max(without, withPair)
+      if (withPair >= without) runs[at] = runs[before] + 1
+    }
+  }
+  const pairs: [number, number][] = []
+  for (let x = a.length, y = b.length; x && y; ) {
+    const at = x * width + y
+    if (runs[at]) pairs.push([--x, --y])
+    else if (scores[at - width] >= scores[at - 1]) x--
+    else y--
+  }
+  return pairs.reverse()
+}
+
 export function diffLines(original: string, modified: string): Change[] {
   const a = linesOf(original)
   const b = linesOf(modified)
@@ -58,7 +94,8 @@ export function diffLines(original: string, modified: string): Change[] {
   while (start < a.length && start < b.length && a[start] === b[start]) start++
   let end = 0
   while (end < Math.min(a.length, b.length) - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++
-  const pairs = samePairs(a.slice(start, a.length - end), b.slice(start, b.length - end), maxDistance) || []
+  const [inA, inB] = [a.slice(start, a.length - end), b.slice(start, b.length - end)]
+  const pairs = inA.length + inB.length < maxLines ? bestPairs(inA, inB) : samePairs(inA, inB, maxDistance) || []
   const changes: Change[] = []
   let [originalStart, modifiedStart] = [start, start]
   const last: [number, number] = [a.length - end - start, b.length - end - start]
@@ -69,7 +106,7 @@ export function diffLines(original: string, modified: string): Change[] {
     }
     ;[originalStart, modifiedStart] = [originalEnd + 1, modifiedEnd + 1]
   }
-  return changes
+  return splitChanges(a, b, changes)
 }
 
 /** The changed lines of one side. A range is empty where the other side has more lines. */

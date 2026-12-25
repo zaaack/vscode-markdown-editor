@@ -34,6 +34,30 @@ describe('lines that differ', () => {
       '```\n| a |\n| - |\n| b |\n```', '```\n| a  |\n| -- |\n| b  |\n```', [change(1, 4, 1, 4)],
     ],
     'bars that are not a table': ['a | b', 'a  |  b', [change(0, 1, 0, 1)]],
+    'paragraph added before a line that changed': [
+      'text\n\n[^1]: Short note.\n\nend', 'text\n\nnew\n\n[^1]: Short note, but fixed.\n\nend',
+      [change(2, 2, 2, 4), change(2, 3, 4, 5)],
+    ],
+    // As above, with other notes: there are several ways to pair the empty lines
+    'paragraph added before a note that changed, with another one after': [
+      'text\n\n[^1]: Note courte.\n\n[^longue]: Note plus longue.\n',
+      'text\n\nLes perfs ca va\n\n[^1]: Note courte, mais corrigée.\n\n[^longue]: Note plus longue.\n',
+      [change(2, 2, 2, 4), change(2, 3, 4, 5)],
+    ],
+    'paragraph added before two lines that changed': [
+      'text\n\none two three\n\nfour five six\n\nend', 'text\n\nnew\n\none two 3\n\nfour five 6\n\nend',
+      [change(2, 2, 2, 4), change(2, 3, 4, 5), change(4, 5, 6, 7)],
+    ],
+    'paragraph removed after a line that changed': ['one two three\n\ngone', 'one two 3', [change(0, 1, 0, 1), change(1, 3, 1, 1)]],
+    'rows added around a row that changed': [
+      '| a |\n| - |\n| one two three |', '| a |\n| - |\n| x |\n| one two 3 |\n| y |',
+      [change(2, 2, 2, 3), change(2, 3, 3, 4), change(3, 3, 4, 5)],
+    ],
+    'the most similar item': [
+      '- one two three four', '- one two\n- one two three 4', [change(0, 0, 0, 1), change(0, 1, 1, 2)],
+    ],
+    'lines that have little in common': ['one two three', 'new\n\nfour five one', [change(0, 1, 0, 3)]],
+    'a paragraph is not split': ['one two three\nlast', 'new\none two 3\nlast', [change(0, 1, 0, 2)]],
     'only the ends of lines differ': ['a\r\nb', 'a\nb', []],
   }
   for (const [name, [original, modified, expected]] of Object.entries(cases)) {

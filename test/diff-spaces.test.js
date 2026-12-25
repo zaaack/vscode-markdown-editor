@@ -489,3 +489,26 @@ describe('folded sections', options, () => {
     assert.deepEqual([await openOf(original), await openOf(modified)], [['outer'], ['outer']])
   }))
 })
+
+describe('footnotes', options, () => {
+  const older = lines('text[^1] and[^long]', '', '[^1]: Short note.', '', '[^long]: Other note.', '', 'end', '')
+  const versions = {
+    'paragraph added before a note that changed': older.replace('[^1]:', 'added\n\n[^1]:').replace('Short note.', 'Short note, but fixed.'),
+    'note added before the others': older.replace('text', 'text[^0]').replace('[^1]:', '[^0]: Added first.\n\n[^1]:'),
+  }
+  for (const mode of ['ir', 'wysiwyg']) {
+    for (const [name, newer] of Object.entries(versions)) {
+      test(`${mode}: ${name}`, inDiff(older, newer, async ({ original, modified, checkAligned }) => {
+        await checkAligned(['Short', 'Other', 'end'])
+        assert.equal(await modified.editor.markdown(), newer)
+        // The line above the notes stays with the first one
+        const gap = ({ page }) => page.evaluate(() => {
+          const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+          const block = view.querySelector('[data-type="footnotes-block"]')
+          return Math.round(block.querySelector('p').getBoundingClientRect().top - block.getBoundingClientRect().top)
+        })
+        assert.equal(await gap(original), await gap(modified))
+      }, { mode }))
+    }
+  }
+})

@@ -31,11 +31,19 @@ let targets = new Map<number, HTMLElement>()
 const px = (value: string) => parseFloat(value) || 0
 const isRow = (element: HTMLElement) => element.tagName === 'TR'
 
+/** The block of the footnotes, for the start of the first one: its line above them moves too. */
+function footnotesOf(element: HTMLElement): HTMLElement | undefined {
+  const block = element.closest<HTMLElement>('[data-type="footnotes-block"]')
+  const first = block?.querySelector('[data-type="footnotes-li"], [data-type="footnotes-def"]')
+  return first && (element === first || element === first.firstElementChild) ? block : undefined
+}
+
 /** The element to move to put a space before a block, unless it is inside something else. */
 function targetOf(element: HTMLElement): HTMLElement | undefined {
   let block = element
   while (block.parentElement !== root) block = block.parentElement
   if (block === element) return element
+  if (footnotesOf(element) === block) return block
   if (element.closest('details, [data-type="html-block"]')) return undefined
   if (isRow(element)) {
     const table = element.closest('table')
@@ -157,16 +165,19 @@ export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[]) 
     return
   }
   const used = new Set<HTMLElement>()
+  /** What is measured, where it is not the element to move: this footnote may not be the first in the other side */
+  const measured = new Map<HTMLElement, HTMLElement>()
   for (const { element, line } of blocks) {
     const target = element.getClientRects().length ? targetOf(element) : undefined
     if (!target || used.has(target) || targets.has(line)) continue
     used.add(target)
     targets.set(line, target)
+    if (footnotesOf(element) === target) measured.set(target, element)
   }
   const { scrollTop } = root
   hideSpaces()
   const origin = originOf()
-  const tops = [...targets].map(([line, element]) => [line, element.getBoundingClientRect().top - origin])
+  const tops = [...targets].map(([line, element]) => [line, (measured.get(element) || element).getBoundingClientRect().top - origin])
   const end = root.lastElementChild ? root.lastElementChild.getBoundingClientRect().bottom - origin : 0
   drawSpaces()
   // Without the spaces, the text may have been too short for it

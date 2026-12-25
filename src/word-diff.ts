@@ -1,6 +1,9 @@
 /** Finds the words that differ inside the lines that changed. Also used by the webview. */
 
 import { Change, samePairs, Side } from './line-diff'
+import { isItem, isPlain, splitWords } from './text-parts'
+
+export { splitWords }
 
 export interface Word {
   text: string
@@ -13,29 +16,9 @@ export interface Word {
 export const maxDistance = 400
 const maxWords = 5000
 
-// In some languages nothing separates the words: each character is on its own
-const alone = '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}]'
-const wordPattern = new RegExp(`${alone}|(?:(?!${alone})[\\p{L}\\p{M}\\p{N}_])+|[^\\s\\u200b]`, 'gu')
-
-/** The words of `text`, and each other character but the spaces, with their places. */
-export const splitWords = (text: string): { text: string; start: number }[] =>
-  Array.from(text.matchAll(wordPattern), ({ 0: word, index }) => ({ text: word, start: index! }))
-
 const read = (lines: string[], start: number, end: number): Word[] =>
   lines.slice(start, end).flatMap((text, i) =>
     splitWords(text).map((word) => ({ text: word.text, line: start + i, isChanged: true })))
-
-const quotePrefix = /^\s*(?:>\s?)*\s*/
-const itemStart = /^(?:[-*+]|\d+[.)])\s/
-/** What starts another block, or ends one */
-const blockStart = /^(?:#{1,6}\s|\||`{3}|~{3}|<|\$\$|\[[^\]]+\]:|(?:=+|-+|[*_]{3,})\s*$)/
-
-const isItem = (line = '') => itemStart.test(line.replace(quotePrefix, ''))
-/** Whether `line` may be the rest of the paragraph of the line above. */
-function isPlain(line = '') {
-  const text = line.replace(quotePrefix, '')
-  return !!text.trim() && !itemStart.test(text) && !blockStart.test(text)
-}
 
 /**
  * For lines that are only in one side, but inside a paragraph (or an item) that both have: the
