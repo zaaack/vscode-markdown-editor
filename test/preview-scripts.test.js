@@ -34,7 +34,7 @@ describe('extension', () => {
     await sleep(50)
   }
   const files = { command: 'preview-scripts', scripts: ['a()', 'b()'], styles: ['a {}'] }
-  const data = (html) => ({ command: 'preview-data', html })
+  const data = (html, text = '') => ({ command: 'preview-data', html, text })
 
   for (const way of ['openWith', 'explorerMenu']) {
     test(`the scripts, then what they show, again when it changes (${way})`, async () => {
@@ -56,6 +56,23 @@ describe('extension', () => {
       assert.equal(asked(host).length, length)
     })
   }
+
+  test('again with the text after a change, once the extension had the time to follow it', async () => {
+    const host = start()
+    const panel = await host.openSide(file(note), 'a')
+    await ready(panel)
+    const { document } = panel
+    document.getText = () => 'b'
+    const { length } = asked(host)
+    for (let i = 0; i < 3; i++) {
+      host.onDidChangeTextDocument.fire({ document, contentChanges: [{}] })
+      await sleep(50)
+    }
+    assert.equal(asked(host).length, length)
+    host.html = 'other'
+    await sleep(250)
+    assert.deepEqual(all(panel).slice(1), [data('<div id="data" data-comments="1"></div>', 'a'), data('other', 'b')])
+  })
 
   test('everything again when the webview is loaded again', async () => {
     const host = start()
@@ -93,7 +110,7 @@ describe('extension', () => {
     const sides = [await host.openSide(gitFile(note), 'a'), await host.openSide(file(note), 'b')]
     for (const side of sides) await ready(side)
     assert.deepEqual(all(sides[0]), [])
-    assert.deepEqual(all(sides[1]), [files, data('')])
+    assert.deepEqual(all(sides[1]), [files, data('', 'b')])
   })
 
   test('the editor works without the markdown extension of VS Code', async () => {
@@ -135,8 +152,8 @@ const script = `(function () {
 const styles = ['.icons { position: absolute; top: 0; left: 0 } .icons a { position: absolute; width: 20px; height: 20px; pointer-events: auto; background: red }']
 
 const post = ({ page }, message) => page.evaluate((message) => window.postMessage(message, '*'), message)
-const setData = async (editor, html) => {
-  await post(editor, { command: 'preview-data', html })
+const setData = async (editor, html, about) => {
+  await post(editor, { command: 'preview-data', html, text: about ?? await editor.markdown() })
   await settle(editor)
 }
 const run = async (editor, source = script, html = '<div id="comments" data-comments="two"></div>') => {
@@ -219,12 +236,53 @@ describe('webview', options, () => {
     await editor.type('new')
     const typed = await editor.lastEdit()
     assert.notEqual(typed, text)
+    await setData(editor, '<div id="comments"></div>')
     await areInPlace(editor, typed, 'ir')
     for (const mode of ['wysiwyg', 'sv', 'ir']) {
       await editor.switchTo(mode)
       await areInPlace(editor, typed, mode)
     }
     assert.equal(await editor.markdown(), typed)
+  }))
+
+  test('until the data of the new text comes, it stays next to the text that it had', inEditor(text, async (editor) => {
+    await run(editor)
+    await editor.placeCaretAfter('paragraph0')
+    for (const key of ['Enter', 'n', 'e', 'w']) await editor.page.keyboard.press(key)
+    const typed = await editor.lastEdit()
+    // The lines are still those of the first text
+    await areInPlace(editor, text, 'ir')
+    const lines = (await icons(editor)).map(({ line }) => line)
+    assert.deepEqual(lines, [...new Set(lines)])
+    await setData(editor, '<div id="comments" data-comments="three"></div>', typed)
+    await areInPlace(editor, typed, 'ir')
+    // An older text, as after a change in another editor
+    await setData(editor, '<div id="comments"></div>', `before\r\n\r\n${typed.replace(/\n/g, '\r\n')}`)
+    await areInPlace(editor, `before\n\n${typed}`, 'ir')
+  }))
+
+  test('it moves in the same image as the text', inEditor(text, async (editor) => {
+    // As Sidemark, which waits for the next image
+    await run(editor, script.replace('new MutationObserver(render)', 'new MutationObserver(() => requestAnimationFrame(render))'))
+    await editor.page.evaluate(() => {
+      window.gaps = new Set()
+      const block = [...window.vditor.vditor.ir.element.querySelectorAll('p')].find((p) => p.textContent.startsWith('paragraph1'))
+      const target = [...document.querySelectorAll('.icons a')].map((icon) => [icon.dataset.at, Math.abs(icon.getBoundingClientRect().top - block.getBoundingClientRect().top)])
+        .sort((a, b) => a[1] - b[1])[0][0]
+      const channel = new MessageChannel()
+      // Once everything is drawn for this image
+      channel.port1.onmessage = () => {
+        const icon = document.querySelector(`.icons a[data-at="${target}"]`)
+        window.gaps.add(Math.round(icon.getBoundingClientRect().top - block.getBoundingClientRect().top))
+        requestAnimationFrame(() => channel.port2.postMessage(0))
+      }
+      channel.port2.postMessage(0)
+    })
+    await editor.placeCaretAfter('paragraph0')
+    for (let i = 0; i < 3; i++) await editor.page.keyboard.press('Enter', { delay: 60 })
+    await settle(editor)
+    const gaps = await editor.page.evaluate(() => [...window.gaps])
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 1, gaps.join())
   }))
 
   test('there is room for it between the line numbers and the marks of the blocks, such as H2', inAll(text, async (editor) => {

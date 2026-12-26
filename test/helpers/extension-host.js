@@ -187,8 +187,10 @@ function startExtension({
   const executed = []
   /** Messages shown to the user */
   const infos = []
-  /** Texts written in the documents */
+  /** Texts of the documents after each edit */
   const edits = []
+  /** What each edit put in the document */
+  const applied = []
   const createPanel = (options) => {
     const onDidChangeViewState = createEvent()
     const onDidDispose = createEvent()
@@ -222,14 +224,43 @@ function startExtension({
     }
     return panel
   }
-  const openDocument = (uri, text = '') => ({
-    uri,
-    fileName: uri.fsPath,
-    languageId: 'markdown',
-    lineCount: 1,
-    isDirty: false,
-    getText: () => text,
-  })
+  const documents = []
+  const openDocument = (uri, text = '') => {
+    const document = {
+      uri,
+      fileName: uri.fsPath,
+      languageId: 'markdown',
+      lineCount: 1,
+      isDirty: false,
+      getText: () => text,
+      save: async () => true,
+    }
+    documents.push(document)
+    return document
+  }
+  /** As VS Code does: all the ranges are those of the text before the changes. */
+  const applyEdit = async ({ uri, changes }) => {
+    if (host.refusedEdits > 0) {
+      host.refusedEdits--
+      return false
+    }
+    const document = documents.findLast((document) => document.uri.toString() === uri.toString())
+    const before = document.getText()
+    const eol = before.includes('\r\n') ? '\r\n' : '\n'
+    const lines = before.split(eol)
+    const offsetOf = ({ line, character }) => {
+      if (!(character <= lines[line]?.length)) throw new Error(`No place ${line}:${character}`)
+      return lines.slice(0, line).join(eol).length + (line ? eol.length : 0) + character
+    }
+    let text = before
+    for (const { range, text: added } of [...changes].reverse()) {
+      text = text.slice(0, offsetOf(range.start)) + added.replace(/\n/g, eol) + text.slice(offsetOf(range.end))
+    }
+    document.getText = () => text
+    applied.push(changes.map(({ text }) => text))
+    edits.push(text)
+    return true
+  }
   const folders = workspaceFolders.map((folder) => ({ uri: file(folder) }))
 
   const vscode = {
@@ -244,8 +275,10 @@ function startExtension({
       }
     },
     WorkspaceEdit: class {
+      changes = []
       replace(uri, range, text) {
-        this.text = text
+        this.uri = uri
+        this.changes.push({ range, text })
       }
     },
     TextEditorRevealType: { InCenter: 1, AtTop: 3 },
@@ -308,7 +341,7 @@ function startExtension({
       }),
       openTextDocument: async (uri) => openDocument(uri),
       onDidCloseTextDocument,
-      applyEdit: async ({ text }) => edits.push(text),
+      applyEdit,
       onDidChangeTextDocument,
       fs: {
         createDirectory: async () => {},
@@ -362,6 +395,9 @@ function startExtension({
     onDidCloseTextDocument,
     onDidChangeConfiguration,
     edits,
+    applied,
+    /** How many of the next edits VS Code refuses */
+    refusedEdits: 0,
     /** Opens `uri` as VS Code does for a side of a diff. */
     openSide: async (uri, text) => {
       const panel = createPanel({})

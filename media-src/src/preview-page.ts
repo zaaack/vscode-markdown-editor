@@ -5,7 +5,8 @@
  * drawn over the text and scrolled with it, that only tells where the lines are.
  */
 
-import { addLineDrawer, LinePlace, removeLineDrawer } from './line-places'
+import { Change, compareLines } from '../../src/line-diff'
+import { addLineDrawer, drawLines, LinePlace, removeLineDrawer } from './line-places'
 import { ScrollLayer } from './scroll-layer'
 import { initSidemarkBubbles } from './sidemark-bubbles'
 
@@ -21,6 +22,22 @@ const replace = <T extends object>(target: T, own: Record<PropertyKey, unknown>)
     set: (_, key, value) => Reflect.set(target, key, value),
   })
 
+/** The scripts are about to be told of a change that was just drawn */
+let isDrawing = false
+/**
+ * What the scripts do for the next image. After a change, it is done for this one: what they show
+ * would be drawn one image after the text has moved.
+ */
+function requestFrame(callback: FrameRequestCallback): number {
+  if (!isDrawing) return requestAnimationFrame(callback)
+  queueMicrotask(() => {
+    // What it asks itself is for the next one: it could never end
+    isDrawing = false
+    callback(performance.now())
+  })
+  return 0
+}
+
 /** The `window` and the `document` of the scripts, where `page` is the whole body */
 function globalsFor(page: HTMLElement) {
   const ownDocument: Document = replace(document, {
@@ -33,6 +50,7 @@ function globalsFor(page: HTMLElement) {
   })
   const own: Record<PropertyKey, unknown> = {
     document: ownDocument,
+    requestAnimationFrame: requestFrame,
     // The text scrolls, not the window: such an event is only seen on its way down
     addEventListener: (name: string, listener: EventListener, options?: boolean | AddEventListenerOptions) =>
       window.addEventListener(name, listener, name === 'scroll'
@@ -49,12 +67,33 @@ function globalsFor(page: HTMLElement) {
 /** Vditor shows what a block is there, such as "H2" or "</>". The scripts put their icons before it. */
 const marksWidth = 22
 
+/**
+ * Which line of the text `to` each line of `from` is, or undefined if it has none. The scripts get
+ * the lines of the text that their data is about: just after a change, the editor has others.
+ */
+function lineFinder(from: string, to: string): (line: number) => number | undefined {
+  const changes: Change[] = from === to ? [] : compareLines(from.split('\n'), to.split('\n'))
+  return (line) => {
+    let shift = 0
+    for (const { originalStart, originalEnd, modifiedStart, modifiedEnd } of changes) {
+      if (line < originalStart) break
+      const found = modifiedStart + line - originalStart
+      if (line < originalEnd) return found < modifiedEnd ? found : undefined
+      shift = modifiedEnd - originalEnd
+    }
+    return line + shift
+  }
+}
+
 class PreviewPage {
   readonly layer = new ScrollLayer('vmd-preview-page', 'vmd-preview-page-clip')
   private readonly lines = document.createElement('div')
   private readonly data = document.createElement('div')
   private drawn = ''
   private isShown = false
+  /** The text that the data is about */
+  private text = ''
+  private found?: { from: string; to: string; lineOf: ReturnType<typeof lineFinder> }
 
   constructor() {
     // One can read what the scripts show, and go to it with the keyboard
@@ -67,7 +106,14 @@ class PreviewPage {
     return view.clientWidth
   }
 
-  draw(places: LinePlace[], view: HTMLElement) {
+  draw(all: LinePlace[], view: HTMLElement, markdown: string) {
+    if (this.found?.from !== markdown || this.found.to !== this.text) {
+      this.found = { from: markdown, to: this.text, lineOf: lineFinder(markdown, this.text) }
+    }
+    const places = all.flatMap((place) => {
+      const line = this.found.lineOf(place.line)
+      return line === undefined ? [] : { ...place, line }
+    })
     const { left } = view.getBoundingClientRect()
     const { paddingLeft, paddingRight } = getComputedStyle(view)
     const from = left + parseFloat(paddingLeft) - marksWidth
@@ -76,6 +122,8 @@ class PreviewPage {
     // The scripts would start again for nothing
     if (drawn === this.drawn) return
     this.drawn = drawn
+    isDrawing = true
+    setTimeout(() => (isDrawing = false))
     // As the scripts measure it, the page starts on the left of the window
     this.layer.content.style.left = `${-left}px`
     this.lines.replaceChildren(...places.map(({ line, top, bottom }) => {
@@ -88,8 +136,9 @@ class PreviewPage {
     }))
   }
 
-  /** Shows what the plugins of the preview gave, or nothing if `html` is empty. */
-  setData(html: string) {
+  /** Shows what the plugins of the preview gave for `text`, or nothing if `html` is empty. */
+  setData(html: string, text: string) {
+    this.text = text.replace(/\r\n?/g, '\n')
     const { body } = new DOMParser().parseFromString(html, 'text/html')
     // Only the data: nothing that could load or run something
     const elements = [...body.children].map((element) => {
@@ -111,6 +160,8 @@ class PreviewPage {
         this.layer.hide()
       }
     }
+    // Now, for the scripts to never see the new data with the lines of the other text
+    if (isShown) drawLines()
     // As the preview does
     window.dispatchEvent(new CustomEvent('vscode.markdown.updateContent'))
   }
@@ -129,13 +180,15 @@ export function runPreviewScripts({ scripts, styles }: { scripts: string[]; styl
   const { ownWindow, ownDocument } = globalsFor(page.layer.content)
   for (const script of scripts) {
     try {
-      new Function('window', 'self', 'globalThis', 'document', script)(ownWindow, ownWindow, ownWindow, ownDocument)
+      new Function('window', 'self', 'globalThis', 'document', 'requestAnimationFrame', script)(
+        ownWindow, ownWindow, ownWindow, ownDocument, requestFrame
+      )
     } catch (error) {
       console.error('A script of the preview failed', error)
     }
   }
 }
 
-export function setPreviewData(html: string) {
-  page?.setData(html)
+export function setPreviewData(html: string, text: string) {
+  page?.setData(html, text)
 }

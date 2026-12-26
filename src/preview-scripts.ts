@@ -9,6 +9,8 @@ import * as vscode from 'vscode'
 
 /** VS Code does not tell when a plugin has something else to show: it is asked again */
 const askDelay = 500
+/** After a change of the text, for the plugins to follow it */
+const changeDelay = 150
 
 interface Files {
   scripts: string[]
@@ -43,7 +45,8 @@ export class PreviewScripts {
   private _isDisposed = false
   private _isAsking = false
   /** What the webview has */
-  private _sent: string | undefined
+  private _sent: { html: string; text: string } | undefined
+  private _changeTimer: NodeJS.Timeout | undefined
 
   constructor(
     private readonly _document: vscode.TextDocument,
@@ -52,10 +55,19 @@ export class PreviewScripts {
     private readonly _isWanted: () => boolean,
     disposables: vscode.Disposable[]
   ) {
+    vscode.workspace.onDidChangeTextDocument(({ document }) => {
+      if (!this._timer || document.uri.toString() !== _document.uri.toString()) return
+      clearTimeout(this._changeTimer)
+      this._changeTimer = setTimeout(() => {
+        this._changeTimer = undefined
+        this._ask()
+      }, changeDelay)
+    }, null, disposables)
     disposables.push({
       dispose: () => {
         this._isDisposed = true
         clearInterval(this._timer)
+        clearTimeout(this._changeTimer)
       },
     })
   }
@@ -74,13 +86,16 @@ export class PreviewScripts {
   }
 
   private async _ask() {
-    if (this._isAsking || !this._panel.visible) return
+    if (this._isAsking || this._changeTimer || !this._panel.visible) return
     this._isAsking = true
     try {
+      // With the text whose lines it is about: the one of the webview may already be another one
+      const text = this._document.getText()
       const html = this._isWanted() ? await this._render() : ''
-      if (this._isDisposed || html === this._sent) return
-      this._sent = html
-      this._panel.webview.postMessage({ command: 'preview-data', html })
+      if (this._isDisposed || this._changeTimer) return
+      if (html === this._sent?.html && text === this._sent.text) return
+      this._sent = { html, text }
+      this._panel.webview.postMessage({ command: 'preview-data', html, text })
     } catch (error) {
       // The markdown extension of VS Code is disabled
       console.warn('No preview data', error)

@@ -535,7 +535,7 @@ window.addEventListener('message', (e) => {
       break
     }
     case 'preview-data': {
-      setPreviewData(msg.html)
+      setPreviewData(msg.html, msg.text)
       break
     }
     // The user clicked on a bar in the editor of the file

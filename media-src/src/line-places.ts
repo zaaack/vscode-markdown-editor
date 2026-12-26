@@ -25,7 +25,8 @@ export interface LineDrawer {
   layer: ScrollLayer
   /** Width of the layer. By default, it is the one of its styles */
   widthFor?(view: HTMLElement): number
-  draw(places: LinePlace[], view: HTMLElement): void
+  /** `markdown` is the text where the lines were found: what was just typed may not be in it. */
+  draw(places: LinePlace[], view: HTMLElement, markdown: string): void
 }
 
 /** Vditor renders a block again after each key: the lines are searched once the typing pauses. */
@@ -49,11 +50,11 @@ function placeOf(element: HTMLElement, line: number, y: number, origin: number):
 function blockPlaces(root: HTMLElement, getMarkdown: () => string) {
   let blocks: { element: HTMLElement; line: number; place?: LinePlace }[] = []
   return {
-    refresh(): number {
+    refresh(): string {
       const markdown = getMarkdown()
       const matches = matchBlocks(markdown, root)
       blocks = [...matches, ...matchRawBlocks(markdown, root, matches)].sort((a, b) => a.line - b.line)
-      return markdown.split('\n').length
+      return markdown
     },
     between(from: number, to: number, origin: number): LinePlace[] {
       const places: LinePlace[] = []
@@ -86,9 +87,10 @@ function sourcePlaces(textarea: HTMLTextAreaElement, copy: HTMLElement) {
     return line
   }
   return {
-    refresh(): number {
+    refresh(): string {
       const before = lines
-      lines = textarea.value.split('\n')
+      const { value } = textarea
+      lines = value.split('\n')
       const shortest = Math.min(before.length, lines.length)
       let start = 0
       while (start < shortest && before[start] === lines[start]) start++
@@ -104,7 +106,7 @@ function sourcePlaces(textarea: HTMLTextAreaElement, copy: HTMLElement) {
       const added = document.createDocumentFragment()
       added.append(...lines.slice(start, lines.length - end).map(createLine))
       copy.insertBefore(added, next)
-      return lines.length
+      return value
     },
     resize() {
       copyTextStyle(textarea, copy)
@@ -151,6 +153,7 @@ const drawers = new Set<LineDrawer>()
 /** Set while the lines are followed */
 let stop: (() => void) | undefined
 let redraw = () => {}
+let drawNow = () => {}
 /** Gives the text of the file */
 let getMarkdown: (() => string) | undefined
 
@@ -176,6 +179,8 @@ function start(): () => void {
   /** Editors whose lines must be searched again */
   const changed = new Set(views.keys())
   let shown: HTMLElement
+  /** The text of `shown`, when its lines were searched */
+  let markdown = ''
   let frame = 0
   let timer: number
 
@@ -192,15 +197,15 @@ function start(): () => void {
     let drawn: Drawn
     for (const drawer of drawers) drawn = drawer.layer.begin(editor, drawer.widthFor?.(editor))
     const places = views.get(editor).between(drawn.from, drawn.to, drawn.origin)
-    for (const drawer of drawers) drawer.draw(places, editor)
+    for (const drawer of drawers) drawer.draw(places, editor, markdown)
   }
   const drawLater = () => {
     frame ||= requestAnimationFrame(draw)
   }
   const refresh = (editor: HTMLElement) => {
     changed.delete(editor)
-    const count = views.get(editor).refresh()
-    setLineCount(count)
+    markdown = views.get(editor).refresh()
+    setLineCount(markdown.split('\n').length)
     if (editor === source) return
     // A block changes of height when an image is loaded, a section is opened...
     sizes.disconnect()
@@ -244,6 +249,10 @@ function start(): () => void {
   window.addEventListener('resize', drawLater)
   const stopListening = listenToMoves(drawLater)
   redraw = drawLater
+  drawNow = () => {
+    cancelAnimationFrame(frame)
+    draw()
+  }
   drawLater()
 
   return () => {
@@ -270,6 +279,11 @@ function restart() {
 export function followLines(getFileMarkdown: () => string) {
   getMarkdown = getFileMarkdown
   restart()
+}
+
+/** Without waiting for the next image. */
+export function drawLines() {
+  if (stop) drawNow()
 }
 
 export function addLineDrawer(drawer: LineDrawer) {

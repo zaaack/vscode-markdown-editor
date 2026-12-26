@@ -6,6 +6,7 @@ import { PreviewScripts } from './preview-scripts'
 import { registerRelay } from './relay'
 import { ScrollSync, topLines } from './scroll-sync'
 import { maxStickyHeadings } from './sticky-scroll'
+import { writeChanges } from './write-changes'
 const KeyVditorOptions = 'vditor.options'
 
 function debug(...args: any[]) {
@@ -401,13 +402,7 @@ class EditorPanel {
             // while applyEdit is still running, and its handler compares the
             // document against this baseline to recognize our own echo.
             this._lastSyncedToDoc = message.content
-            const edit = new vscode.WorkspaceEdit()
-            edit.replace(
-              this._document.uri,
-              new vscode.Range(0, 0, this._document.lineCount, 0),
-              message.content
-            )
-            await vscode.workspace.applyEdit(edit)
+            await writeChanges(this._document, message.content)
             this._lastSyncedContent = this._document.getText()
           } else if (this._uri) {
             await vscode.workspace.fs.writeFile(this._uri, message.content)
@@ -744,13 +739,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
       const syncToEditor = async () => {
         // Record before awaiting applyEdit - see the EditorPanel twin.
         lastSyncedToDoc = message.content
-        const edit = new vscode.WorkspaceEdit()
-        edit.replace(
-          document.uri,
-          new vscode.Range(0, 0, document.lineCount, 0),
-          message.content
-        )
-        await vscode.workspace.applyEdit(edit)
+        await writeChanges(document, message.content)
         lastSyncedContent = document.getText()
       }
 

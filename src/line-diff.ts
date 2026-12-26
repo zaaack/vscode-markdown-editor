@@ -88,8 +88,11 @@ function bestPairs(a: string[], b: string[]): [number, number][] {
 }
 
 export function diffLines(original: string, modified: string): Change[] {
-  const a = linesOf(original)
-  const b = linesOf(modified)
+  const [a, b] = [linesOf(original), linesOf(modified)]
+  return splitChanges(a, b, compareLines(a, b))
+}
+
+export function compareLines(a: string[], b: string[]): Change[] {
   let start = 0
   while (start < a.length && start < b.length && a[start] === b[start]) start++
   let end = 0
@@ -106,7 +109,7 @@ export function diffLines(original: string, modified: string): Change[] {
     }
     ;[originalStart, modifiedStart] = [originalEnd + 1, modifiedEnd + 1]
   }
-  return splitChanges(a, b, changes)
+  return changes
 }
 
 /** The changed lines of one side. A range is empty where the other side has more lines. */
