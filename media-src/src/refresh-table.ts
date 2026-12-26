@@ -41,9 +41,13 @@ const readContent = (html: string) =>
 const hasFootnote = (row: string) => /\[\^|data-type="footnotes-ref"/.test(row)
 const footnoteRows = (rows: Iterable<string>) => [...rows].filter(hasFootnote).join('')
 
+/** How many rows are converted at once beforehand */
+const preparedRows = 6
+
 /**
  * Gives `convert`, faster for tables. The result also depends on `getContext`: when it changes,
- * all is converted.
+ * all is converted. `prepare` converts the rows a few at a time, for the first change not to wait
+ * for all of them.
  */
 export function refreshRows(convert: (html: string) => string, getContext: (html: string) => string) {
   /** What the last conversion wrote: each row, by its content */
@@ -86,7 +90,30 @@ export function refreshRows(convert: (html: string) => string, getContext: (html
     return write(written, all)
   }
 
-  return (html: string): string => {
+  function* prepare(html: string): Generator<void> {
+    const table = readContent(html)
+    if (!table) return
+    const context = getContext(html)
+    const isNew = known?.context !== context || known.head !== table.head
+    const rows = new Map(isNew ? [] : known.rows)
+    // The footnotes are numbered with those of the other rows
+    const left = table.rows.map((_, i) => i).filter((i) => !rows.has(table.rows[i]) && !hasFootnote(table.rows[i]))
+    const source = readTable(html)
+    while (left.length) {
+      const part = left.splice(0, preparedRows)
+      const result = convert(write(source, part.map((i) => source.rows[i])))
+      const written = readTable(result)
+      if (written?.rows.length !== part.length || readContent(result).head !== table.head) return
+      part.forEach((i, at) => rows.set(table.rows[i], written.rows[at]))
+      const prepared = { context, head: table.head, footnotes: '', rows }
+      known = prepared
+      yield
+      // Something was typed in the meantime
+      if (known !== prepared) return
+    }
+  }
+
+  const refresh = (html: string): string => {
     const table = readContent(html)
     if (!table) return convert(html)
     const context = getContext(html)
@@ -103,4 +130,5 @@ export function refreshRows(convert: (html: string) => string, getContext: (html
     }
     return result
   }
+  return { refresh, prepare }
 }

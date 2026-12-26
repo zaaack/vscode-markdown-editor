@@ -7,9 +7,8 @@
  * something has changed in it.
  */
 
+import { readContents } from './block-texts'
 import { endLoading, giveMarkdown, setMarkdown } from './fix-markdown'
-import { tablePanelId } from './fix-table-ir'
-import { withoutState } from './inline-html'
 import { isDrawn } from './match-blocks'
 import { listenToModes } from './modes'
 import { setConversionTime } from './pace'
@@ -54,47 +53,11 @@ function setKnown(markdown: string, content?: string) {
   known = { mode: vditor.vditor.currentMode, content, markdown }
 }
 
-/** What Vditor changes in a tag without changing the text: the ids for its outline, what it hides */
-const notContent = /(?<=^<h[1-6]\b[^>]*) id="[^"]*"| style="(?:display: ?[a-z-]+;?)?"/g
-
-/** The tags of a long file are nearly always the same ones */
-const tags = new Map<string, string>()
-
-function tagOf(element: Element): string {
-  let tag = '<' + element.nodeName.toLowerCase()
-  for (const { name, value } of element.attributes) tag += ` ${name}="${value}"`
-  tag += '>'
-  let content = tags.get(tag)
-  if (content === undefined) {
-    content = withoutState(tag).replace(notContent, '')
-    if (tags.size > 5000) tags.clear()
-    tags.set(tag, content)
-  }
-  return content
-}
-
-/**
- * All that the markdown of the editor depends on. Lute does not read what is rendered under the
- * source of a block, such as a diagram, which is drawn later.
- */
-function contentOf(root?: Node): string {
+/** All that the markdown of the editor depends on, see `contentOf` in block-texts.ts. */
+function readContent(root?: Element | DocumentFragment): string {
   const { currentMode, [currentMode]: { element } } = vditor.vditor
   if (!root && currentMode === 'sv') return vditor.getValue()
-  const parts: string[] = []
-  const read = (parent: Node) => {
-    for (let node = parent.firstChild; node; node = node.nextSibling) {
-      if (node instanceof CharacterData) parts.push(node.data)
-      else if (
-        node instanceof Element && node.id !== tablePanelId && !/^[12]$/.test(node.getAttribute('data-render'))
-      ) {
-        parts.push('\0', tagOf(node))
-        read(node)
-        parts.push('\0')
-      }
-    }
-  }
-  read(root || element)
-  return parts.join('')
+  return readContents(root || element).join('')
 }
 
 function toMarkdown(html: string): string {
@@ -125,7 +88,7 @@ function skipConversion() {
 function setLoaded(markdown: string) {
   const { currentMode, [currentMode]: { element } } = vditor.vditor
   const isSource = currentMode === 'sv'
-  const read = { markdown, mode: currentMode, html: isSource ? '' : element.innerHTML, content: isSource ? contentOf() : undefined }
+  const read = { markdown, mode: currentMode, html: isSource ? '' : element.innerHTML, content: isSource ? readContent() : undefined }
   loaded = read
   isTyped = false
   setKnown(markdown)
@@ -141,10 +104,10 @@ function loadedContent(): string {
     const template = document.createElement('template')
     // Nothing has changed since it was loaded, but the user may be about to
     if (known?.content === undefined && known?.markdown === loaded.markdown && isUntouched()) {
-      loaded.content = known.content = contentOf()
+      loaded.content = known.content = readContent()
     } else {
       template.innerHTML = loaded.html
-      loaded.content = contentOf(template.content)
+      loaded.content = readContent(template.content)
     }
   }
   return loaded.content
@@ -157,7 +120,7 @@ export function isAsLoaded(content?: string): boolean {
   if (!loaded || vditor.vditor.currentMode !== loaded.mode) return false
   if (content === undefined) {
     if (isUntouched() && known.markdown === loaded.markdown) return true
-    content = contentOf()
+    content = readContent()
   }
   if (loadedContent() === content) return true
   const { currentMode } = vditor.vditor
@@ -192,7 +155,7 @@ export function forgetLoaded() {
 export function getFileMarkdown(): string {
   if (loading) return loading.markdown
   if (isUntouched()) return known.markdown
-  const content = contentOf()
+  const content = readContent()
   const isSame = () => loaded && (isTyped ? loadedContent() === content : isAsLoaded(content))
   const isKnown = known?.content === content && known.mode === vditor.vditor.currentMode
   setKnown(isKnown ? known.markdown : isSame() ? loaded.markdown : vditor.getValue(), content)

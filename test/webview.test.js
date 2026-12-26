@@ -807,6 +807,20 @@ test(
   })
 )
 
+describe('the space under the link definitions', options, () => {
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(mode, inEditor('Some [text][r]\n\n[r]: u\n\nafter\n', async ({ page }) => {
+      const space = await page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        const block = element.querySelector('[data-type="link-ref-defs-block"]')
+        const next = block.nextElementSibling
+        return next && next.getBoundingClientRect().top - block.getBoundingClientRect().bottom
+      })
+      assert.equal(space, 16)
+    }, { options: { mode } }))
+  }
+})
+
 describe('table buttons', options, () => {
   const gives = (button, expected) =>
     inEditor('| a | b |\n| - | - |\n| 1 | 2 |\n', async (editor) => {

@@ -165,6 +165,41 @@ describe('diagrams', options, () => {
     assert.match(await editor.lastEdit(), /Before2-->Before3Z\n/)
   })
 
+  inBothModes('the history has their sources, and they are there at once after an undo', long, async (editor) => {
+    const { page } = editor
+    await waitForDrawn(page, [true, true, true])
+    await editor.placeCaretAfter('start')
+    await editor.type('Z')
+    await editor.lastEdit()
+    const watch = () => page.evaluate(`(() => {
+      window.states = new Set()
+      const look = () => {
+        window.states.add((${drawn})().join())
+        window.frame = requestAnimationFrame(look)
+      }
+      cancelAnimationFrame(window.frame)
+      look()
+    })()`)
+    const hasDrawing = () => page.evaluate(() => {
+      const { currentMode, undo } = window.vditor.vditor
+      return undo[currentMode].lastText.includes('<svg')
+    })
+    assert.equal(await hasDrawing(), false)
+    for (const [key, text] of [['Control+z', 'start'], ['Control+y', 'startZ']]) {
+      await page.keyboard.press(key)
+      await watch()
+      await page.waitForTimeout(500)
+      assert.deepEqual(await page.evaluate(() => [...window.states]), ['true,true,true'], key)
+      assert.equal(await page.locator('.vditor-reset:visible > p').first().innerText(), text)
+      const ids = await page.evaluate(() =>
+        [...document.querySelectorAll('.vditor-reset .language-mermaid > svg')].map(({ id }) => id))
+      assert.equal(new Set(ids).size, ids.length, 'each one has its own id')
+    }
+    await editor.type('Y')
+    assert.match(await editor.lastEdit(), /^startZY\n/)
+    assert.equal(await hasDrawing(), false)
+  })
+
   inBothModes('one that is drawn is not a step to undo', long, async (editor) => {
     const { page } = editor
     const start = () => page.evaluate(() => {

@@ -5,7 +5,10 @@
 
 const longestPause = 600
 
-/** How long the last conversion of the whole text took */
+/**
+ * How long the last conversion of the whole text took. When only what changed is converted, the rest
+ * of the display still depends on how long the text is.
+ */
 let conversionTime = 0
 
 export function setConversionTime(time: number) {

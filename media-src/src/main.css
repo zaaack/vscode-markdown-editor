@@ -385,10 +385,14 @@ body[data-use-vscode-theme-color="1"] .vmd-sticky-headings > div {
   white-space: normal;
 }
 
-/* Vditor leaves no space between the link definitions and the text that follows. */
-[data-type='link-ref-defs-block']
-  + :not([data-type='link-ref-defs-block']):not(#fix-table-ir-wrapper) {
-  margin-top: 16px;
+/* Vditor leaves no space between the link definitions and the text that follows. Not with
+   `+ :not(...)`: each time a block is replaced, the browser would compute the style of all the
+   next ones again, at every key in a long file. */
+[data-type='link-ref-defs-block'] {
+  margin-bottom: 16px;
+}
+[data-type='link-ref-defs-block'] + [data-type='link-ref-defs-block'] {
+  margin-top: -16px;
 }
 
 /* ── Alerts (`> [!NOTE]`), see alerts.ts ────────────────────────────────── */

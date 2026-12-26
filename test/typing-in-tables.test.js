@@ -107,6 +107,56 @@ describe('webview', options, () => {
       await checkSame(editor)
     }, definitions))
 
+    // Vditor records the first step to undo a while after the file is opened
+    const afterFirstRecord = ({ page }) => page.waitForFunction(() => {
+      const { currentMode, undo } = window.vditor.vditor
+      return undo[currentMode].undoStack.length
+    })
+    for (const [name, [cell, text, expected]] of Object.entries({
+      'in a text': ['one two', 'one ', 'one <br>ab<br>ctwo'],
+      'before a text': ['one two', '', '<br>ab<br>cone two'],
+      'after a text': ['one two', 'one two', 'one two<br>ab<br>c'],
+      'in bold': ['one **two three**', 'two ', 'one **two <br>ab<br>cthree**'],
+      'in italic': ['one *two three* four', 'two', 'one *two<br>ab<br>cthree* four'],
+      'in bold and italic': ['one ***two three***', 'two ', 'one ***two <br>ab<br>cthree***'],
+      'in a text that is struck': ['one ~~two three~~', 'two ', 'one ~~two <br>ab<br>cthree~~'],
+      'in a link': ['one [two three](http://a.b) four', 'two ', 'one [two <br>ab<br>cthree](http://a.b) four'],
+      'in html': ['one <b>two three</b>', 'two ', 'one <b>two <br>ab<br>cthree</b>'],
+      // In wysiwyg mode, Lute separates the code from the text before
+      'in code': ['one `two three` four', 'two ', `one \`two \`<br>ab${mode === 'ir' ? '' : ' '}\`three\` four`],
+      'at the end of code': ['one `two`', 'two', 'one `two`<br>ab<br>c'],
+    })) {
+      for (const key of ['Enter', 'Shift+Enter']) {
+        test(`${mode}: ${key} then a text, ${name} of a cell`, inTable([row(cell), row('next')], async (editor) => {
+          const { page } = editor
+          await afterFirstRecord(editor)
+          await editor.placeCaretAfter(text || 'one')
+          if (!text) for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft')
+          for (const pressed of expected.includes('c') ? [key, 'a', 'b', key, 'c'] : [key, 'a', 'b']) await page.keyboard.press(pressed)
+          const rows = (await editor.lastEdit()).split('\n').filter((line) => line.startsWith('|')).slice(2)
+          assert.deepEqual(rows.map((row) => row.split('|')[2].trim()), [expected, 'next'])
+        }))
+      }
+    }
+
+    test(`${mode}: the history leaves the caret and the text as they are`, inTable([row('one two')], async (editor) => {
+      const { page } = editor
+      await afterFirstRecord(editor)
+      await editor.placeCaretAfter('one ')
+      const changes = await page.evaluate(() => {
+        const { currentMode, [currentMode]: { element }, undo } = window.vditor.vditor
+        const observer = new MutationObserver(() => {})
+        observer.observe(element, { childList: true, subtree: true, characterData: true })
+        const { anchorNode, anchorOffset } = getSelection()
+        undo.recordFirstPosition(window.vditor.vditor, { key: 'a' })
+        undo.addToUndoStack(window.vditor.vditor)
+        const selection = getSelection()
+        const isSame = selection.anchorNode === anchorNode && selection.anchorOffset === anchorOffset
+        return [observer.takeRecords().length, selection.isCollapsed, isSame]
+      })
+      assert.deepEqual(changes, [0, true, true])
+    }))
+
     test(`${mode}: only the row where one types is converted`, inTable(
       Array.from({ length: 300 }, (_, i) => `| row ${i} | some **text** and <b style="color:red">\`code\`</b> $x$${i % 100 ? '' : '[^1]'} |`), async (editor) => {
         await editor.placeCaretAfter('row 150')

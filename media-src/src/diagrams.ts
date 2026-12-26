@@ -183,6 +183,19 @@ export function showDiagrams() {
   }
 }
 
+/** Draws at once those of `root` that were already drawn: Vditor then leaves them as they are. */
+export function redrawDiagrams(root: Element) {
+  for (const element of root.querySelectorAll(diagrams)) {
+    const { parentElement: preview, textContent } = element
+    const drawing = drawings.get(JSON.stringify([config, textContent]))
+    if (preview.getAttribute('data-render') !== '2' || !drawing || drawing.error !== undefined) continue
+    element.innerHTML = drawing.svg.replaceAll(drawing.id, `${drawing.id}u${++redrawn}`)
+    element.setAttribute('data-processed', 'true')
+    preview.setAttribute('data-render', '1')
+  }
+}
+let redrawn = 0
+
 /** More than the height of any text */
 const below = 1e9
 /** How far a diagram is from the screen, first those above it: they move what is on the screen. */

@@ -26,7 +26,9 @@ import { fixMarkdown } from './fix-markdown'
 import {
   endLoad, forgetLoaded, getFileMarkdown, getShownMarkdown, isAsLoaded, keepLoadedBetweenModes, loadMarkdown,
 } from './file-markdown'
+import { watchBlocks } from './block-texts'
 import { fixUndo } from './fix-undo'
+import { prepareChanges } from './prepare-change'
 import { fixFormatSpaces } from './fix-format-spaces'
 import { initAlerts } from './alerts'
 import {
@@ -442,7 +444,9 @@ function initVditor(msg) {
     after() {
       // The older version of a diff
       document.body.classList.toggle('vmd-read-only', !!msg.readOnly)
+      for (const { element } of [vditor.vditor.ir, vditor.vditor.wysiwyg]) watchBlocks(element)
       fixMarkdown()
+      prepareChanges()
       fixUndo()
       fixFormatSpaces()
       handleColorKeys()
