@@ -131,6 +131,12 @@ describe('webview', options, () => {
     'text beside a formula': ['with $x^2$ and one', 'with $x^2$ and two', pale('two')],
     'before a line break': ['60 rows,<br> all of them full', '59 rows,<br> all of them full', pale('59')],
     'after a line break': ['60 rows,<br/>all of them full', '60 rows,<br/>none of them full', pale('none')],
+    'line break and text added in a cell': [
+      '| a | b         |\n| - | --------- |\n| c | d e f g h |\n| i | j         |',
+      '| a | b                |\n| - | ---------------- |\n| c | d e f g h<br>new |\n| i | j                |', pale('new'),
+    ],
+    'only a line break added': ['one two three four five', 'one two three<br>four five', hidden()],
+    'key added': ['one two three four five', 'one two three four five <kbd>new</kbd>', pale('new')],
     'line break in a heading': ['## The old<br>title', '## The new<br>title', pale('new')],
     'line break in an item': ['- the first<br>item of all', '- the last<br>item of all', pale('last')],
     'beside a comment': ['one two <!-- note --> three four', 'one 2 <!-- note --> three four', pale('2')],

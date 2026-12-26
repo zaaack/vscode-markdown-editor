@@ -164,7 +164,8 @@ function placesOf(range: Range): Place[] {
   const source = range.startContainer.parentElement
   const result = source && resultOf(source)
   const shown = result || source
-  const clips = ['.vditor-ir__marker', 'table', 'pre:not(.vditor-reset)']
+  // A tag that is hidden has no size, but its text still has places, one letter under the other
+  const clips = ['.vditor-ir__marker', 'code[data-html-tag]', 'table', 'pre:not(.vditor-reset)']
     .flatMap((selector) => shown?.closest(selector)?.getBoundingClientRect() || [])
   const places: Place[] = result ? linesOfResult(result) : [...range.getClientRects()]
   return places.flatMap(({ top, bottom, left, right }) => {
