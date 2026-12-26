@@ -155,6 +155,7 @@ const isInside = (folder, fsPath) => {
  * @param {object} [options.git] exports of the Git extension, see `createGit`. Not installed by default
  * @param {object} [options.tabGroups] see `createTabGroups`. Missing by default, as before VS Code 1.67
  * @param {object} [options.workspaceState] what the extension stored for the opened folder
+ * @param {object} [options.extensions] other extensions, by their ids: their `contributes`, and their `files` by path
  * @param {number} [options.themeKind] kind of the color theme of VS Code, dark by default
  */
 function startExtension({
@@ -168,6 +169,7 @@ function startExtension({
   git,
   tabGroups,
   workspaceState = {},
+  extensions = {},
 } = {}) {
   const extensionUri = file('/extension')
   const commands = {}
@@ -202,6 +204,7 @@ function startExtension({
       reveal() {},
       isDisposed: false,
       dispose() {
+        if (panel.isDisposed) return
         panel.isDisposed = true
         onDidDispose.fire()
       },
@@ -283,7 +286,10 @@ function startExtension({
       ...(tabGroups && { tabGroups }),
     },
     extensions: {
-      getExtension: (id) => (id === 'vscode.git' && git ? { activate: async () => git } : undefined),
+      getExtension: (id) => {
+        if (id === 'vscode.git' && git) return { activate: async () => git }
+        if (extensions[id]) return { extensionUri: file(`/${id}`), packageJSON: { contributes: extensions[id].contributes } }
+      },
     },
     workspace: {
       onDidChangeConfiguration,
@@ -306,6 +312,12 @@ function startExtension({
       onDidChangeTextDocument,
       fs: {
         createDirectory: async () => {},
+        readFile: async ({ fsPath }) => {
+          const [, id, ...parts] = fsPath.split(path.sep)
+          const text = extensions[id]?.files[parts.join('/')]
+          if (text === undefined) throw new Error(`No file ${fsPath}`)
+          return Buffer.from(text)
+        },
         writeFile: async (uri) => {
           writes.push(uri.fsPath)
         },

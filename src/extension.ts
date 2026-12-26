@@ -2,6 +2,7 @@ import * as vscode from 'vscode'
 import * as NodePath from 'path'
 import { ChangeBars } from './change-bars'
 import { DiffEditor, isReadOnly, showLine } from './diff-pairs'
+import { PreviewScripts } from './preview-scripts'
 import { registerRelay } from './relay'
 import { ScrollSync, topLines } from './scroll-sync'
 import { maxStickyHeadings } from './sticky-scroll'
@@ -175,6 +176,7 @@ class EditorPanel {
   private _disposables: vscode.Disposable[] = []
   private readonly _scrollSync: ScrollSync
   private readonly _changeBars: ChangeBars
+  private readonly _previewScripts: PreviewScripts
   /**
    * Content last applied into `_document` from the webview; baseline for
    * isWebviewEcho. Seeded with the document text at construction and refreshed in
@@ -341,6 +343,7 @@ class EditorPanel {
     this._init()
     this._scrollSync = new ScrollSync(this._panel, this._uri, this._disposables)
     this._changeBars = new ChangeBars(this._document, this._panel.webview, this._disposables)
+    this._previewScripts = new PreviewScripts(this._document, this._panel, () => true, this._disposables)
 
     // Seed echo detection with the content the webview is about to receive.
     this._lastSyncedToDoc = this._document.getText()
@@ -420,6 +423,7 @@ class EditorPanel {
               theme: themeKind(),
             })
             this._changeBars.start()
+            this._previewScripts.start()
             break
           }
           case 'open-changes':
@@ -656,6 +660,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     const scrollSync = new ScrollSync(webviewPanel, uri, disposables)
     const diff = new DiffEditor(document, webviewPanel, scrollSync, disposables)
     const changeBars = new ChangeBars(document, webviewPanel.webview, disposables)
+    const previewScripts = new PreviewScripts(document, webviewPanel, () => !diff.isInDiff, disposables)
     const readOnly = isReadOnly(uri)
     let isEditing = false
     // Echo-detection baseline for isWebviewEcho; refreshed in syncToEditor below.
@@ -760,6 +765,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           })
           diff.start()
           changeBars.start()
+          previewScripts.start()
           break
         case 'open-changes':
           await changeBars.openDiff(message.line)

@@ -39,6 +39,7 @@ import { editInlineHtml } from './inline-html'
 import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
 import { initLineNumbers } from './line-numbers'
+import { runPreviewScripts, setPreviewData } from './preview-page'
 import { initStickyHeadings } from './sticky-headings'
 import { markSent, sendOnLeave } from './send-on-leave'
 import { placeSourceCaret, setScrollTop, syncScroll, topLine } from './split-scroll'
@@ -527,6 +528,14 @@ window.addEventListener('message', (e) => {
     }
     case 'file-changes': {
       setChangeBars(msg.changes, msg.shown)
+      break
+    }
+    case 'preview-scripts': {
+      runPreviewScripts(msg)
+      break
+    }
+    case 'preview-data': {
+      setPreviewData(msg.html)
       break
     }
     // The user clicked on a bar in the editor of the file

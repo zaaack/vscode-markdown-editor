@@ -131,7 +131,7 @@ body.vmd-in-diff .vmd-outline-close {
 }
 /* fix outline toolbar padding */
 .vditor-toolbar.vditor-toolbar--pin {
-  padding-left: 35px!important;
+  padding-left: calc(35px + var(--vmd-page-gutter, 0px))!important;
 }
 .vditor-ir pre.vditor-reset {
   position: relative;
@@ -199,7 +199,7 @@ body.vmd-in-diff .vmd-outline-close {
    padding-right override, wide viewports keep vditor's large computed
    right-padding, leaving a big unused gap on the right side of the editor. */
 .vditor-reset {
-  padding-left: 35px !important;
+  padding-left: calc(35px + var(--vmd-page-gutter, 0px)) !important;
   padding-right: 35px !important;
 }
 /* Line numbers, see line-numbers.ts. `:where` lets the custom CSS of the user win as before */
@@ -207,7 +207,7 @@ body.vmd-in-diff .vmd-outline-close {
 :where(.vmd-line-numbers) .vditor-wysiwyg .vditor-reset,
 :where(.vmd-line-numbers) .vditor-sv.vditor-reset,
 :where(.vmd-line-numbers) .vditor-toolbar.vditor-toolbar--pin {
-  padding-left: calc(var(--vmd-line-digits, 4) * 7px + 32px) !important;
+  padding-left: calc(var(--vmd-line-digits, 4) * 7px + 32px + var(--vmd-page-gutter, 0px)) !important;
 }
 .vmd-scroll-layer {
   position: fixed;
@@ -243,6 +243,17 @@ body.vmd-in-diff .vmd-outline-close {
   width: 0;
   height: 0;
   overflow: hidden;
+}
+
+/* What the preview scripts of other extensions show, see preview-page.ts. They put their icons between
+   the line numbers and the marks of the blocks ("H2", "</>"...) */
+.vmd-has-preview-page {
+  --vmd-page-gutter: 40px;
+}
+.vmd-preview-page-clip {
+  /* `hidden` would let a script scroll it */
+  overflow: clip;
+  user-select: none;
 }
 
 /* Headings that stay at the top, see sticky-headings.ts: over the text and the line numbers, and

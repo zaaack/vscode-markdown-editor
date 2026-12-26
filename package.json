@@ -126,6 +126,17 @@
           "default": true,
           "description": "Use vscode theme's background color as the markdown editor's background color, when the content theme is \"Auto (VS Code)\". The other content themes have their own background."
         },
+        "markdown-editor.previewExtensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "wictor.mrsf-vscode"
+          ],
+          "scope": "machine",
+          "description": "Extensions whose scripts for the markdown preview also run in the editor. They only know where the lines are, and cannot see or change the text: this is enough for those that show something next to the lines, such as the comments of Sidemark. Reopen the editor to apply."
+        },
         "markdown-editor.showLineNumbers": {
           "type": "boolean",
           "default": true,

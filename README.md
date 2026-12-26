@@ -29,6 +29,7 @@
 - Diff view: shows the changes in the rendered text, side by side, see [below](#6-diff-view)
 - Line numbers in all modes
 - Bars on the left show what changed since the last commit, as in the text editor: green for added, blue for modified, a red triangle where something was deleted. A block with one changed line has a bar along its whole height. Click on a bar to open the diff view on this change. Marks of the same colors on the scrollbar show where the changes are in the whole file. Both follow the `scm.diffDecorations` setting of VS Code
+- Works with [Sidemark](https://marketplace.visualstudio.com/items?itemName=wictor.mrsf-vscode): its comments are shown next to the text, and its sidebar follows the editor and the diff view. Put the mouse on the icon of a comment to read it, click on it to find it in the sidebar, or click on a `+` to add one. The comments are not shown in a diff view
 - Outline of the headings (menu `…` of the toolbar), on the left or on the right: the buttons in its title move it to the other side and close it
 - Sticky scroll: the headings of the current section stay at the top, in the instant rendering and WYSIWYG modes
 - Opens `.md`, `.markdown` and `.mdc` files
@@ -140,6 +141,7 @@ All the names start with `markdown-editor.`
 | `additionalResourceFolders` | `[]` | Extra folders to load local images from (absolute paths) |
 | `useVscodeThemeColor` | `true` | Use the background color of the VS Code theme, when the content theme is "Auto (VS Code)" |
 | `showLineNumbers` | `true` | Show the line numbers of the file |
+| `previewExtensions` | `["wictor.mrsf-vscode"]` | Extensions whose scripts for the markdown preview also run in the editor, such as Sidemark. They only know where the lines are, not the text: this is enough to show something next to the lines |
 | `syncScroll` | `true` | Scroll together with the text and diff views |
 | `previewSyncHeight` | `80` | Height in pixels, with its tab, of the small text view that the markdown previews follow. It is best with a single line of text |
 | `stickyScroll` | `auto` | `on`, `off`, or `auto` to follow `editor.stickyScroll.enabled` |
