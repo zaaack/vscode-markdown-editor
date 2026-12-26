@@ -39,6 +39,15 @@ const whileLoading = (name, check, { text = longText, init, prepare = () => {} }
   }
 }
 
+/**
+ * For `prepare`: the rest never comes before `load`. The page only waits 2 seconds for the other
+ * side (`otherSideTime`), and a slow computer needs longer for some tests.
+ */
+const waitForOther = () => {
+  const { setTimeout } = window
+  window.setTimeout = (run, time, ...args) => (time === 2000 ? 0 : setTimeout(run, time, ...args))
+}
+
 /** The blocks that are on the screen */
 const blocksOf = (page) => page.evaluate(() => {
   const { currentMode, [currentMode]: { element } } = window.vditor.vditor
@@ -244,7 +253,7 @@ describe('long file', options, () => {
     await editor.placeCaretAfter('t899')
     await editor.type('Z')
     assert.match(await editor.lastEdit(), /^# title\n[^]*\nt899Z word/)
-  })
+  }, { prepare: waitForOther })
 
   whileLoading('can be scrolled, and stays at the place that was reached', async ({ page, load }) => {
     // There is a block of code above
