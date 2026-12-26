@@ -1,0 +1,70 @@
+# Tests
+
+```sh
+pnpm install
+pnpm test                                               # everything
+node --test test/webview.test.js                        # one file
+node --test --test-name-pattern="bold" "test/*.test.js" # the tests with this name
+```
+
+`pnpm test` compiles the extension first. When you run `node --test` yourself after a change in `src/`, run `pnpm exec tsc -p ./` before.
+
+## How they work
+
+The tests use the [test runner of Node.js](https://nodejs.org/api/test.html). Node runs each `*.test.js` file in its own process, several at the same time.
+
+- **Tests of the editor** build the real code of `media-src` and open it in a headless browser, without VS Code. Each test has its own page, and the tests of a file share one browser.
+- **Tests of the extension** run the compiled code of `out/` with a fake `vscode` module, without a browser.
+
+The browser is the Chromium of Playwright when it is installed on Linux, or else Chrome or Edge. Without any of them, the tests that need a browser are skipped: check the number of skipped tests at the end.
+
+The shared code is in `helpers/`:
+
+| File | Use |
+| --- | --- |
+| `in-editor.js` | Runs a test in its own editor |
+| `webview.js` | Builds the editor and opens it in the browser |
+| `extension-host.js` | Runs the extension with a fake `vscode` module |
+| `html.js` | Helpers for the HTML tests |
+| `browser-slots.js` | Limits how many browsers run at the same time |
+
+## Number of browsers: `TEST_BROWSERS`
+
+A test file with its browser can use about 1.5 GB of memory and 4 processor cores. By default, only one browser runs at a time, so that the tests work on any computer. On a bigger one, set the `TEST_BROWSERS` environment variable to go faster:
+
+```sh
+TEST_BROWSERS=3 pnpm test
+```
+
+In PowerShell: `$env:TEST_BROWSERS = 3; pnpm test`. To keep the setting, add `export TEST_BROWSERS=3` to your `~/.bashrc` or equivalent.
+
+To choose the value, count 1.5 GB of free memory for each browser, and keep some for your other programs. It must be a whole number, 1 or more: anything else stops the tests that need a browser with an error.
+
+The limit is for the whole computer, not for one command: tests started from another terminal or another copy of the project count too. If the tests seem stuck, they may be waiting for these to end. The wait does not count in the time limit of the tests.
+
+Each running browser has a `markdown-editor-tests-<number>.lock` file in the temporary folder, with the number of the process that uses it. The file of a process that was killed is ignored, so there is no need to delete it.
+
+## Failures on a busy computer
+
+> [!WARNING]
+> When the computer is overloaded or short of memory, some tests can fail although nothing is broken.
+
+These failures look like this:
+
+- `Timeout ... exceeded`, or a test reported as `cancelled`
+- a test that measures a time, such as those of `typing-pace.test.js`
+- other tests fail the next time
+
+Before looking for a bug, close the programs that you do not need, such as other VS Code windows, and run the file that failed alone:
+
+```sh
+node --test test/load-text.test.js
+```
+
+If it passes, run everything again with less at the same time:
+
+```sh
+TEST_BROWSERS=1 node --test --test-concurrency=2 "test/*.test.js"
+```
+
+A test that still fails when its file runs alone is a real failure.

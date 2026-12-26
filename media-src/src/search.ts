@@ -3,6 +3,8 @@
  * No DOM mutations to the vditor editing area — highlights are rendered by the browser
  * purely via ::highlight() pseudo-elements, so vditor's internal state is never touched.
  */
+import { isShownTwice, revealInSections } from './html-sections'
+import { leaveRoomAbove } from './sticky-headings'
 
 let searchRanges: Range[] = []
 let currentIndex = -1
@@ -13,11 +15,11 @@ function escapeRegex(s: string): string {
 }
 
 function getEditorRoot(): Element | null {
-  return (
-    document.querySelector('.vditor-ir .vditor-reset') ||
-    document.querySelector('.vditor-wysiwyg .vditor-reset') ||
-    document.querySelector('.vditor-sv .vditor-reset')
+  // The editors of the other modes are in the page too, but hidden
+  const editors = document.querySelectorAll<HTMLElement>(
+    '.vditor-ir .vditor-reset, .vditor-wysiwyg .vditor-reset, .vditor-sv .vditor-reset'
   )
+  return Array.from(editors).find((editor) => editor.offsetParent) || editors[0] || null
 }
 
 function findAllRanges(query: string, caseSensitive: boolean): Range[] {
@@ -31,6 +33,7 @@ function findAllRanges(query: string, caseSensitive: boolean): Range[] {
 
   while (walker.nextNode()) {
     const node = walker.currentNode as Text
+    if (isShownTwice(node)) continue
     const text = node.textContent || ''
     regex.lastIndex = 0
     let match: RegExpExecArray | null
@@ -73,6 +76,8 @@ function scrollToActive(ranges: Range[], idx: number) {
   if (idx < 0 || idx >= ranges.length) return
   try {
     const el = ranges[idx].startContainer.parentElement
+    if (el) revealInSections(el)
+    if (el) leaveRoomAbove(el)
     el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   } catch (_) {
     // range may be stale after a content mutation

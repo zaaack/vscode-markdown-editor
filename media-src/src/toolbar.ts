@@ -1,11 +1,16 @@
 import { t } from "./lang"
 import { confirm } from "./utils"
+import { colorButton } from "./text-color"
+import { goToChange, shareView } from "./diff-marks"
+import { toggleLineNumbers } from "./line-numbers"
+import { toggleTableWrap } from "./table-wrap"
+import { helpItems } from "./vditor-texts"
 
 const searchIcon = '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" width="18" height="18"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>'
 const tableWrapIcon = '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" width="18" height="18"><path fill="currentColor" d="M4 19h6v-2H4v2zM20 5H4v2h16V5zm-3 6H4v2h13.25c1.1 0 2 .9 2 2s-.9 2-2 2H15v-2l-3 3 3 3v-2h2c2.21 0 4-1.79 4-4s-1.79-4-4-4z"/></svg>'
-// Tracks whether tables are forced back to vditor's original nowrap/horizontal-scroll
-// behavior; defaults to off (i.e. cells wrap, matching VS Code's markdown preview).
-let tableWrapDisabled = false
+const lineNumbersIcon = '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" width="18" height="18"><path fill="currentColor" d="M2 17h2v.5H3v1h1v.5H2v1h3v-4H2v1zm1-9h1V4H2v1h1v3zm-1 3h1.8L2 13.1v.9h3v-1H3.2L5 10.9V10H2v1zm5-6v2h14V5H7zm0 14h14v-2H7v2zm0-6h14v-2H7v2z"/></svg>'
+const changeIcon = (path: string) =>
+	`<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" width="18" height="18"><path fill="currentColor" d="${path}"/></svg>`
 
 export const toolbar = [
 	{
@@ -29,6 +34,8 @@ export const toolbar = [
 	'bold',
 	'italic',
 	'strike',
+	colorButton('color'),
+	colorButton('highlight'),
 	'link',
 	'|',
 	'list',
@@ -51,11 +58,7 @@ export const toolbar = [
 		tipPosition: 's',
 		tip: 'Toggle table cell wrapping (on: fits the editor width like the preview; off: original nowrap/horizontal-scroll)',
 		icon: tableWrapIcon,
-		click(event: MouseEvent & { currentTarget: HTMLElement }) {
-			tableWrapDisabled = !tableWrapDisabled
-			document.body.classList.toggle('vmd-table-nowrap', tableWrapDisabled)
-			event.currentTarget.classList.toggle('vditor-icon--current', tableWrapDisabled)
-		},
+		click: () => shareView({ isWrapping: toggleTableWrap() }),
 	},
 	'|',
 	'undo',
@@ -69,6 +72,28 @@ export const toolbar = [
 		click() {
 			;(window as any).__vmdSearch?.open()
 		},
+	},
+	// Only shown in a diff
+	{
+		name: 'previous-change',
+		tipPosition: 's',
+		tip: t('previousChange') + ' (Shift+Alt+F5)',
+		icon: changeIcon('M11 20V7.8l-5.6 5.6L4 12l8-8 8 8-1.4 1.4L13 7.8V20z'),
+		click: () => goToChange(-1),
+	},
+	{
+		name: 'next-change',
+		tipPosition: 's',
+		tip: t('nextChange') + ' (Alt+F5)',
+		icon: changeIcon('M13 4v12.2l5.6-5.6L20 12l-8 8-8-8 1.4-1.4 5.6 5.6V4z'),
+		click: () => goToChange(1),
+	},
+	{
+		name: 'line-numbers',
+		tipPosition: 's',
+		tip: t('lineNumbers'),
+		icon: lineNumbersIcon,
+		click: () => shareView({ hasLineNumbers: toggleLineNumbers() }),
 	},
 	'|',
 	{ name: 'edit-mode', tipPosition: 'e', },
@@ -143,8 +168,7 @@ export const toolbar = [
 				},
 			},
 			'devtools',
-			'info',
-			'help',
+			...helpItems,
 		],
 	},
 ].map((it: any) => {
