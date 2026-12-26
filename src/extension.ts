@@ -413,6 +413,9 @@ class EditorPanel {
             this._changeBars.start()
             break
           }
+          case 'open-changes':
+            await this._changeBars.openDiff(message.line)
+            break
           case 'save-options':
             this._context.globalState.update(KeyVditorOptions, message.options)
             break
@@ -743,8 +746,11 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             options: EditorPanel.getVditorOptions(this.context, uri),
             theme: themeKind(),
           })
-          if (diff.isInDiff) diff.start()
+          diff.start()
           changeBars.start()
+          break
+        case 'open-changes':
+          await changeBars.openDiff(message.line)
           break
         case 'save-options': {
           const options = { ...message.options }

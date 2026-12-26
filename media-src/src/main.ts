@@ -44,7 +44,7 @@ import { markSent, sendOnLeave } from './send-on-leave'
 import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
 import {
-  initDiffMarks, openAsOther, refreshDiffMarks, setChangeBars, setDiff, setDiffSpaces, shareDiagrams, shareView,
+  initDiffMarks, openAsOther, refreshDiffMarks, setChangeBars, setDiff, showChange, setDiffSpaces, shareDiagrams, shareView,
 } from './diff-marks'
 import { initDiffView } from './diff-view'
 import { showCaretInMarks } from './hidden-marks'
@@ -356,7 +356,7 @@ function initVditor(msg) {
     initLineNumbers(showLineNumbers, getShownMarkdown)
     initStickyHeadings(stickyHeadings)
     for (const mode of ['ir', 'wysiwyg'] as const) keepPlace((vditor.vditor as any)[mode].element)
-    initDiffMarks(getShownMarkdown)
+    initDiffMarks(getShownMarkdown, (line) => vscode.postMessage({ command: 'open-changes', line }))
     showTableWrap()
     trackScrollPosition()
   }
@@ -515,6 +515,11 @@ window.addEventListener('message', (e) => {
     }
     case 'file-changes': {
       setChangeBars(msg.changes)
+      break
+    }
+    // The user clicked on a bar in the editor of the file
+    case 'show-change': {
+      showChange(msg.line)
       break
     }
     case 'set-mode': {

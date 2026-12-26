@@ -12,6 +12,7 @@ import { followView, View } from './diff-view'
 import { drawnWords, FoundWords, findWords, readWords, Word } from './diff-words'
 import { follow, track, Tracked } from './find-again'
 import { foldedTitleIn, foldedTitleOf, foldSection, listenToFolds, listSections } from './html-sections'
+import { t } from './lang'
 import { isLoading } from './load-text'
 import { BlockMatch, isApart, isDrawn, matchBlocks, matchRawBlocks } from './match-blocks'
 import {
@@ -91,12 +92,16 @@ const tableButtons = '#fix-table-ir-wrapper'
 const placeHeight = 4
 /** Space left above the change where one goes */
 const marginAbove = 24
+/** How long a change is kept in its place, once shown: the diagrams, the spaces... may still move it */
+const settleTime = 3000
 /** Longer than the time between a key and the changes that the extension finds */
 const typedDelay = 3000
 
 let diff: { side: string; ranges: LineRange[] } | undefined
 /** Only shown out of a diff */
 let bars: FileChange[] | undefined
+/** The change to go to, once the text is loaded. `until` is known once it was shown. */
+let target: { line: number; until?: number } | undefined
 /** Blocks typed in since the last changes were received. `words` is what they had before. */
 let typed: (Tracked & { words?: Word[] })[] = []
 let refreshNow = () => {}
@@ -258,6 +263,15 @@ export const shareDiagrams = () => shareShown()
 /** To call once a long text is loaded. */
 export const refreshDiffMarks = () => refreshNow()
 
+/** Goes to the change that has `line` once this side of the diff is ready, unless the user goes elsewhere. */
+export function showChange(line: number) {
+  target = { line }
+  drawNow()
+}
+for (const name of ['wheel', 'pointerdown', 'keydown']) {
+  document.addEventListener(name, () => { target = undefined }, { capture: true, passive: true })
+}
+
 /** Shows the next change, or the previous one. After the last one, goes back to the first one. */
 export const goToChange = (step: 1 | -1) => goTo(step)
 
@@ -275,8 +289,8 @@ export function setDiffSpaces(...args: Parameters<typeof setSpaces>) {
   drawNow()
 }
 
-/** To call each time Vditor is created. */
-export function initDiffMarks(getMarkdown: () => string) {
+/** To call each time Vditor is created. `openChange` opens the diff of the file on the change that has a line. */
+export function initDiffMarks(getMarkdown: () => string, openChange: (line?: number) => void) {
   stop()
   const { ir, wysiwyg, sv } = window.vditor.vditor
   const views: HTMLElement[] = [ir.element, wysiwyg.element, sv.element]
@@ -337,13 +351,19 @@ export function initDiffMarks(getMarkdown: () => string) {
     const folds = new Set<HTMLElement>()
     const isNear = (at: Place) => at.bottom - origin >= from && at.top - origin <= to
     if (!diff) {
-      const places = [...changePlaces()].map(([change, at]) => ({ at, kind: kinds[change] }))
+      const places: { at: Place; kind: FileChange['kind']; line?: number }[] = [...changePlaces()]
+        .map(([change, at]) => ({ at, kind: kinds[change], line: bars[change]?.start }))
       // Where one types, until the changes are known
       for (const mark of marks) {
         const at = mark.change === undefined && mark.place()
-        if (at) places.push({ at, kind: 'modified' })
+        if (at) places.push({ at, kind: 'modified', line: known?.blocks.find(({ element }) => element === mark.block.element)?.line })
       }
-      for (const { at, kind } of places) if (isNear(at)) add(`bar vmd-diff-${kind}`, at)
+      for (const { at, kind, line } of places) {
+        if (!isNear(at)) continue
+        const bar = add(`bar vmd-diff-${kind}`, at)
+        bar.title = t('openChange')
+        if (line !== undefined) bar.dataset.line = String(line)
+      }
       layer.content.replaceChildren(...elements)
       return
     }
@@ -368,6 +388,7 @@ export function initDiffMarks(getMarkdown: () => string) {
     const at = current && changePlaces().get(current.change)
     if (at) add('current', at)
     layer.content.replaceChildren(...elements)
+    if (target) goToTarget()
   }
   /** Where each change is on the screen, but those that are not shown at all */
   const changePlaces = () => {
@@ -386,13 +407,36 @@ export function initDiffMarks(getMarkdown: () => string) {
     }
     return places
   }
+  const originOf = () => shown.getBoundingClientRect().top - shown.scrollTop
+  const topOf = ({ top }: Place, origin: number) => scrollTopFor(shown, top - origin) - marginAbove
+  const goToTarget = () => {
+    if (isLoading() || !diff.ranges.length) return
+    if (target.until && performance.now() > target.until) {
+      target = undefined
+      return
+    }
+    // The text may have changed a little since the click
+    const { line } = target
+    const change = Math.max(0, diff.ranges.findLastIndex(({ start }) => start <= line))
+    const at = changePlaces().get(change)
+    if (!at) return
+    target.until ||= performance.now() + settleTime
+    const before = shown.scrollTop
+    const top = topOf(at, originOf())
+    if (current?.change === change && Math.abs(before - top) <= 2) return
+    shown.scrollTop = top
+    // It is already there, or at the end of the text
+    if (current?.change === change && shown.scrollTop === before) return
+    current = { change, top: shown.scrollTop }
+    drawLater()
+  }
   goTo = (step) => {
     if (!diff || !shown?.isConnected) return
-    const origin = shown.getBoundingClientRect().top - shown.scrollTop
+    const origin = originOf()
     const targets = [...changePlaces()]
       // The changes of a folded section are at the same place: only one stop
       .filter(([, { fold }], i, all) => !fold || all.findIndex(([, other]) => other.fold === fold) === i)
-      .map(([change, { top }]) => ({ change, top: scrollTopFor(shown, top - origin) - marginAbove }))
+      .map(([change, place]) => ({ change, top: topOf(place, origin) }))
       .sort((a, b) => a.change - b.change)
     if (!targets.length) return
     const from = shown.scrollTop
@@ -724,6 +768,13 @@ export function initDiffMarks(getMarkdown: () => string) {
     if (layer.scrolled(target) || hasLeft()) drawLater()
   }
   document.addEventListener('scroll', onScroll, true)
+  // The caret stays where it is
+  layer.content.addEventListener('mousedown', (event) => event.preventDefault())
+  layer.content.addEventListener('click', ({ target }) => {
+    const bar = (target as Element).closest<HTMLElement>('.vmd-diff-bar')
+    if (bar) openChange(bar.dataset.line === undefined ? undefined : Number(bar.dataset.line))
+  })
+  layer.content.addEventListener('wheel', ({ deltaY }) => shown.scrollBy(0, deltaY), { passive: true })
   const stopListening = listenToMoves(drawLater)
   // An image that is loaded or a section that is opened moves what is below
   document.addEventListener('load', drawLater, true)

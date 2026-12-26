@@ -56,7 +56,7 @@ const createGit = (commits, first, { enabled = true } = {}) => {
     onDidChangeEnablement,
     getAPI: () => {
       if (!git.enabled) throw new Error('Git is disabled')
-      return { onDidOpenRepository, onDidCloseRepository: createEvent(), getRepository: () => git.repository }
+      return { onDidOpenRepository, onDidCloseRepository: createEvent(), getRepository: () => git.repository, toGitUri: ({ fsPath }, ref) => gitFile(fsPath, ref) }
     },
     /** Set to null for a file that is in no repository */
     repository,
@@ -134,6 +134,8 @@ function startExtension({
   const onDidChangeActiveColorTheme = createEvent()
   const onDidCloseTextDocument = createEvent()
   const onDidChangeConfiguration = createEvent()
+  /** Commands of VS Code that were called, with their arguments */
+  const executed = []
   /** Texts written in the documents */
   const edits = []
   const createPanel = (options) => {
@@ -202,6 +204,11 @@ function startExtension({
         commands[name] = handler
         return event()
       },
+      /** Set `host.onCommand` to do what a command of VS Code does */
+      executeCommand: async (...args) => {
+        executed.push(args)
+        await host.onCommand?.(...args)
+      },
     },
     window: {
       activeColorTheme: { kind: themeKind },
@@ -267,7 +274,8 @@ function startExtension({
     Module._load = load
   }
 
-  return {
+  const host = {
+    executed,
     extensionPath: extensionUri.fsPath,
     /** Paths written through `vscode.workspace.fs`. Nothing reaches the real disk. */
     writes,
@@ -306,6 +314,7 @@ function startExtension({
       },
     },
   }
+  return host
 }
 
 module.exports = { startExtension, createGit, createTextEditor, file, gitFile, isInside }

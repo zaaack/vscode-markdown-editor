@@ -3,7 +3,9 @@
  * left of the text, as the text editor does. The commit is read by the Git extension of VS Code.
  */
 
+import * as NodePath from 'path'
 import * as vscode from 'vscode'
+import { DiffEditor } from './diff-pairs'
 import { diffLines } from './line-diff'
 
 /** The part that is used of the API of the Git extension: `git.d.ts` in its folder */
@@ -15,6 +17,7 @@ interface GitApi {
   readonly onDidOpenRepository: vscode.Event<Repository>
   readonly onDidCloseRepository: vscode.Event<Repository>
   getRepository(uri: vscode.Uri): Repository | null
+  toGitUri(uri: vscode.Uri, ref: string): vscode.Uri
 }
 interface GitExtension {
   readonly enabled: boolean
@@ -45,6 +48,7 @@ const isWanted = () =>
   ['all', 'gutter'].includes(vscode.workspace.getConfiguration('scm').get<string>('diffDecorations') ?? 'all')
 
 export class ChangeBars {
+  private _git: GitApi | undefined
   private _repository: Repository | undefined
   private _repositoryListener: vscode.Disposable | undefined
   /** The commit that was read */
@@ -87,6 +91,18 @@ export class ChangeBars {
     this._send()
   }
 
+  /** Opens the diff since the last commit, on the change that has `line`, in the editor that the user chose for the diffs. */
+  async openDiff(line?: number) {
+    if (!this._git || this._committed === undefined) return
+    const { uri } = this._document
+    const original = this._git.toGitUri(uri, 'HEAD')
+    const title = `${NodePath.basename(uri.fsPath)} (HEAD ↔ Working Tree)`
+    const at = Number.isInteger(line) && line! >= 0 ? line! : 0
+    await DiffEditor.showChange(original, uri, at, () =>
+      // The selection is for the text diff
+      vscode.commands.executeCommand('vscode.diff', original, uri, title, { selection: new vscode.Range(at, 0, at, 0) }))
+  }
+
   private async _listenToGit() {
     const git = await vscode.extensions.getExtension<GitExtension>('vscode.git')?.activate()
     if (!git || this._isDisposed) return
@@ -94,6 +110,7 @@ export class ChangeBars {
       // It throws when git is disabled
       if (!git.enabled) return
       const api = git.getAPI(1)
+      this._git = api
       const find = () => this._follow(api.getRepository(this._document.uri) ?? undefined)
       api.onDidOpenRepository(find, null, this._disposables)
       api.onDidCloseRepository(find, null, this._disposables)

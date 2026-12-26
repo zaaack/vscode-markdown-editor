@@ -28,7 +28,7 @@
 - Scrolls together with the text and diff views of the same file, and with the markdown previews as long as one of these views is visible
 - Diff view: shows the changes in the rendered text, side by side, see [below](#6-diff-view)
 - Line numbers in all modes
-- Bars on the left show what changed since the last commit, as in the text editor: green for added, blue for modified, a red triangle where something was deleted. A block with one changed line has a bar along its whole height. They follow the `scm.diffDecorations` setting of VS Code
+- Bars on the left show what changed since the last commit, as in the text editor: green for added, blue for modified, a red triangle where something was deleted. A block with one changed line has a bar along its whole height. Click on a bar to open the diff view on this change. They follow the `scm.diffDecorations` setting of VS Code
 - Outline of the headings (menu `…` of the toolbar), on the left or on the right: the buttons in its title move it to the other side and close it
 - Sticky scroll: the headings of the current section stay at the top, in the instant rendering and WYSIWYG modes
 - Opens `.md`, `.markdown` and `.mdc` files

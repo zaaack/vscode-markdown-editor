@@ -125,6 +125,64 @@ describe('extension', () => {
     assert.deepEqual(all(panel), [[added], undefined])
   })
 
+  describe('click on a bar', () => {
+    const shown = ({ posted }) => posted.filter((m) => m.command === 'show-change').map((m) => m.line)
+    /** What VS Code does: opens the two sides, unless the diff is already in a tab. */
+    const openSides = (host, sides) => async (command, original, modified) => {
+      if (sides.length) return
+      for (const [uri, text] of [[original, 'a\nB\nc'], [modified, 'a\nB\nc\nd']]) {
+        sides.push(await host.openSide(uri, text))
+      }
+      for (const side of sides) await side.send({ command: 'ready' })
+    }
+
+    test('opens the diff since the last commit', async () => {
+      const { host, panel } = await open(createGit(commits, 'second'))
+      await panel.send({ command: 'open-changes', line: 3 })
+      const [[command, original, modified, title, { selection }], ...others] = host.executed
+      assert.deepEqual(others, [])
+      assert.equal(command, 'vscode.diff')
+      assert.deepEqual([original, modified].map(String), [`git:${note}?HEAD`, `file://${note}`])
+      assert.match(title, /^note\.md /)
+      assert.deepEqual(selection.start, { line: 3, character: 0 })
+    })
+
+    test('with the command of the explorer too, and without a line', async () => {
+      const host = startExtension({ git: createGit(commits, 'first') })
+      const panel = await host.open.explorerMenu(note)
+      await panel.send({ command: 'ready' })
+      await settle()
+      await panel.send({ command: 'open-changes' })
+      assert.equal(host.executed.length, 1)
+      assert.equal(host.executed[0][4].selection.start.line, 0)
+    })
+
+    test('the diff shows the change, only once, and not the editor where one clicked', async () => {
+      const { host, panel } = await open(createGit(commits, 'second'))
+      const sides = []
+      host.onCommand = openSides(host, sides)
+      await panel.send({ command: 'open-changes', line: 3 })
+      assert.deepEqual([panel, ...sides].map(shown), [[], [], [3]])
+      // Loaded again
+      await sides[1].send({ command: 'ready' })
+      assert.deepEqual(shown(sides[1]), [3])
+    })
+
+    test('the diff that is already open shows the change', async () => {
+      const { host, panel } = await open(createGit(commits, 'second'))
+      const sides = []
+      host.onCommand = openSides(host, sides)
+      for (const line of [3, 1]) await panel.send({ command: 'open-changes', line })
+      assert.deepEqual([panel, ...sides].map(shown), [[], [], [3, 1]])
+    })
+
+    test('nothing without git', async () => {
+      const { host, panel } = await open()
+      await panel.send({ command: 'open-changes', line: 3 })
+      assert.deepEqual(host.executed, [])
+    })
+  })
+
   test('nothing is sent once the editor is closed', async () => {
     const git = createGit(commits, 'second')
     const { panel } = await open(git)
@@ -255,6 +313,39 @@ describe('webview', options, () => {
     assert.deepEqual(await place(), { isAfterNumbers: true, isBeforeText: true, hasNumbers: true })
     await editor.page.locator('[data-type="line-numbers"]').dispatchEvent('click')
     assert.deepEqual(await place(), { isAfterNumbers: true, isBeforeText: true, hasNumbers: false })
+  }))
+
+  test('a click tells which change to open, and leaves the caret where it is', inBoth(text, async (editor) => {
+    const { page } = editor
+    await editor.placeCaretAfter('Last')
+    await sendChanges(editor, changesOf(text.replace('Two', '2').replace('- item b\n', 'gone\n\n- item b\n').replace('| e |', '| x | y |\n| e |'), text))
+    await page.waitForFunction(() => document.querySelectorAll('.vmd-diff-bar').length > 2)
+    const count = await page.locator('.vmd-diff-bar').count()
+    const expected = await page.evaluate(() => [...document.querySelectorAll('.vmd-diff-bar')].map((bar) => Number(bar.dataset.line)))
+    assert.equal(expected[0], 2)
+    assert.equal(expected.at(-1), 12, 'where the row was deleted')
+    for (let i = 0; i < count; i++) {
+      const { x, y, width, height } = await page.evaluate(
+        (i) => document.querySelectorAll('.vmd-diff-bar')[i].getBoundingClientRect().toJSON(), i)
+      // Beside it: it is thin
+      await page.mouse.click(x + width + 2, y + height / 2)
+    }
+    const opened = await page.evaluate(() => window.sent.filter((m) => m.command === 'open-changes').map((m) => m.line))
+    assert.deepEqual(opened, expected)
+    assert.match(await page.evaluate(() => getSelection().focusNode.textContent), /Last/)
+  }))
+
+  test('the wheel over a bar scrolls the text', inBoth(text + '\nmore\n'.repeat(60), async (editor) => {
+    const { page } = editor
+    await sendChanges(editor, changesOf(text.replace('Two', '2'), text))
+    await page.waitForSelector('.vmd-diff-bar')
+    const { x, y } = await page.evaluate(() => document.querySelector('.vmd-diff-bar').getBoundingClientRect().toJSON())
+    await page.mouse.move(x + 1, y + 5)
+    await page.mouse.wheel(0, 200)
+    await page.waitForFunction(() => {
+      const view = [...document.querySelectorAll('.vditor-reset[contenteditable]')].find((e) => e.offsetParent)
+      return view.scrollTop > 100
+    })
   }))
 
   test('a bar as soon as one types, and it follows the text', inBoth(text, async (editor) => {

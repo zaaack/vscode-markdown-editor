@@ -17,7 +17,12 @@ const openTime = 500
 /** How long to wait at most for a side to measure the text that was compared, after an edit */
 const textTime = 1500
 
+/** How long to wait at most for VS Code to open the two sides of a diff */
+const openDiffTime = 30000
+
 let channelCount = 0
+/** The change to show in a diff that is about to open. `known` are the editors that were there before. */
+let wanted: { original: string; modified: string; line: number; known: DiffEditor[]; until: number } | undefined
 const editors: DiffEditor[] = []
 
 const isFile = ({ scheme }: vscode.Uri) => scheme === 'file'
@@ -55,6 +60,10 @@ export class DiffEditor {
   private _timer: NodeJS.Timeout | undefined
   /** Name of the direct link between the two webviews */
   private _channel = ''
+  /** The webview gets the messages */
+  private _isStarted = false
+  /** A line of the change to show, until the webview is ready */
+  private _wantedLine: number | undefined
 
   constructor(
     private readonly _document: vscode.TextDocument,
@@ -148,11 +157,44 @@ export class DiffEditor {
 
   /** The webview is ready: it did not get what was sent before. */
   start() {
+    this._isStarted = true
+    if (!this._other) return
     this._followMode()
     this._layout = undefined
     this._measuredLines = undefined
     this._sentSpaces = undefined
     this.sendChanges()
+    this._sendWanted()
+  }
+
+  /** Opens a diff with `open`, then shows its change that has `line` in the modified text. */
+  static async showChange(original: vscode.Uri, modified: vscode.Uri, line: number, open: () => Thenable<unknown>) {
+    const uris = { original: original.toString(), modified: modified.toString() }
+    const request = { ...uris, line, known: [...editors], until: Date.now() + openDiffTime }
+    wanted = request
+    await open()
+    if (wanted !== request) return
+    // VS Code went back to the tab of this diff, if there was one
+    const shown = editors.find((editor) => editor._panel.visible && editor._isDiffOf(uris))
+    if (!shown) return
+    wanted = undefined
+    shown._show(line)
+  }
+
+  private _isDiffOf({ original, modified }: { original: string; modified: string }) {
+    return this._side === 'modified' && this._document.uri.toString() === modified &&
+      this._other?._document.uri.toString() === original
+  }
+
+  private _show(line: number) {
+    this._wantedLine = line
+    if (this._isStarted) this._sendWanted()
+  }
+
+  private _sendWanted() {
+    if (this._wantedLine === undefined) return
+    this._panel.webview.postMessage({ command: 'show-change', line: this._wantedLine })
+    this._wantedLine = undefined
   }
 
   sendChanges() {
@@ -235,6 +277,10 @@ export class DiffEditor {
     this._followMode()
     other._followMode()
     this._compare()
+    // Not the editor where the user clicked: for a moment, it is on the screen with the older version
+    if (!wanted || Date.now() > wanted.until || wanted.known.includes(other) || !other._isDiffOf(wanted)) return
+    other._show(wanted.line)
+    wanted = undefined
   }
 
   private _isOtherVersion({ _document: { uri } }: DiffEditor) {

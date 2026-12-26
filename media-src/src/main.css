@@ -798,21 +798,44 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
   left: 3px;
   right: auto;
   width: 3px;
-  background: var(--vscode-editorGutter-modifiedBackground, #1b81a8);
+  color: var(--vscode-editorGutter-modifiedBackground, #1b81a8);
+  background: currentColor;
+  pointer-events: auto;
+  cursor: pointer;
+}
+/* Easier to click on */
+.vmd-diff-marks[data-side="file"] > .vmd-diff-bar::before {
+  content: '';
+  position: absolute;
+  inset: -3px -4px;
+}
+.vmd-diff-marks[data-side="file"] > .vmd-diff-bar:hover {
+  box-shadow: 2px 0 currentColor;
 }
 .vmd-line-numbers .vmd-diff-marks[data-side="file"] > .vmd-diff-bar {
   left: calc(var(--vmd-line-digits, 4) * 7px + 1px);
 }
 .vmd-diff-marks[data-side="file"] > .vmd-diff-added {
-  background: var(--vscode-editorGutter-addedBackground, #487e02);
+  color: var(--vscode-editorGutter-addedBackground, #487e02);
 }
 /* Something was here */
 .vmd-diff-marks[data-side="file"] > .vmd-diff-deleted {
   width: 5px;
   min-height: 9px;
   translate: 0 -50%;
-  background: var(--vscode-editorGutter-deletedBackground, #f14c4c);
+  color: var(--vscode-editorGutter-deletedBackground, #f14c4c);
+  background: none;
+}
+.vmd-diff-marks[data-side="file"] > .vmd-diff-deleted::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentColor;
   clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.vmd-diff-marks[data-side="file"] > .vmd-diff-deleted:hover {
+  box-shadow: none;
+  scale: 1.6;
 }
 /* The change where the buttons went */
 .vmd-diff-marks[data-side] > .vmd-diff-current {

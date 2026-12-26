@@ -367,6 +367,39 @@ describe('webview', options, () => {
     }
   ))
 
+  test('opens on the change of the bar where one clicked, in both sides', inBothModes(
+    lines(filler, 'gone', '', 'gone too', '', filler, 'old', '', filler), lines(filler, filler, 'new', '', filler),
+    async ({ original, modified, settle }) => {
+      const line = lines(filler, filler).split('\n').length
+      const showChange = () => modified.page.evaluate((line) => window.postMessage({ command: 'show-change', line }, '*'), line)
+      const check = async () => {
+        await settle()
+        const { outline, block, height } = await modified.page.evaluate(() => {
+          const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
+          const block = [...view.children].find((element) => element.textContent.trim() === 'new')
+          const boxOf = (element) => element?.getBoundingClientRect().toJSON()
+          return { outline: boxOf(document.querySelector('.vmd-diff-current')), block: boxOf(block), height: innerHeight }
+        })
+        assert.ok(block.top > 0 && block.bottom < height, `${block.top} in ${height}`)
+        assert.ok(outline && Math.abs(outline.top - block.top) < 3, JSON.stringify([outline, block]))
+        const [a, b] = await Promise.all([scrollOf(original), scrollOf(modified)])
+        assert.ok(b > 0 && Math.abs(a - b) <= 1, `${a} / ${b}`)
+      }
+      // Its changes and its spaces come later, as in a diff that opens
+      await modified.page.evaluate(() => window.postMessage({ command: 'diff', side: 'modified' }, '*'))
+      await showChange()
+      await modified.panel.send({ command: 'ready' })
+      await check()
+      // The user goes elsewhere: it does not come back
+      await modified.page.mouse.move(300, 200)
+      await modified.page.mouse.wheel(0, -5000)
+      await settle()
+      assert.equal(await scrollOf(modified), 0)
+      await showChange()
+      await check()
+    }
+  ))
+
   test('the spaces follow the size of the window', inBothModes(...cases['longer paragraph'].slice(0, 2), async ({ original, modified, settle, checkAligned }) => {
     const [before] = await spacesOf(original)
     for (const { page } of [original, modified]) await page.setViewportSize({ width: 450, height: 400 })
