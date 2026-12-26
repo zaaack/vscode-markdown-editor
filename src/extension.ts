@@ -653,7 +653,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     }
 
     // Send update to webview
-    const updateWebview = (props: { type?: 'init' | 'update'; options?: any; theme?: 'dark' | 'light' } = {}) => {
+    const updateWebview = (props: { type?: 'init' | 'update'; options?: any; theme?: 'dark' | 'light'; isUndo?: boolean } = {}) => {
       lastSyncedContent = undefined
       if (props.type === 'init') diff.hasBeginning = false
       webviewPanel.webview.postMessage({
@@ -665,6 +665,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             scrollTop: (!readOnly && !diff.isInDiff && EditorPanel._scrollPositions.get(uri.fsPath)) || 0,
             readOnly,
             isInDiff: diff.isInDiff,
+            canUndoFile: true,
             line: scrollSync.topLine(),
           }
           : {}),
@@ -705,7 +706,9 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
       if (document.getText() === lastSyncedContent) {
         return
       }
-      updateWebview()
+      // Not in the types of the oldest version of VS Code that is supported
+      const { reason } = e as { reason?: number }
+      updateWebview({ isUndo: reason !== undefined })
       updateEditTitle()
     }, null, disposables)
 

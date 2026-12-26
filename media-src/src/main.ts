@@ -28,6 +28,7 @@ import {
 } from './file-markdown'
 import { watchBlocks } from './block-texts'
 import { fixUndo } from './fix-undo'
+import { handleUndoKeys, isFileUndone, setCanUndoFile } from './undo-keys'
 import { prepareChanges } from './prepare-change'
 import { fixFormatSpaces } from './fix-format-spaces'
 import { initAlerts } from './alerts'
@@ -247,11 +248,7 @@ let lastSentContent: string | null = null
 // What is to be loaded, until it is in the editor.
 let waiting: { content: string } | undefined
 
-function getIrEl(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('.vditor-ir .vditor-reset')
-}
-
-// Caret position as a character offset into the IR element's text, or null if the
+// Caret position as a character offset into the text of an element, or null if the
 // caret isn't inside the editor.
 function saveCaretOffset(root: HTMLElement): number | null {
   const sel = window.getSelection()
@@ -294,7 +291,7 @@ function restoreCaretOffset(root: HTMLElement, offset: number) {
 // Applies a document change that originated outside this webview. Skips no-op updates
 // (our own edits echoed back) and keeps the caret/scroll where the user was typing
 // instead of letting setValue reset them to the top of the document.
-function applyExternalContent(content: string) {
+function applyExternalContent(content: string, isUndo = false) {
   if (waiting) {
     waiting.content = content
     return
@@ -302,16 +299,13 @@ function applyExternalContent(content: string) {
   if (content === lastSentContent || content === getFileMarkdown()) {
     return
   }
-  const root = getIrEl()
-  const caret = root ? saveCaretOffset(root) : null
   const scrollEl = getScrollEl()
+  const caret = scrollEl ? saveCaretOffset(scrollEl) : null
   const scrollTop = scrollEl ? scrollEl.scrollTop : 0
-  loadMarkdown(content)
+  // What VS Code has undone is not a change to undo here: the next Ctrl+Z would bring it back
+  loadMarkdown(content, isUndo && isFileUndone())
   lastSentContent = content
-  const newRoot = getIrEl()
-  if (newRoot && caret !== null) {
-    restoreCaretOffset(newRoot, caret)
-  }
+  if (caret !== null) restoreCaretOffset(scrollEl, caret)
   if (scrollEl) setScrollTop(scrollEl, scrollTop)
 }
 
@@ -325,6 +319,7 @@ function initVditor(msg) {
   document.body.removeAttribute('data-vmd-ready')
   lastSentContent = null
   waiting = msg
+  setCanUndoFile(!!msg.canUndoFile)
   stopLoading()
   let inputTimer
   let defaultOptions: any = {}
@@ -510,7 +505,7 @@ window.addEventListener('message', (e) => {
         }
         console.log('initVditor')
       } else {
-        applyExternalContent(msg.content)
+        applyExternalContent(msg.content, msg.isUndo)
       }
       break
     }
@@ -593,6 +588,7 @@ window.addEventListener('message', (e) => {
 
 fixLinkClick()
 fixCut()
+handleUndoKeys()
 sendOnLeave(() => {
   // A key that changed nothing
   if (waiting || !window.vditor || isAsLoaded()) return

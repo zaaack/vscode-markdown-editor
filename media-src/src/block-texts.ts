@@ -73,7 +73,7 @@ function tagOf(element: Element): string {
  * All that the markdown of a block depends on. Lute does not read what is rendered under the source
  * of a block, such as a diagram, which is drawn later.
  */
-function contentOf(block: Node): string {
+export function contentOf(block: Node): string {
   const parts: string[] = []
   const read = (node: Node) => {
     if (node instanceof CharacterData) parts.push(node.data)
