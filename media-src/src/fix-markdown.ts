@@ -2,7 +2,15 @@
  * Corrects the markdown that Vditor's converter (Lute) writes. The links lead to the bugs
  * reported to Lute and Vditor: once one is fixed there, its correction can go.
  */
-import { removeInlineHtml, renderInlineHtml } from './inline-html'
+import { keepEmptyLines } from '../../src/empty-lines'
+import { readContents, readHtml } from './block-texts'
+import { type Conversion, convertChanged, type Converted, convertNext, cutBlocks } from './convert-changed'
+import { removeInlineHtml, renderInlineHtml, withoutState } from './inline-html'
+import { refreshRows } from './refresh-table'
+import { setConversionTime } from './pace'
+
+/** The other <code> elements hold formulas and html tags, which keep their backslashes. */
+const inlineCode = 'code:not([data-type]):not(.vditor-ir__marker)'
 
 /**
  * In a table, a `|` splits the cell even inside inline code, so it must be written `\|`.
@@ -16,8 +24,6 @@ function escapePipesInTableCode(html: string): string {
     if (!cell.includes('|') || !cell.includes('<code')) return cell
     const template = document.createElement('template')
     template.innerHTML = cell
-    // The other <code> elements hold formulas and html tags, which keep their backslashes
-    const inlineCode = 'code:not([data-type]):not(.vditor-ir__marker)'
     template.content.querySelectorAll(inlineCode).forEach((code) => {
       const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
       while (walker.nextNode()) {
@@ -90,11 +96,12 @@ function markSoftBreaks(html: string): string {
   const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT)
   const texts: Text[] = []
   while (walker.nextNode()) texts.push(walker.currentNode as Text)
+  // Only one: the browser updates all those that exist each time a text is split
+  const range = document.createRange()
   for (const text of texts) {
     const block = text.parentElement?.closest('p, li, h1, h2, h3, h4, h5, h6')
     if (!block || !text.data.includes('\n')) continue
     if (text.parentElement.closest(notText)) continue
-    const range = document.createRange()
     let rest = text
     for (let at = rest.data.indexOf('\n'); at >= 0; at = rest.data.indexOf('\n')) {
       const lineFeed = rest.splitText(at)
@@ -265,19 +272,23 @@ function keepDefinitionsInPlace(element: HTMLElement) {
       : Element.prototype.querySelectorAll.call(element, selector)) as any
 }
 
+/** The definitions and footnotes of the document that are not in `html`, a part of it. */
+function definitionsOutside(html: string): string[] {
+  const { currentMode } = vditor.vditor
+  if (currentMode === 'sv') return []
+  const { element } = vditor.vditor[currentMode]
+  return Array.from(
+    Element.prototype.querySelectorAll.call(element, `${linkDefinitions}, ${footnotes}`),
+    (block: Element) => block.outerHTML
+  ).filter((block) => !html.includes(block))
+}
+
 /**
  * Converts a part of the document along with the definitions that are elsewhere in it, as
  * a link or a footnote is only recognized if it is defined.
  */
 function withDefinitions(html: string, convert: (html: string) => string): string {
-  const { currentMode } = vditor.vditor
-  const element = currentMode === 'sv' ? null : vditor.vditor[currentMode].element
-  const elsewhere = element
-    ? Array.from(
-        Element.prototype.querySelectorAll.call(element, `${linkDefinitions}, ${footnotes}`),
-        (block: Element) => block.outerHTML
-      ).filter((block) => !html.includes(block))
-    : []
+  const elsewhere = definitionsOutside(html)
   if (!elsewhere.length) return convert(html)
   const separator = '<p data-block="0">\ue001</p>'
   const converted = convert(html + separator + elsewhere.join('').replace(/<wbr>/g, ''))
@@ -435,6 +446,21 @@ function unprotectCode(html: string): string {
     .replace(/[\ue004\ue007]/g, '')
 }
 
+/**
+ * When Lute refreshes a table in ir mode, it writes a line break that is in bold, a link... as the
+ * end of a line, which cuts the table there. Writes the tag instead.
+ * See https://github.com/Vanessa219/vditor/issues/1969
+ */
+function keepBreaksInCells(html: string): string {
+  return html.replace(/<(t[dh])[\s>].*?<\/\1>/gs, (cell) => {
+    if (!cell.includes('<br')) return cell
+    const template = document.createElement('template')
+    template.innerHTML = cell
+    template.content.querySelectorAll('td * br, th * br').forEach((br) => br.replaceWith(style.lineBreakTag))
+    return template.innerHTML
+  })
+}
+
 /** Prepares the content of the editor so that Lute saves it as it was written. */
 function keepStyle(html: string): string {
   return (
@@ -507,6 +533,8 @@ function writeStyle(markdown: string): string {
   )
 }
 
+const mayNestQuotes = (html: string) => /<blockquote[^]*<blockquote/.test(html)
+
 /** Lute writes `>>` for a quote in a quote, and ends it with empty lines. */
 function cleanNestedQuotes(markdown: string): string {
   const depthOf = (text: string) => text.split('>').length - 1
@@ -540,17 +568,43 @@ function cleanNestedQuotes(markdown: string): string {
 
 const startsCode = (text = '') => /^(?:[ >]|[-*+] |\d+[.)] )*(```|~~~)/.test(text)
 
-/** Shift+Enter: Vditor adds a line feed, which markdown does not render as a line break. */
+/** Cuts inline code in two at the caret: a tag in it would be shown as text. */
+function splitCode(code: Element, range: Range) {
+  const element = code.closest('.vditor-ir__node') || code
+  const next = element.cloneNode(true) as Element
+  const nextCode = element === code ? next : next.querySelector(inlineCode)
+  const before = document.createRange()
+  before.selectNodeContents(code)
+  before.setEnd(range.startContainer, range.startOffset)
+  const { textContent } = code
+  const { length } = before.toString()
+  code.textContent = textContent.slice(0, length)
+  nextCode.textContent = textContent.slice(length)
+  element.after(next)
+  range.setStartAfter(element)
+  range.collapse(true)
+  if (!code.textContent.replace(/\u200b/g, '')) element.remove()
+  if (!nextCode.textContent.replace(/\u200b/g, '')) next.remove()
+}
+
+/**
+ * Shift+Enter: Vditor adds a line feed, which markdown does not render as a line break. Also Enter in
+ * the cells, where Vditor cuts the table in two, or loses the end of the code.
+ * See https://github.com/Vanessa219/vditor/issues/1969
+ */
 function insertHardBreak(event: KeyboardEvent) {
-  if (event.key !== 'Enter' || !event.shiftKey || event.isComposing) return
+  if (event.key !== 'Enter' || event.isComposing) return
   if (event.ctrlKey || event.metaKey || event.altKey) return
   const selection = window.getSelection()
   if (!selection?.rangeCount) return
   const range = selection.getRangeAt(0)
   const container = range.commonAncestorContainer
   const element = container instanceof Element ? container : container.parentElement
-  if (!element || element.closest('code')) return
-  const cell = element.closest('td, th')
+  const cell = element?.closest('td, th')
+  const code = element?.closest(inlineCode)
+  if (!element || (!code && element.closest('code')) || (code && !cell)) return
+  // The elements with `data-newline` are those that Vditor ends before the line break
+  if (!event.shiftKey && !(cell && (code || element.closest('[data-newline]')))) return
   const heading = element.closest('h1, h2, h3, h4, h5, h6')
   // In ir mode, Vditor already ends the heading
   if (heading ? element.closest('.vditor-ir') : !element.closest('p, li, td, th')) return
@@ -570,6 +624,7 @@ function insertHardBreak(event: KeyboardEvent) {
   } else {
     const br = document.createElement('br')
     if (!cell) br.dataset.hardBreak = ''
+    if (code) splitCode(code, range)
     range.insertNode(br)
     range.setStartAfter(br)
     if (cell) {
@@ -590,13 +645,99 @@ function insertHardBreak(event: KeyboardEvent) {
   element.closest('.vditor-reset').dispatchEvent(new InputEvent('input', init))
 }
 
-/** Loads `markdown` in place of the current document. */
-export function setMarkdown(markdown: string, clearUndo = false) {
+/** Reads how `markdown` is written, to write it back in the same way. To call before converting it. */
+export function readStyle(markdown: string) {
   hardBreak = findHardBreak(markdown)
   findSpacing(markdown)
   findStyle(markdown)
-  vditor.setValue(markdown, clearUndo)
 }
+
+export const converterOf = (mode: string) => mode === 'ir' ? 'Md2VditorIRDOM' : 'Md2VditorDOM'
+const saverOf = (mode: string) => mode === 'ir' ? 'VditorIRDOM2Md' : 'VditorDOM2Md'
+
+/**
+ * The blocks that the editor shows for `markdown`, without what is drawn in them. `html`: what Lute
+ * gives for it, when it was already converted.
+ */
+export function toNodes(markdown: string, html?: string): Node[] {
+  const { currentMode, lute } = vditor.vditor
+  const template = document.createElement('template')
+  convertedApart = html
+  template.innerHTML = lute[converterOf(currentMode)](markdown)
+  return [...template.content.childNodes]
+}
+
+/** What Lute gives for the text that is being converted, when it is known */
+let convertedApart: string | undefined
+/** What Lute gives, before anything is fixed */
+export let convertOnly: (name: string, markdown: string) => string
+
+/**
+ * Has Vditor draw what is in these blocks: colors of the code, formulas, diagrams... It does it in
+ * the editor, and has the browser place the whole text again for each block of code. Here, they
+ * are not in the page yet.
+ */
+export function renderNodes(nodes: Node[]): Node[] {
+  const editor = vditor.vditor as any
+  const { currentMode, lute, outline } = editor
+  const view = editor[currentMode]
+  const { element } = view
+  const name = converterOf(currentMode)
+  const convert = lute[name]
+  const aside = document.createElement('div')
+  // What Vditor does with the result of the converter
+  Object.defineProperty(aside, 'innerHTML', { set: () => aside.append(...nodes) })
+  view.element = aside
+  lute[name] = () => ''
+  outline.render = () => {}
+  try {
+    vditor.setValue('-')
+  } finally {
+    view.element = element
+    lute[name] = convert
+    delete outline.render
+  }
+  return [...aside.childNodes]
+}
+
+/** Loads `markdown` in place of the current document. */
+export function setMarkdown(markdown: string, clearUndo = false) {
+  const { currentMode, [currentMode]: { element } } = vditor.vditor
+  readStyle(markdown)
+  if (currentMode === 'sv' || !markdown) {
+    vditor.setValue(markdown, clearUndo)
+    return
+  }
+  element.replaceChildren(...renderNodes(toNodes(markdown)))
+  endLoading(clearUndo)
+}
+
+/** To call once the whole text is in the editor. */
+export function endLoading(clearUndo: boolean) {
+  const editor = vditor.vditor as any
+  editor.outline.render(editor)
+  // Nothing to undo in the older version of a diff
+  if (clearUndo && editor[editor.currentMode].element.getAttribute('contenteditable') !== 'false') vditor.clearStack()
+}
+
+/** What the editor contains, when it is already known */
+let given: string | undefined
+/** Until it is called again without a text, Vditor gets `markdown` when it asks for the whole text. */
+export function giveMarkdown(markdown?: string) {
+  given = markdown
+}
+
+/**
+ * To call when the editor contains `markdown`, before anything changes there: Lute does not keep its
+ * empty lines, see empty-lines.ts. `html` is the content of the editor.
+ */
+export let setOrigin: (markdown: string, html: string) => void
+
+/**
+ * Does a part of what the first change would have to wait for, and returns whether there is more to
+ * do. `table` is the one where the caret is.
+ */
+export let prepareChange: (table?: Element) => boolean
 
 /**
  * To call each time Vditor is created, before loading the document: every instance has
@@ -609,6 +750,22 @@ export function fixMarkdown() {
       const convert = lute[name].bind(lute)
       lute[name] = (text: string) => fix(text, convert)
     })
+  /** The last conversion of the whole text. It also depends on what is known of the source. */
+  let last: { name: string; html: string; markdown: string; text?: string } | undefined
+  const convertPart: Record<string, (html: string) => string> = {}
+  /** The last blocks that were converted, and what is known of the source, as it was then */
+  let converted: (Converted & { name: string; source: string }) | undefined
+  /** The first conversion, when it is done beforehand */
+  let preparing: (Conversion & { name: string; source: string; quotes: boolean }) | undefined
+  /** The text that the changes are made in */
+  let origin: { name: string; markdown: string; html: string; fix?: (markdown: string) => string } | undefined
+  setOrigin = (markdown, html) => {
+    last = undefined
+    const { currentMode } = vditor.vditor
+    origin = currentMode === 'sv' ? undefined : { name: saverOf(currentMode), markdown, html }
+  }
+  /** While a part of the text is converted: mayNestQuotes() of all of it */
+  let hasQuotes: boolean | undefined
   // For the preview: by default a simple line break is rendered as a hard one
   lute.SetSoftBreak2HardBreak(false)
   for (const mode of [vditor.vditor.ir, vditor.vditor.wysiwyg]) {
@@ -632,7 +789,15 @@ export function fixMarkdown() {
       )
     )
 
+  const converters: Record<string, (text: string) => string> = {}
+  convertOnly = (name, markdown) => converters[name](markdown)
+  for (const name of ['Md2VditorIRDOM', 'Md2VditorDOM']) converters[name] = lute[name].bind(lute)
   wrap(['Md2VditorIRDOM', 'Md2VditorDOM'], (markdown, convert) => {
+    const html = convertedApart
+    // Only once, even if something fails: never in place of what is typed later
+    convertedApart = undefined
+    if (html !== undefined) convert = () => html
+    last = undefined
     // The first hard break may be pasted, or typed in sv mode
     hardBreak = hardBreak || findHardBreak(markdown)
     addAutolinks(withoutCodeBlocks(markdown))
@@ -640,29 +805,71 @@ export function fixMarkdown() {
       withoutCodeBlocks(markdown.replace(/\r\n/g, '\n'))
     )
   })
+  const prepareRows: Record<string, (html: string) => Generator<void>> = {}
   // Refresh of the current block on every key press
-  const wrapRefresh = (name: string, toMarkdown: string) =>
+  const wrapRefresh = (name: string, toMarkdown: string) => {
     wrap([name], (html, convert) => {
+      last = undefined
       // Links typed as `<url>`
       if (html.includes('&lt;')) addAutolinks(readText(html))
       return fixOutput(withDefinitions(html, (html) =>
         unprotectCode(
-          convertFootnotes(protectCode(fixInput(html), name.includes('IR')), convert)
+          convertFootnotes(protectCode(keepBreaksInCells(fixInput(html)), name.includes('IR')), convert)
         )
       ), () => {
         // Existing definitions, with the caret, then those just typed as a paragraph
         const existing = [...html.matchAll(definitionBlocks)].map((block) => readText(block[2]))
-        const others = lute[toMarkdown](html.replace(definitionBlocks, ''))
+        const others = convertPart[toMarkdown](html.replace(definitionBlocks, ''))
         return [...existing, withoutCodeBlocks(others)].join('\n')
       })
     })
+    const { refresh, prepare } = refreshRows(lute[name], (html) => definitionsOutside(html).join(''))
+    lute[name] = refresh
+    prepareRows[name] = prepare
+  }
   wrapRefresh('SpinVditorIRDOM', 'VditorIRDOM2Md')
   wrapRefresh('SpinVditorDOM', 'VditorDOM2Md')
   wrap(['VditorIRDOM2HTML', 'VditorDOM2HTML'], (html, convert) =>
     convertFootnotes(fixInput(html), convert)
   )
   wrap(['Md2HTML'], convertFootnotes)
-  const wrapSave = (name: string, isIr: boolean) =>
+  /** The blocks of a mode, and all that their markdown depends on */
+  const readEditor = (name: string) => {
+    const { element } = name === 'VditorIRDOM2Md' ? vditor.vditor.ir : vditor.vditor.wysiwyg
+    const all = { htmls: readHtml(element), contents: readContents(element) }
+    const html = all.htmls.join('')
+    // Without the buttons for the tables, which come and go
+    const hasContent = (_: string, i: number) => all.contents[i] !== ''
+    const blocks = { htmls: all.htmls.filter(hasContent), contents: all.contents.filter(hasContent) }
+    const quotes = mayNestQuotes(html)
+    const source = JSON.stringify([quotes, hardBreak, looseDefinitions, looseFootnotes, style, [...style.autolinks]])
+    return { name, blocks, html, quotes, source }
+  }
+  /** Converts only a part of the text, with `convert`. Gives nothing if Lute fails. */
+  const convertSome = <T>(quotes: boolean, convert: () => T): T | undefined => {
+    hasQuotes = quotes
+    try {
+      return convert()
+    } catch {
+      // It does on some blocks: all the text is then converted, as without this
+    } finally {
+      hasQuotes = undefined
+    }
+  }
+  /** Compares the text with `written`, what Lute gives for it. Uses the blocks that are already converted. */
+  const readOrigin = (from?: Converted, written?: string) => {
+    const { name, html, markdown } = origin
+    const convert = convertPart[name]
+    if (from && written === undefined) {
+      const template = document.createElement('template')
+      template.innerHTML = html
+      const blocks = { htmls: readHtml(template.content), contents: readContents(template.content) }
+      written = convertSome(mayNestQuotes(html), () => convertChanged(from, blocks, convert))
+    }
+    written ??= convertSome(undefined, () => convert(html))
+    origin.fix = (written !== undefined && keepEmptyLines(markdown, written)) || ((text) => text)
+  }
+  const wrapSave = (name: string, isIr: boolean) => {
     wrap([name], (html, convert) => {
       // Line breaks that end a block, when nothing is typed yet after Shift+Enter
       const content = html.replace(
@@ -670,9 +877,92 @@ export function fixMarkdown() {
         ''
       )
       let markdown = convert(keepStyle(protectCode(fixInput(content), isIr)))
-      if (/<blockquote[^]*<blockquote/.test(html)) markdown = cleanNestedQuotes(markdown)
+      if (hasQuotes ?? mayNestQuotes(html)) markdown = cleanNestedQuotes(markdown)
       return writeStyle(cleanFootnotes(markdown, isIr ? '' : '   '))
     })
+    convertPart[name] = lute[name]
+    // Vditor, the line numbers, the diff... ask for the same text one after the other
+    wrap([name], (html, convert) => {
+      if (given !== undefined) return given
+      if (last?.name === name) {
+        if (last.html === html) return last.markdown
+        // Opening a block or folding a section is not a change of the text
+        last.text ??= withoutState(last.html)
+        if (last.text === withoutState(html)) {
+          last.html = html
+          return last.markdown
+        }
+      }
+      const editor = readEditor(name)
+      const { blocks, source, quotes } = editor
+      const isWhole = editor.html === html
+      const isKnown = (from?: { name: string; source: string }) => isWhole && from?.name === name && from.source === source
+      if (isKnown(preparing)) while (preparing) prepareSave()
+      const isOrigin = origin?.name === name && origin.html === html
+      // At the first change, all is only converted once, before or after it
+      if (isWhole && origin?.name === name && !origin.fix && isKnown(converted)) readOrigin(converted)
+      let markdown = isKnown(converted) ? convertSome(quotes, () => convertChanged(converted, blocks, convert)) : undefined
+      if (markdown === undefined) {
+        const start = performance.now()
+        markdown = convert(html)
+        setConversionTime(performance.now() - start)
+      }
+      if (isWhole) {
+        converted = { ...blocks, markdown, name, source }
+        preparing = undefined
+      }
+      if (origin?.name === name && (isWhole || isOrigin)) {
+        if (!origin.fix) readOrigin(isKnown(converted) ? converted : undefined, isOrigin ? markdown : undefined)
+        markdown = origin.fix(markdown)
+      }
+      last = { name, html, markdown }
+      return markdown
+    })
+  }
   wrapSave('VditorIRDOM2Md', true)
   wrapSave('VditorDOM2Md', false)
+
+  /** `converted` was just done beforehand */
+  let isPrepared = false
+  const prepareSave = () => {
+    const { name, source, quotes } = preparing
+    const result = convertSome(quotes, () => ({ all: convertNext(preparing, convertPart[name]) }))
+    if (result && !result.all) return
+    if (result) converted = { ...result.all, name, source }
+    preparing = undefined
+    isPrepared = !!result
+  }
+  let prepared: { table: Element; steps: Generator<void> } | undefined
+  let checked: Element | undefined
+  prepareChange = (table) => {
+    const { currentMode, [currentMode]: { element } } = vditor.vditor
+    if (currentMode === 'sv') return false
+    const isIr = currentMode === 'ir'
+    if (table && prepared?.table !== table) {
+      prepared = { table, steps: prepareRows[isIr ? 'SpinVditorIRDOM' : 'SpinVditorDOM'](table.outerHTML) }
+    }
+    const kept = last
+    const isTableReady = !prepared || convertSome(undefined, () => prepared.steps.next())?.done !== false
+    last = kept
+    if (!isTableReady) return true
+    if (preparing) {
+      prepareSave()
+      return !!preparing || isPrepared
+    }
+    if (isPrepared) {
+      isPrepared = false
+      if (origin?.name === converted.name && !origin.fix) readOrigin(converted)
+    } else {
+      const name = saverOf(currentMode)
+      if (checked === element) return false
+      // Once: what is typed later is converted as it is typed
+      checked = element
+      const { blocks, source, quotes } = readEditor(name)
+      // Vditor may only have asked for the beginning of a long text, before the rest was there
+      if (converted?.name === name && converted.htmls.length > blocks.htmls.length / 2) return false
+      const parts = cutBlocks(blocks)
+      if (parts) preparing = { ...parts, name, source, quotes }
+    }
+    return !!preparing
+  }
 }

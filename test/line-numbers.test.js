@@ -65,13 +65,28 @@ describe('line numbers of the blocks', options, () => {
     assert.deepEqual(await linesOf(editor), [1, 5, 7, 10, 14, 20, 26, 27, 28, 30, 32, 34, 36, 38, 40, 42, 46])
   }))
 
-  test('count the blank lines that the editor does not keep', inBoth('a\n\n\n\n\nb\n', async (editor) => {
+  const breaks = [
+    'one,<br> two', '', '<br>three', '', '`<br>` four<BR />five', '', 'six <!-- note --> seven', '', '- eight<br>nine', '- ten <!-- note -->', '',
+    '| a<br>b | c |', '| - | - |', '| d<br>e | f |', '', 'last', '',
+  ].join('\n')
+  test('are there beside line breaks and comments in the text', inBoth(breaks, async (editor) => {
+    assert.deepEqual(await linesOf(editor), [1, 3, 5, 7, 9, 10, 12, 14, 16])
+  }))
+
+  const entities = [
+    'one &copy; two', '', '&copy; three', '', '**R&amp;D** four', '', 'caf&eacute; &#233;', '', '## Q&amp;A', '', '- a&nbsp;b', '- &lt;c&gt;', '',
+    '| &copy; | d |', '| - | - |', '| e&amp;f | g |', '', 'last', '',
+  ].join('\n')
+  test('are there beside entities in the text', inBoth(entities, async (editor) => {
+    assert.deepEqual(await linesOf(editor), [1, 3, 5, 7, 9, 11, 12, 14, 16, 18])
+  }))
+
+  test('count the blank lines that the editor does not show', inBoth('a\n\n\n\n\nb\n', async (editor) => {
     assert.deepEqual(await linesOf(editor), [1, 6])
-    // The file is then saved without them
     await editor.placeCaretAfter('b')
     await editor.type('c')
-    assert.equal(await editor.lastEdit(), 'a\n\nbc\n')
-    assert.deepEqual(await linesOf(editor), [1, 3])
+    assert.equal(await editor.lastEdit(), 'a\n\n\n\n\nbc\n')
+    assert.deepEqual(await linesOf(editor), [1, 6])
   }))
 
   test('are next to their text, also after scrolling', inBoth(long, async (editor, mode) => {

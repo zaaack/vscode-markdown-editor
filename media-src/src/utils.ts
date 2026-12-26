@@ -6,6 +6,7 @@ import 'jquery-confirm/css/jquery-confirm.css'
 import _ from 'lodash'
 import { savedThemes } from './content-theme'
 import { revealInSections } from './html-sections'
+import { savedOutline } from './outline'
 import { leaveRoomAbove } from './sticky-headings'
 import Vditor from 'vditor'
 window.vscode =
@@ -75,6 +76,7 @@ export function saveVditorOptions() {
   let vditorOptions = {
     theme: vditor.vditor.options.theme,
     ...savedThemes(),
+    ...savedOutline(),
     mode: vditor.vditor.currentMode,
     preview: vditor.vditor.options.preview,
   }

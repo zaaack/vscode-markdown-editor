@@ -1,4 +1,5 @@
 import './preload'
+import { loadContentTheme } from './vditor-files'
 
 import {
   fileToBase64,
@@ -17,17 +18,40 @@ import { t, lang } from './lang'
 import { previewActions } from './vditor-texts'
 import { toolbar } from './toolbar'
 import { handleThemeMenus, initContentTheme } from './content-theme'
+import { forgetOutline, initOutline } from './outline'
+import { showTableWrap } from './table-wrap'
 import { fixTableIr } from './fix-table-ir'
-import { fixMarkdown, setMarkdown } from './fix-markdown'
+import { followMode, forgetMode, initDiffMode } from './diff-mode'
+import { fixMarkdown } from './fix-markdown'
+import {
+  endLoad, forgetLoaded, getFileMarkdown, getShownMarkdown, isAsLoaded, keepLoadedBetweenModes, loadMarkdown,
+} from './file-markdown'
+import { watchBlocks } from './block-texts'
 import { fixUndo } from './fix-undo'
+import { handleUndoKeys, isFileUndone, setCanUndoFile } from './undo-keys'
+import { prepareChanges } from './prepare-change'
 import { fixFormatSpaces } from './fix-format-spaces'
+import { initAlerts } from './alerts'
+import {
+  afterBeginning, endBeginning, isLoading, loadRest, prepareLoading, showBeginning, stopLoading,
+} from './load-text'
 import { editInlineHtml } from './inline-html'
 import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
 import { initLineNumbers } from './line-numbers'
 import { initStickyHeadings } from './sticky-headings'
+import { markSent, sendOnLeave } from './send-on-leave'
 import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
+import {
+  initDiffMarks, openAsOther, refreshDiffMarks, setDiff, setDiffSpaces, shareDiagrams, shareView,
+} from './diff-marks'
+import { initDiffView } from './diff-view'
+import { showCaretInMarks } from './hidden-marks'
+import { shareWheel } from './shared-wheel'
+import { keepPlace } from './keep-place'
+import { isDrawingAbove, queueDiagrams } from './diagrams'
+import { catchUp, followOther, isDirect, leadsOther, scrollOther, isAligned } from './diff-spaces'
 import './main.css'
 import './preview-themes.css'
 
@@ -65,6 +89,7 @@ const vmdRestoreState: { activeCancel: (() => void) | null; lastApplied: number 
 function trackScrollPosition() {
   if ((window as any).__vmdScrollTracked) return
   ;(window as any).__vmdScrollTracked = true
+  shareWheel()
 
   document.addEventListener(
     'scroll',
@@ -84,7 +109,9 @@ function trackScrollPosition() {
       // merely hidden), so any deferred reporting risks losing the very last
       // position if the switch happens before the timer/frame callback fires.
       scrollLog('reporting scroll', el.scrollTop, 'on', el.className)
-      vscode.postMessage({ command: 'scroll', top: el.scrollTop })
+      const isLeader = leadsOther(el)
+      if (isLeader) scrollOther(el.scrollTop)
+      vscode.postMessage({ command: 'scroll', top: el.scrollTop, isLeader: isLeader && !isDirect() })
     },
     true
   )
@@ -130,6 +157,7 @@ function restoreScrollPosition(scrollTop: number) {
     if (done) return
     done = true
     clearInterval(pollTimer)
+    el.style.overflowAnchor = ''
     if (vmdRestoreState.activeCancel === cancel) {
       vmdRestoreState.activeCancel = null
       vmdRestoreState.lastApplied = null
@@ -140,6 +168,8 @@ function restoreScrollPosition(scrollTop: number) {
   // Register with the coordinator BEFORE the first apply(), so trackScrollPosition
   // never observes a scroll position we just set without also seeing activeCancel.
   vmdRestoreState.activeCancel = cancel
+  // The browser would keep what is on the screen at its place, and it is not the right one yet
+  el.style.overflowAnchor = 'none'
   apply()
 
   const pollTimer = setInterval(() => {
@@ -155,13 +185,17 @@ function restoreScrollPosition(scrollTop: number) {
       apply()
       scrollLog('height changed to', h, 're-applied scrollTop', scrollTop, '-> actual', el.scrollTop)
     }
-    if (now - lastChangedAt >= SETTLE_AFTER_MS) {
+    if (now - lastChangedAt >= SETTLE_AFTER_MS && !isDrawingAbove()) {
       finish('settled')
     } else if (now - startedAt >= HARD_CAP_MS) {
       finish('hard cap reached')
     }
   }, POLL_MS)
 }
+
+const hiddenText =
+  '.vditor-ir__marker--heading, .vditor-ir__node:not(.vditor-ir__node--expand) ' +
+  '.vditor-ir__marker:not([data-html-shown] > *, [data-html-tag="raw"] > *)'
 
 // Chromium puts the caret at the START of a line when you click in the empty space to
 // the right of a line that begins with an inline node (e.g. `**bold**`): Vditor's
@@ -182,6 +216,8 @@ function fixClickPastLineEnd(e: MouseEvent) {
     const text = node as Text
     // Skip text belonging to nested blocks (e.g. a sub-list inside this <li>)
     if (!text.data || text.parentElement?.closest('li, p, h1, h2, h3, h4, h5, h6, blockquote') !== target) continue
+    // Never at the end of the line: the `#` of a heading, and what is hidden, such as the source of a formula
+    if (text.parentElement.closest(hiddenText)) continue
     const range = document.createRange()
     range.selectNodeContents(text)
     for (const r of Array.from(range.getClientRects())) {
@@ -209,40 +245,10 @@ function fixClickPastLineEnd(e: MouseEvent) {
 // Last markdown this webview pushed to the extension; used to recognise echoes of our
 // own edits so they never reset the editor (setValue throws the caret to line 1).
 let lastSentContent: string | null = null
+// What is to be loaded, until it is in the editor.
+let waiting: { content: string } | undefined
 
-// Vditor reformats the text a little (blank lines, `~~~`...) when it loads a file or changes of
-// mode, but the file only changes with the first edit: until then, the line numbers of the
-// blocks are those of the text that was loaded. `value` is what Vditor made of it.
-let loaded: { content: string; value?: string } | null = null
-
-function loadMarkdown(content: string, clearUndo = false) {
-  setMarkdown(content, clearUndo)
-  loaded = { content, value: vditor.getValue() }
-}
-
-/** The text of the file, with the changes that are about to be sent. */
-function getFileMarkdown(): string {
-  const value = vditor.getValue()
-  if (!loaded) return value
-  loaded.value ??= value
-  return value === loaded.value ? loaded.content : value
-}
-
-function keepLoadedBetweenModes() {
-  vditor.vditor.toolbar.element.addEventListener('click', (event) => {
-    if (!(event.target as Element).closest('button[data-mode]')) return
-    if (!loaded || vditor.getValue() !== loaded.value) return
-    // Read again as soon as the mode has changed
-    loaded.value = undefined
-    setTimeout(getFileMarkdown)
-  }, true)
-}
-
-function getIrEl(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('.vditor-ir .vditor-reset')
-}
-
-// Caret position as a character offset into the IR element's text, or null if the
+// Caret position as a character offset into the text of an element, or null if the
 // caret isn't inside the editor.
 function saveCaretOffset(root: HTMLElement): number | null {
   const sel = window.getSelection()
@@ -285,20 +291,21 @@ function restoreCaretOffset(root: HTMLElement, offset: number) {
 // Applies a document change that originated outside this webview. Skips no-op updates
 // (our own edits echoed back) and keeps the caret/scroll where the user was typing
 // instead of letting setValue reset them to the top of the document.
-function applyExternalContent(content: string) {
-  if (content === lastSentContent || content === vditor.getValue()) {
+function applyExternalContent(content: string, isUndo = false) {
+  if (waiting) {
+    waiting.content = content
     return
   }
-  const root = getIrEl()
-  const caret = root ? saveCaretOffset(root) : null
-  const scrollEl = getScrollEl()
-  const scrollTop = scrollEl ? scrollEl.scrollTop : 0
-  loadMarkdown(content)
-  lastSentContent = content
-  const newRoot = getIrEl()
-  if (newRoot && caret !== null) {
-    restoreCaretOffset(newRoot, caret)
+  if (content === lastSentContent || content === getFileMarkdown()) {
+    return
   }
+  const scrollEl = getScrollEl()
+  const caret = scrollEl ? saveCaretOffset(scrollEl) : null
+  const scrollTop = scrollEl ? scrollEl.scrollTop : 0
+  // What VS Code has undone is not a change to undo here: the next Ctrl+Z would bring it back
+  loadMarkdown(content, isUndo && isFileUndone())
+  lastSentContent = content
+  if (caret !== null) restoreCaretOffset(scrollEl, caret)
   if (scrollEl) setScrollTop(scrollEl, scrollTop)
 }
 
@@ -311,11 +318,14 @@ function initVditor(msg) {
   // the intermediate rebuild state.
   document.body.removeAttribute('data-vmd-ready')
   lastSentContent = null
+  waiting = msg
+  setCanUndoFile(!!msg.canUndoFile)
+  stopLoading()
   let inputTimer
   let defaultOptions: any = {}
   defaultOptions = merge(defaultOptions, msg.options, {
     preview: {
-      // Otherwise Vditor rewrites `> [!NOTE]` as `> [!NOTE] ✏️ Note` in the file
+      // Otherwise Vditor rewrites `> [!NOTE]` as `> [!NOTE] ✏️ Note` in the file: see alerts.ts
       markdown: { callout: false },
       math: {
         inlineDigit: true,
@@ -327,9 +337,92 @@ function initVditor(msg) {
   const { showLineNumbers = true, stickyHeadings = 5 } = defaultOptions
   // After the merge, to take precedence over the theme in the stored options
   initContentTheme(defaultOptions, msg.theme)
+  loadContentTheme(defaultOptions.preview.theme.current)
+  prepareLoading(msg.content, !msg.scrollTop && !msg.line)
+  forgetMode()
+  forgetOutline()
   if (window.vditor) {
     vditor.destroy()
     window.vditor = null
+  }
+  queueDiagrams(() => !!vmdRestoreState.activeCancel, shareDiagrams)
+  const tellBeginning = () => vscode.postMessage({ command: 'beginning' })
+  /** What one needs to read the text */
+  const initReading = () => {
+    // Once, even if vditor is created again. Its styles have the browser compute all the others again
+    if (!(window as any).__vmdSearch) {
+      ;(window as any).__vmdSearch = initSearch()
+    }
+    initLineNumbers(showLineNumbers, getShownMarkdown)
+    initStickyHeadings(stickyHeadings)
+    for (const mode of ['ir', 'wysiwyg'] as const) keepPlace((vditor.vditor as any)[mode].element)
+    initDiffMarks(getShownMarkdown)
+    showTableWrap()
+    trackScrollPosition()
+  }
+  /** Once the whole text is there */
+  const initEditing = () => {
+    handleThemeMenus((themes) => shareView({ themes }))
+    initDiffView(shareView)
+    initOutline(defaultOptions.outlinePosition, saveVditorOptions)
+    handleToolbarClick()
+    fixTableIr()
+    fixPanelHover()
+    showCaretInMarks()
+    initDiffMode(!!msg.readOnly, (mode) => vscode.postMessage({ command: 'mode', mode }))
+    if (!(window as any).__vmdClickFix) {
+      ;(window as any).__vmdClickFix = true
+      document.addEventListener('mouseup', fixClickPastLineEnd)
+    }
+  }
+  const load = () => {
+    const created = window.vditor
+    syncScroll(getShownMarkdown)
+    keepLoadedBetweenModes()
+    const { content } = waiting
+    waiting = undefined
+    loadMarkdown(content, true)
+    initReading()
+    initEditing()
+    if (msg.readOnly) vditor.disabled()
+    else vditor.focus()
+    // A text view of the file is on the screen: start on the same line
+    const isFollowing = msg.line !== undefined
+    if (isFollowing) followTextView(msg.line, getFileMarkdown)
+    else restoreScrollPosition(msg.scrollTop)
+    placeSourceCaret(isFollowing ? getScrollEl().scrollTop : msg.scrollTop)
+    // Reveal the editor (see main.css) only once Vditor's own DOM/CSS has fully
+    // settled and the saved scroll position has already been applied, so the very
+    // first thing the user ever sees is the final state - never an intermediate,
+    // oddly-scaled toolbar or a visible jump from the top to the restored position.
+    requestAnimationFrame(() => {
+      if (window.vditor === created) document.body.setAttribute('data-vmd-ready', '1')
+    })
+  }
+  /** Same, for a long text whose beginning is already in the editor */
+  const loadByPieces = () => {
+    syncScroll(getShownMarkdown)
+    keepLoadedBetweenModes()
+    initReading()
+    if (msg.readOnly) vditor.disabled()
+    const { vditor: editor } = window
+    const { content } = waiting
+    const loadAll = () => {
+      if (window.vditor !== editor) return
+      loadRest(content, catchUp, (time) => {
+        endLoad(content, time)
+        initEditing()
+        refreshDiffMarks()
+        // Without moving the text that one is reading
+        if (!msg.readOnly) getScrollEl().focus({ preventScroll: true })
+        // The file may have changed in the meantime
+        const { content: last } = waiting
+        waiting = undefined
+        applyExternalContent(last)
+        document.body.setAttribute('data-vmd-ready', '1')
+      })
+    }
+    afterBeginning(loadAll, msg.isInDiff && tellBeginning)
   }
   window.vditor = new Vditor('app', {
     width: '100%',
@@ -344,47 +437,29 @@ function initVditor(msg) {
     toolbarConfig: { pin: true },
     ...defaultOptions,
     after() {
+      // The older version of a diff
+      document.body.classList.toggle('vmd-read-only', !!msg.readOnly)
+      for (const { element } of [vditor.vditor.ir, vditor.vditor.wysiwyg]) watchBlocks(element)
       fixMarkdown()
+      prepareChanges()
       fixUndo()
       fixFormatSpaces()
       handleColorKeys()
       editInlineHtml()
-      syncScroll()
-      loadMarkdown(msg.content, true)
-      keepLoadedBetweenModes()
-      initLineNumbers(showLineNumbers, getFileMarkdown)
-      initStickyHeadings(stickyHeadings)
-      handleThemeMenus()
-      handleToolbarClick()
-      fixTableIr()
-      fixPanelHover()
-      vditor.focus()
-      // Initialize search bar once (idempotent across vditor re-inits)
-      if (!(window as any).__vmdSearch) {
-        ;(window as any).__vmdSearch = initSearch()
+      initAlerts()
+      // Elsewhere than at the start, the place is only known once the whole text is there
+      const isAtStart = !msg.scrollTop && !msg.line
+      if (isAtStart && showBeginning(waiting.content)) loadByPieces()
+      else {
+        load()
+        if (msg.isInDiff) tellBeginning()
       }
-      trackScrollPosition()
-      if (!(window as any).__vmdClickFix) {
-        ;(window as any).__vmdClickFix = true
-        document.addEventListener('mouseup', fixClickPastLineEnd)
-      }
-      // A text view of the file is on the screen: start on the same line
-      const isFollowing = msg.line !== undefined
-      if (isFollowing) followTextView(msg.line, getFileMarkdown)
-      else restoreScrollPosition(msg.scrollTop)
-      placeSourceCaret(isFollowing ? getScrollEl().scrollTop : msg.scrollTop)
-      // Reveal the editor (see main.css) only once Vditor's own DOM/CSS has fully
-      // settled and the saved scroll position has already been applied, so the very
-      // first thing the user ever sees is the final state - never an intermediate,
-      // oddly-scaled toolbar or a visible jump from the top to the restored position.
-      requestAnimationFrame(() => {
-        document.body.setAttribute('data-vmd-ready', '1')
-      })
     },
     input() {
-      loaded = null
+      forgetLoaded()
       inputTimer && clearTimeout(inputTimer)
       inputTimer = setTimeout(() => {
+        markSent()
         lastSentContent = vditor.getValue()
         vscode.postMessage({ command: 'edit', content: lastSentContent })
       }, 100)
@@ -430,16 +505,57 @@ window.addEventListener('message', (e) => {
         }
         console.log('initVditor')
       } else {
-        applyExternalContent(msg.content)
+        applyExternalContent(msg.content, msg.isUndo)
       }
       break
     }
+    case 'diff': {
+      setDiff(msg.side, msg.ranges)
+      break
+    }
+    case 'set-mode': {
+      followMode(msg.mode)
+      break
+    }
+    case 'fold':
+    case 'open-block':
+    case 'show-diagrams':
+    case 'view': {
+      openAsOther(msg)
+      break
+    }
+    // The options were reset in the other side of a diff
+    case 'restart': {
+      vscode.postMessage({ command: 'ready' })
+      break
+    }
+    case 'diff-spaces': {
+      setDiffSpaces(msg.spaces, msg.channel)
+      break
+    }
+    // Both sides of a diff show the beginning of their text
+    case 'load': {
+      endBeginning()
+      break
+    }
+    case 'get-top': {
+      vscode.postMessage({ command: 'scroll', top: getScrollEl().scrollTop, isLeader: true, isRealigned: true })
+      break
+    }
+    case 'scroll-to': {
+      if (msg.isRealigned || !isDirect()) followOther(msg.top, msg.isRealigned)
+      break
+    }
     case 'show-line': {
-      followTextView(msg.line, getFileMarkdown)
+      followTextView(msg.line, getShownMarkdown, (element) => {
+        if (!isAligned(element)) return
+        scrollOther(element.scrollTop)
+        vscode.postMessage({ command: 'scroll', top: element.scrollTop, isLeader: !isDirect() })
+      })
       break
     }
     case 'get-line': {
-      sendLine(getFileMarkdown)
+      sendLine(getShownMarkdown)
       break
     }
     case 'focus': {
@@ -472,5 +588,15 @@ window.addEventListener('message', (e) => {
 
 fixLinkClick()
 fixCut()
+handleUndoKeys()
+sendOnLeave(() => {
+  // A key that changed nothing
+  if (waiting || !window.vditor || isAsLoaded()) return
+  const content = vditor.getValue()
+  if (content === lastSentContent) return
+  forgetLoaded()
+  lastSentContent = content
+  vscode.postMessage({ command: 'edit', content, isLeaving: true })
+})
 
 vscode.postMessage({ command: 'ready' })

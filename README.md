@@ -20,14 +20,18 @@
 - Markdown extensions
 - KaTeX, Mermaid, Graphviz, ECharts, abc.js (notation) and more
 - Inline HTML (`<kbd>`, `<sub>`, `<mark>`...), collapsible sections (`<details>`) and progress bars, in the instant rendering and WYSIWYG modes
+- The alerts of GitHub (`> [!NOTE]`, `> [!TIP]`...), without changing them in the file: put the cursor on the title to edit the type
 - Multiple themes, with the preview themes of [Markdown Preview Enhanced](https://github.com/shd101wyy/markdown-preview-enhanced). By default, the content theme follows VS Code, and the code theme follows the content theme
 
 **Working with VS Code**
 - Changes are synced between the text editor and the markdown editor
 - Scrolls together with the text and diff views of the same file, and with the markdown previews as long as one of these views is visible
+- Diff view: shows the changes in the rendered text, side by side, see [below](#6-diff-view)
 - Line numbers in all modes
+- Outline of the headings (menu `…` of the toolbar), on the left or on the right: the buttons in its title move it to the other side and close it
 - Sticky scroll: the headings of the current section stay at the top, in the instant rendering and WYSIWYG modes
 - Opens `.md`, `.markdown` and `.mdc` files
+- Long files: their beginning is shown at once, to read it. The text can be edited once the whole file is loaded, when the moving bar under the toolbar goes away
 
 For more usage please see [vditor](https://github.com/Vanessa219/vditor).
 
@@ -68,6 +72,42 @@ For more usage please see [vditor](https://github.com/Vanessa219/vditor).
 - click `Open With...`
 - select `Markdown Editor` to open temporary
 - or click `Configure default editor...` and select `Markdown Editor` to set it as default
+
+### 6. Diff view
+
+- open the diff of a markdown file, from the Source Control view for example
+- click `Reopen Editor With...` in the menu of the tab, or type it in the command palette
+- select `Markdown Editor`, the one that is not marked `Built-in` (VS Code has an editor of the same name, and its preview is `Markdown Preview`)
+
+This is only for the current tab. To open all the diffs of markdown files this way, click `Configure default editor (diff only) for '*.md'...` in the same list and select `Markdown Editor`, or add this to your settings:
+
+```json
+"workbench.diffEditorAssociations": {
+  "*.md": "markdown-editor.customEditor"
+}
+```
+
+The files themselves still open in their usual editor.
+
+Both versions are shown side by side, in the same mode. They scroll together, also with a text view of the file beside them, and collapsible sections fold and unfold in both. Click a block of html, code or a formula to see its source: it opens in both too. When the right side is the file itself, it can be edited, and the colors follow what you type. The older version is read-only.
+
+| What you see | What it means |
+| --- | --- |
+| Pale background with colored words | Only these words changed |
+| Full background | The block was added, removed, or nearly all rewritten |
+| Pale background only | Words or lines of this block are only in the other side |
+| Yellow dashes in the left margin | A part of the change is not visible in the text: url of a link, color, bold... |
+| The same, next to the title of a folded section | Something changed inside: unfold it to see what |
+| Yellow dashes across the page | Something changed here that is not shown, such as a comment |
+| Hatched area | The other side has something here |
+
+The arrows of the toolbar, or `alt+F5` and `shift+alt+F5`, go to the next and previous changes. They stop at the title of a folded section, without unfolding it.
+
+The buttons that change how the text is shown (mode, line numbers, wrapping of the table cells, content theme, code theme, preview beside the source) change both sides, and so does `Reset config`. The preview that replaces the editor, and so the colors, is not available in a diff.
+
+The outline is on the outer side: on the left of the older version, on the right of the newer one. It only opens in the version where you ask for it. The line between the two versions does not move by itself to make room for it: drag it to give both texts the same width, and double-click it to put it back in the middle.
+
+**The split view (SV mode) comes with no guarantee in a diff.** It can be used, but whole lines are colored, there are no hatched areas, and some of the features above are missing or may not work well. Prefer the instant rendering or WYSIWYG mode.
 
 ## Settings
 

@@ -4,12 +4,15 @@
  * item, table row...) has the number of its first line, and none when this line is not known.
  */
 
-import { matchBlocks, matchRawBlocks } from './match-blocks'
+import { hasAlertTitle } from './alerts'
+import { isApart, matchBlocks, matchRawBlocks } from './match-blocks'
+import { pauseAfterKey } from './pace'
+import { listenToMoves, ScrollLayer } from './scroll-layer'
 import { copyTextStyle } from './split-scroll'
 
 interface LineNumber {
   line: number
-  /** Middle of the first line of text, from the top of the view */
+  /** Middle of the first line of text, from the top of the text */
   y: number
 }
 
@@ -21,7 +24,8 @@ const matchDelay = 150
 function firstLineMiddle(element: HTMLElement): number {
   const style = getComputedStyle(element)
   const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6
-  return parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop) + lineHeight / 2
+  const title = hasAlertTitle(element) ? lineHeight : 0
+  return parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop) - title + lineHeight / 2
 }
 
 /** The numbers of the blocks shown in `root`, the editor of the "ir" or "wysiwyg" mode. */
@@ -34,7 +38,7 @@ function blockNumbers(root: HTMLElement, getMarkdown: () => string) {
       blocks = [...matches, ...matchRawBlocks(markdown, root, matches)].sort((a, b) => a.line - b.line)
       return markdown.split('\n').length
     },
-    visible(top: number, height: number): LineNumber[] {
+    between(from: number, to: number, origin: number): LineNumber[] {
       const numbers: LineNumber[] = []
       for (const block of blocks) {
         // The text of a table row is in its cells
@@ -42,8 +46,8 @@ function blockNumbers(root: HTMLElement, getMarkdown: () => string) {
         // A block that was just rendered again keeps its number, until its line is searched
         if (element.isConnected) {
           const rect = element.getBoundingClientRect()
-          const isNear = rect.height && rect.bottom > top && rect.top < top + height
-          block.y = isNear ? rect.top - top + firstLineMiddle(element) : undefined
+          const isNear = rect.height && rect.bottom - origin > from && rect.top - origin < to
+          block.y = isNear ? rect.top - origin + firstLineMiddle(element) : undefined
         }
         if (block.y !== undefined) numbers.push({ line: block.line, y: block.y })
       }
@@ -88,21 +92,20 @@ function sourceNumbers(textarea: HTMLTextAreaElement, copy: HTMLElement) {
     resize() {
       copyTextStyle(textarea, copy)
     },
-    visible(_top: number, height: number): LineNumber[] {
-      const { scrollTop } = textarea
+    between(from: number, to: number): LineNumber[] {
       const all = copy.children as HTMLCollectionOf<HTMLElement>
       let low = 0
       let high = all.length - 1
       while (low < high) {
         const middle = (low + high + 1) >> 1
-        if (all[middle].offsetTop <= scrollTop) low = middle
+        if (all[middle].offsetTop <= from) low = middle
         else high = middle - 1
       }
       const half = parseFloat(getComputedStyle(textarea).lineHeight) / 2
       const numbers: LineNumber[] = []
       for (let line = low; line < all.length; line++) {
-        const y = all[line].offsetTop - scrollTop
-        if (y > height) break
+        const y = all[line].offsetTop
+        if (y > to) break
         numbers.push({ line, y: y + half })
       }
       return numbers
@@ -132,18 +135,19 @@ let stop: () => void
 /** Gives the text of the file */
 let getMarkdown: () => string
 
+const setLineCount = (count: number) =>
+  document.body.style.setProperty('--vmd-line-digits', String(Math.max(4, String(count).length)))
+
 function start(): () => void {
   const { ir, wysiwyg, sv } = window.vditor.vditor
   const source: HTMLTextAreaElement = sv.element
-  const gutter = document.createElement('div')
-  gutter.className = 'vmd-line-numbers-gutter'
-  gutter.setAttribute('aria-hidden', 'true')
+  const layer = new ScrollLayer('vmd-line-numbers-gutter', 'vmd-line-numbers-clip')
   const copy = document.createElement('div')
   const hidden = document.createElement('div')
   hidden.className = 'vmd-line-numbers-copy'
   hidden.setAttribute('aria-hidden', 'true')
   hidden.append(copy)
-  document.body.append(gutter, hidden)
+  document.body.append(hidden)
 
   const sourceView = sourceNumbers(source, copy)
   const views = new Map<HTMLElement, ReturnType<typeof blockNumbers>>([
@@ -160,17 +164,17 @@ function start(): () => void {
   const draw = () => {
     frame = 0
     const editor = [...views.keys()].find((element) => element.getClientRects().length)
-    gutter.hidden = !editor
-    if (!editor) return
+    if (!editor) {
+      layer.hide()
+      return
+    }
     // The lines are not known at all yet: no need to wait
     if (editor !== shown && changed.has(editor)) refresh(editor)
     shown = editor
-    const rect = editor.getBoundingClientRect()
-    const height = editor.clientHeight
-    Object.assign(gutter.style, { left: rect.left + 'px', top: rect.top + 'px', height: height + 'px' })
+    const { from, to, origin } = layer.begin(editor)
     const numbers: HTMLElement[] = []
     let last = -Infinity
-    for (const { line, y } of views.get(editor).visible(rect.top, height)) {
+    for (const { line, y } of views.get(editor).between(from, to, origin)) {
       // Several blocks may start on the same line of the screen
       if (y - last < numberHeight) continue
       last = y
@@ -179,7 +183,7 @@ function start(): () => void {
       number.style.top = y - numberHeight / 2 + 'px'
       numbers.push(number)
     }
-    gutter.replaceChildren(...numbers)
+    layer.content.replaceChildren(...numbers)
   }
   const drawLater = () => {
     frame ||= requestAnimationFrame(draw)
@@ -187,7 +191,7 @@ function start(): () => void {
   const refresh = (editor: HTMLElement) => {
     changed.delete(editor)
     const count = views.get(editor).refresh()
-    document.body.style.setProperty('--vmd-line-digits', String(Math.max(4, String(count).length)))
+    setLineCount(count)
     if (editor === source) return
     // A block changes of height when an image is loaded, a section is opened...
     sizes.disconnect()
@@ -199,7 +203,7 @@ function start(): () => void {
     timer = window.setTimeout(() => {
       if (changed.has(shown)) refresh(shown)
       drawLater()
-    }, matchDelay)
+    }, pauseAfterKey(matchDelay))
     drawLater()
   }
   const refreshSource = () => {
@@ -215,14 +219,20 @@ function start(): () => void {
   })
   for (const element of views.keys()) sizes.observe(element)
   const mutations = [ir.element, wysiwyg.element].map((element: HTMLElement) => {
-    const observer = new MutationObserver(() => refreshLater(element))
+    const observer = new MutationObserver((records) => {
+      if (!records.every(isApart)) refreshLater(element)
+    })
     observer.observe(element, { childList: true, subtree: true, characterData: true })
     return observer
   })
   watchValue(source, refreshSource)
   source.addEventListener('input', refreshSource)
-  document.addEventListener('scroll', drawLater, true)
+  const onScroll = ({ target }: Event) => {
+    if (layer.scrolled(target)) drawLater()
+  }
+  document.addEventListener('scroll', onScroll, true)
   window.addEventListener('resize', drawLater)
+  const stopListening = listenToMoves(drawLater)
   document.body.classList.add('vmd-line-numbers')
   drawLater()
 
@@ -234,10 +244,11 @@ function start(): () => void {
     delete source.value
     delete source.setRangeText
     source.removeEventListener('input', refreshSource)
-    document.removeEventListener('scroll', drawLater, true)
+    document.removeEventListener('scroll', onScroll, true)
     window.removeEventListener('resize', drawLater)
+    stopListening()
     document.body.classList.remove('vmd-line-numbers')
-    gutter.remove()
+    layer.remove()
     hidden.remove()
   }
 }
@@ -256,7 +267,13 @@ export function initLineNumbers(isEnabled: boolean, getFileMarkdown: () => strin
   update(isEnabled)
 }
 
-export function toggleLineNumbers() {
-  isShown = !isShown
+export function setLineNumbers(isWanted: boolean) {
+  isShown = isWanted
   update(true)
+}
+
+/** Returns whether they are shown now. */
+export function toggleLineNumbers(): boolean {
+  setLineNumbers(!isShown)
+  return isShown
 }

@@ -52,6 +52,83 @@ body.vmd-table-nowrap .vditor-reset table th {
   white-space: nowrap;
   overflow-wrap: normal;
 }
+/* While a long text is loaded, see load-text.ts */
+.vmd-loading {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: 2px;
+  overflow: hidden;
+}
+/* Only moved, which still works while the page is busy */
+.vmd-loading::before {
+  content: '';
+  display: block;
+  width: 15%;
+  height: 100%;
+  background-color: var(--vscode-progressBar-background, #0e70c0);
+  animation: vmd-loading 2s linear infinite;
+}
+@keyframes vmd-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(700%);
+  }
+}
+/* Where the diagrams are drawn and measured, see diagrams.ts */
+.vmd-diagram-bench {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* The outline: see outline.ts */
+.vditor-outline--right {
+  order: 1;
+}
+/* Its buttons stay on the screen when a long outline is scrolled */
+.vditor-outline__title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background-color: var(--panel-background-color);
+}
+.vmd-outline-side,
+.vmd-outline-close {
+  display: flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.vmd-outline-side {
+  margin-left: auto;
+}
+body.vmd-in-diff .vmd-outline-side {
+  display: none;
+}
+body.vmd-in-diff .vmd-outline-close {
+  margin-left: auto;
+}
+.vmd-outline-side:hover,
+.vmd-outline-close:hover {
+  color: var(--toolbar-icon-hover-color);
+}
+.vmd-outline-side:focus-visible,
+.vmd-outline-close:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+}
 /* fix outline toolbar padding */
 .vditor-toolbar.vditor-toolbar--pin {
   padding-left: 35px!important;
@@ -59,15 +136,25 @@ body.vmd-table-nowrap .vditor-reset table th {
 .vditor-ir pre.vditor-reset {
   position: relative;
 }
-/* Prevent the browser's native scroll-anchoring from autonomously shifting scrollTop
-   as async content above the viewport (mermaid diagrams, images, lazily-sized
-   elements) finishes rendering/loading. That happens independently of any of our own
-   JS and previously caused the reading position to visibly jump around on its own
-   while a large document's content was still settling. Our own restore logic already
-   handles reapplying a saved position across those same layout shifts explicitly. */
+/* The marks of markdown around a text, such as **, which Vditor hides. In a long file, there are
+   thousands of them. Vditor puts each one in a scrollable box without a size, and animates it: the
+   browser was slow to open the file and to scroll. A text without a size needs none of this.
+   Not the html tags that are shown, see below. */
+.vditor-ir .vditor-ir__node .vditor-ir__marker {
+  transition: none;
+}
+.vditor-ir .vditor-ir__node:not(.vditor-ir__node--expand)
+  .vditor-ir__marker:not(.vditor-ir__marker--heading, .vditor-ir__marker--pre, [data-html-shown] > *, [data-html-tag='raw'] > *) {
+  overflow: visible;
+  font-size: 0;
+  line-height: 0;
+}
+/* The browser keeps what is on the screen at its place when something changes above: a
+   diagram that is drawn or closed, an image, the spaces of a diff... See keep-place.ts for
+   when one types. */
 .vditor-ir .vditor-reset,
 .vditor-wysiwyg .vditor-reset {
-  overflow-anchor: none;
+  overflow-anchor: auto;
 }
 /* Same for the preview, which follows the source: see split-scroll.ts */
 .vditor-preview {
@@ -122,13 +209,22 @@ body.vmd-table-nowrap .vditor-reset table th {
 :where(.vmd-line-numbers) .vditor-toolbar.vditor-toolbar--pin {
   padding-left: calc(var(--vmd-line-digits, 4) * 7px + 32px) !important;
 }
-.vmd-line-numbers-gutter {
+.vmd-scroll-layer {
   position: fixed;
+  /* Under the headings that stay at the top */
   z-index: 0;
-  box-sizing: border-box;
-  width: calc(var(--vmd-line-digits, 4) * 7px + 4px);
   overflow: hidden;
   pointer-events: none;
+}
+.vmd-scroll-layer > div {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.vmd-line-numbers-clip {
+  box-sizing: border-box;
+  width: calc(var(--vmd-line-digits, 4) * 7px + 4px);
   user-select: none;
   border-right: 1px solid rgba(128, 128, 128, 0.12);
 }
@@ -289,10 +385,70 @@ body[data-use-vscode-theme-color="1"] .vmd-sticky-headings > div {
   white-space: normal;
 }
 
-/* Vditor leaves no space between the link definitions and the text that follows. */
-[data-type='link-ref-defs-block']
-  + :not([data-type='link-ref-defs-block']):not(#fix-table-ir-wrapper) {
-  margin-top: 16px;
+/* Vditor leaves no space between the link definitions and the text that follows. Not with
+   `+ :not(...)`: each time a block is replaced, the browser would compute the style of all the
+   next ones again, at every key in a long file. */
+[data-type='link-ref-defs-block'] {
+  margin-bottom: 16px;
+}
+[data-type='link-ref-defs-block'] + [data-type='link-ref-defs-block'] {
+  margin-top: -16px;
+}
+
+/* ── Alerts (`> [!NOTE]`), see alerts.ts ────────────────────────────────── */
+[data-vmd-alert] {
+  --vmd-alert-color: var(--callout-note-color, #3575f0);
+  --vmd-alert-title: '✏️ Note';
+}
+[data-vmd-alert='tip'] {
+  --vmd-alert-color: var(--callout-tip-color, #65b84d);
+  --vmd-alert-title: '💡 Tip';
+}
+[data-vmd-alert='important'] {
+  --vmd-alert-color: var(--callout-important-color, #8957e5);
+  --vmd-alert-title: '❗ Important';
+}
+[data-vmd-alert='warning'] {
+  --vmd-alert-color: var(--callout-warning-color, #ff9632);
+  --vmd-alert-title: '⚠️ Warning';
+}
+[data-vmd-alert='caution'] {
+  --vmd-alert-color: var(--callout-caution-color, #d23f31);
+  --vmd-alert-title: '🚨 Caution';
+}
+.vditor .vditor-reset blockquote[data-vmd-alert][data-vmd-alert] {
+  border-left-color: var(--vmd-alert-color);
+  background-color: color-mix(in srgb, var(--vmd-alert-color) 12%, transparent);
+}
+.vditor .vditor-reset blockquote[data-vmd-alert]::before {
+  background-color: var(--vmd-alert-color);
+}
+/* The title takes the height of the line that it replaces: nothing moves when it is edited */
+.vditor .vditor-reset blockquote[data-vmd-alert]:not([data-vmd-alert-edited]) > p:first-child {
+  position: relative;
+  padding-top: calc(4px + 1lh);
+}
+.vditor .vditor-reset blockquote[data-vmd-alert]:not([data-vmd-alert-edited]) > p:first-child::before {
+  content: var(--vmd-alert-title);
+  position: absolute;
+  top: 4px;
+  color: var(--vmd-alert-color);
+  font-weight: 600;
+}
+.vditor .vditor-reset blockquote[data-vmd-alert]:not([data-vmd-alert-edited]) > p:first-child::first-line {
+  font-size: 0;
+  line-height: 0;
+}
+.vditor .vditor-reset blockquote[data-vmd-alert-edited] > p:first-child::first-line {
+  color: var(--vmd-alert-color);
+}
+/* In the preview, this line is in an element instead */
+.vditor .vditor-preview blockquote[data-vmd-alert] > p:first-child::first-line {
+  font-size: inherit !important;
+  line-height: inherit !important;
+}
+.vmd-alert-line {
+  display: none;
 }
 
 /* ── Html tags in the text, see inline-html.ts ──────────────────────────── */
@@ -601,4 +757,58 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
   border: 0;
   background: none;
   cursor: pointer;
+}
+
+/* What changed, in a diff: see diff-marks.ts */
+.vmd-diff-marks > div {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background-color: var(--vscode-diffEditor-insertedTextBackground, rgba(155, 185, 85, .3));
+}
+.vmd-diff-marks[data-side="original"] > div {
+  background-color: var(--vscode-diffEditor-removedTextBackground, rgba(255, 0, 0, .2));
+}
+/* Only some of its words changed: they are drawn over it, see diff-words.ts */
+.vmd-diff-marks[data-side] > .vmd-diff-partial {
+  opacity: .4;
+}
+.vmd-diff-marks > .vmd-diff-word {
+  right: auto;
+  border-radius: 2px;
+}
+/* Only the other side has something here, see diff-spaces.ts */
+.vmd-diff-marks[data-side] > .vmd-diff-space {
+  background:
+    repeating-linear-gradient(-45deg, var(--vscode-diffEditor-diagonalFill, rgba(128, 128, 128, .3)) 0 1px, transparent 1px 7px),
+    var(--vmd-background);
+}
+/* A change that this side does not show */
+.vmd-diff-marks[data-side] > .vmd-diff-place {
+  background: repeating-linear-gradient(90deg, var(--vscode-editorWarning-foreground, #cca700) 0 6px, transparent 6px 10px);
+}
+/* The same, for a part of a block: the words that are colored do not tell all */
+.vmd-diff-marks[data-side] > .vmd-diff-hidden {
+  right: auto;
+  width: 4px;
+  background: repeating-linear-gradient(var(--vscode-editorWarning-foreground, #cca700) 0 6px, transparent 6px 10px);
+}
+/* The change where the buttons went */
+.vmd-diff-marks[data-side] > .vmd-diff-current {
+  background: none;
+  outline: 2px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: -1px;
+}
+body:not(.vmd-in-diff) .vditor-toolbar__item:has(> [data-type='previous-change'], > [data-type='next-change']) {
+  display: none;
+}
+/* It would replace the text and its colors in one side: see diff-view.ts */
+body.vmd-in-diff .vditor-toolbar button[data-type='preview'] {
+  display: none;
+}
+/* Vditor makes a text that cannot be edited very pale */
+.vmd-read-only .vditor pre.vditor-reset[contenteditable="false"],
+.vmd-read-only .vditor .vditor-sv:disabled {
+  opacity: 1;
+  cursor: auto;
 }

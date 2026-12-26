@@ -58,10 +58,11 @@ async function buildWebview() {
 /**
  * Opens `markdown` in the editor. Nothing is read from the network. `init` is added to the
  * message that opens the file, such as its `scrollTop` or the saved `options`. `locale` is the
- * language of VS Code.
+ * language of VS Code. Only the editors of the same `context` can be linked to each other.
+ * `beforeLoad` runs in the page before anything else.
  */
-async function openEditor(browser, files, markdown, { locale = 'en-US', ...init } = {}) {
-  const tab = await browser.newPage({ locale })
+async function openEditor(browser, files, markdown, { locale = 'en-US', context, beforeLoad, ...init } = {}) {
+  const tab = await (context ? context.newPage() : browser.newPage({ locale }))
   await tab.route('**/*', (route) => {
     const { href, pathname } = new URL(route.request().url())
     if (href === origin + '/') {
@@ -77,6 +78,7 @@ async function openEditor(browser, files, markdown, { locale = 'en-US', ...init 
     const file = asset && path.join(vditorDist, asset)
     return file && fs.existsSync(file) ? route.fulfill({ path: file }) : route.abort()
   })
+  if (beforeLoad) await tab.addInitScript(beforeLoad)
   await tab.goto(origin)
   await tab.evaluate(([content, init]) => {
     const message = { command: 'update', type: 'init', theme: 'light', options: {}, content, ...init }
@@ -100,12 +102,19 @@ async function openEditor(browser, files, markdown, { locale = 'en-US', ...init 
             [...document.querySelectorAll(selector)].find((el) => el.offsetParent),
             NodeFilter.SHOW_TEXT
           )
+          // Vditor splits a text at the caret when it records a step to undo
+          let last
+          let before = ''
           while (walker.nextNode()) {
-            const index = walker.currentNode.data.indexOf(text)
+            const node = walker.currentNode
+            if (node.previousSibling !== last) before = ''
+            const index = (before + node.data).indexOf(text)
             if (index >= 0) {
-              getSelection().collapse(walker.currentNode, index + text.length)
+              getSelection().collapse(node, index + text.length - before.length)
               return
             }
+            before += node.data
+            last = node
           }
           throw new Error(`Text not found: ${text}`)
         },

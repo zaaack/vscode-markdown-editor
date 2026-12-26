@@ -8,6 +8,7 @@
  * removeInlineHtml() takes away before the content goes back to the converter.
  */
 
+import { alertAttribute, editedAlertAttribute } from './alerts'
 import {
   decorateSections, followCaret, forgetSections, handleSectionKey, handleSectionMouse,
   isSectionBlock, leaveSource, partAttribute, removeSections, removeSectionsPartlyIn,
@@ -217,9 +218,17 @@ export function removeInlineHtml(html: string): string {
   return template.innerHTML
 }
 
-/** For the undo history: showing the tags or folding a section is not a change. */
-const stateInHtml = new RegExp(` (?:${[shownAttribute, ...stateAttributes].join('|')})="[^"]*"`, 'g')
-export const withoutShownTags = (html: string) => html.replace(stateInHtml, '')
+/** Attributes and classes that only tell what is shown, and the style of a source that is shown or hidden */
+const stateInHtml = new RegExp(
+  ` (?:${[shownAttribute, alertAttribute, editedAlertAttribute, ...stateAttributes].join('|')})="[^"]*"` +
+    '| vditor-ir__node--(?:expand|hidden)|(?<=<pre class="vditor-wysiwyg__pre"|<code data-type="(?:math-inline|html-entity)")' +
+    ' style="(?:display: ?(?:none|block|inline-block);?)?"',
+  'g'
+)
+/** Only in the tags: the text may have the same words */
+const tagWithState = /<[^>]*(?: data-html-| data-vmd-| vditor-ir__node--| style=")[^>]*>/g
+/** Showing the tags, the source of a block or an alert, or folding a section, does not change the text. */
+export const withoutState = (html: string) => html.replace(tagWithState, (tag) => tag.replace(stateInHtml, ''))
 
 /** Elements added around a text, which the caret goes through. */
 const isTransparent = (node: Node): node is Element =>

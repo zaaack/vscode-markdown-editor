@@ -21,7 +21,7 @@ const codeSelector =
 const blockSelector = `h1, h2, h3, h4, h5, h6, p, li, tr, hr, summary, ${codeSelector}`
 /** Text that is not in both the source and the rendered block */
 const ignoredSelector =
-  '.vditor-ir__marker, code[data-html-tag], .footnotes-ref, [data-type="footnotes-ref"], .language-math, .katex, style, script'
+  '.vditor-ir__marker, code[data-html-tag], code[data-type="html-inline"], code[data-type="math-inline"], [data-type="html-entity"], .footnotes-ref, [data-type="footnotes-ref"], .language-math, .katex, style, script'
 const nestedSelector = 'ul, ol, p, pre, table, blockquote, div, details'
 
 /** Only the letters and digits: the rest may be markdown syntax. */
@@ -49,8 +49,10 @@ const inlineSyntax = new RegExp(
   ].map((part) => part.source).join('|'),
   'gi'
 )
+/** `<br>` becomes a line feed. */
 const stripSyntax = (text: string): string =>
   text.replace(inlineSyntax, (...args) => {
+    if (/^<br[\s/>]/i.test(args[0])) return '\n'
     const { code, link } = args[args.length - 1]
     return code ?? (link ? stripSyntax(link) : '')
   })
@@ -98,7 +100,9 @@ function readSource(lines: string[]): SourceBlock[] {
       }
     } else {
       const heading = text.match(/^(#{1,6})\s+(.*?)(?:\s*\{#[^}]*\})?\s*$/)
-      const words = simplify(stripSyntax(heading ? heading[2] : text))
+      const shown = stripSyntax(heading ? heading[2] : text)
+      // As `firstLine`
+      const words = simplify(text.startsWith('|') ? shown : shown.split('\n').find(simplify) || '')
       const image = text.match(/!\[[^\]]*\]\(\s*<?([^\s)>]+)/) || text.match(/<img\s[^>]*?src=["']?([^\s"'>]+)/i)
       if (words) add(`${heading ? 'h' + heading[1].length : 'text'}:${words}`, start)
       else if (image) add(imageKey(image[1]), start)
@@ -203,19 +207,80 @@ function pairKeys(a: string[], b: string[], aStart = 0, aEnd = a.length, bStart 
   return result
 }
 
+/**
+ * Adds the rows whose text was not recognized (html, repeated or empty cells...): the others tell
+ * where the table is, and each row has its own line.
+ */
+function addRows(matches: BlockMatch[], root: HTMLElement): BlockMatch[] {
+  const lineOf = new Map(matches.map(({ element, line }) => [element, line]))
+  const added: BlockMatch[] = []
+  for (const table of root.querySelectorAll('table')) {
+    const rows = [...table.rows]
+    // The line under the header is not a row
+    const offsetOf = (index: number) => (index ? index + 1 : 0)
+    const starts = new Set(
+      rows.flatMap((row, i) => (lineOf.has(row) ? [lineOf.get(row) - offsetOf(i)] : []))
+    )
+    if (starts.size !== 1) continue
+    const [start] = starts
+    rows.forEach((element, i) => {
+      const line = start + offsetOf(i)
+      if (!lineOf.has(element)) added.push({ element, line, end: line + 1 })
+    })
+  }
+  return added.length ? [...matches, ...added].sort((a, b) => a.line - b.line) : matches
+}
+
 /** Pairs the blocks shown in `root` with the lines (from 0) of `markdown`, in order. */
-export function matchBlocks(markdown: string, root: HTMLElement): BlockMatch[] {
+function findMatches(markdown: string, root: HTMLElement): BlockMatch[] {
   const lines = markdown.split('\n')
   const source = readSource(lines)
   const rendered = readRendered(root)
   const pairs = pairKeys(source.map(({ key }) => key), rendered.map(({ key }) => key))
-  return pairs.map(([from, to], i) => {
+  const matches = pairs.map(([from, to], i) => {
     const { element } = rendered[to]
     let { line, end } = source[from]
     if (element.tagName === 'P') while (end < lines.length && lines[end].trim()) end++
     const next = pairs[i + 1]
     return { element, line, end: next ? Math.min(end, source[next[0]].line) : end }
   })
+  return addRows(matches, root)
+}
+
+/** What Vditor draws from the source of a block: colors of the code, formulas, diagrams... */
+const drawnSelector = ['ir', 'wysiwyg']
+  .map((mode) => `[data-type]:not([data-type="html-block"]) > .vditor-${mode}__preview[data-render]`).join()
+
+/** Whether only something drawn from the text changed at `node`, later: not the text. */
+export function isDrawn(node: Node): boolean {
+  const element = node instanceof Element ? node : node.parentElement
+  return !!element?.closest(drawnSelector)
+}
+
+/** Whether a long text is being added under what is matched */
+let isAdding = false
+export const setAdding = (value: boolean) => (isAdding = value)
+/** Whether nothing changed in what was matched before */
+export const isApart = ({ target, addedNodes, removedNodes }: MutationRecord): boolean =>
+  isDrawn(target) || (isAdding && !removedNodes.length && !!addedNodes.length && target instanceof Element && target.matches('.vditor-reset'))
+
+/** The last blocks of each editor: several parts ask for the same ones */
+const found = new WeakMap<HTMLElement, { markdown: string; matches: BlockMatch[]; changes: MutationObserver }>()
+
+export function matchBlocks(markdown: string, root: HTMLElement): BlockMatch[] {
+  const last = found.get(root)
+  const isSame = last?.markdown === markdown && last.changes.takeRecords().every(isApart)
+  if (isSame) return last.matches.map((match) => ({ ...match }))
+  last?.changes.disconnect()
+  const matches = findMatches(markdown, root)
+  const changes = new MutationObserver((records) => {
+    if (records.every(isApart)) return
+    changes.disconnect()
+    found.delete(root)
+  })
+  changes.observe(root, { childList: true, subtree: true, characterData: true })
+  found.set(root, { markdown, matches, changes })
+  return matches.map((match) => ({ ...match }))
 }
 
 /**

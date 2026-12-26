@@ -19,6 +19,149 @@ describe('GitHub alerts are saved as they were written', options, () => {
   test('caution', keeps('CAUTION'))
 })
 
+describe('marks that are hidden around a text', options, () => {
+  const text = '# title\n\n' + Array.from({ length: 5 }, () =>
+    '**bold** and *italic* and `code` and [link](https://example.com "title") and ~~gone~~ and $a^2$ and <kbd>key</kbd>\n\n' +
+    '- item **bold**\n\n| a **b** |\n| - |\n| `c` |\n\n```js\ncode\n```\n').join('\n')
+  test('take no room, and open without animation', inEditor(text, async (editor) => {
+    const { page } = editor
+    const heights = () => page.evaluate(() =>
+      [...window.vditor.vditor.ir.element.children].map((block) => block.getBoundingClientRect().height))
+    const before = await heights()
+    // As in Vditor
+    const style = await page.addStyleTag({
+      content: '.vditor-ir .vditor-ir__marker.vditor-ir__marker { overflow: hidden !important; font-size: inherit !important; line-height: inherit !important; }',
+    })
+    for (const [i, height] of (await heights()).entries()) {
+      // The place of a block changes how its height is rounded
+      assert.ok(Math.abs(height - before[i]) <= 1, `block ${i}: ${before[i]} instead of ${height}`)
+    }
+    await style.evaluate((element) => element.remove())
+    assert.equal(await page.evaluate(() =>
+      document.getAnimations().filter(({ timeline }) => timeline === document.timeline).length), 0)
+
+    const widthOf = () => page.locator('.vditor-ir [data-type="strong"] .vditor-ir__marker').first()
+      .evaluate((mark) => mark.getBoundingClientRect().width)
+    assert.equal(await widthOf(), 0)
+    await editor.placeCaretAfter('bo')
+    await page.keyboard.press('ArrowRight')
+    await page.waitForSelector('.vditor-ir__node--expand[data-type="strong"]')
+    const width = await widthOf()
+    assert.ok(width > 5, `${width} px`)
+    await page.waitForTimeout(200)
+    assert.equal(await widthOf(), width)
+  }))
+})
+
+describe('button for the cells of the tables', options, () => {
+  test('stays as it is when the editor is created again', inBoth('| a |\n| - |\n| b |\n', async ({ page }, mode) => {
+    const button = page.locator('button[data-type="table-wrap"]')
+    const stateOf = async () => [
+      await page.locator('td:visible').evaluate((cell) => getComputedStyle(cell).whiteSpace),
+      await button.evaluate((element) => element.classList.contains('vditor-icon--current')),
+    ]
+    assert.deepEqual(await stateOf(), ['normal', false])
+    await button.click()
+    assert.deepEqual(await stateOf(), ['nowrap', true])
+    await page.evaluate((mode) => {
+      const message = { command: 'update', type: 'init', theme: 'dark', options: { mode }, content: '| a |\n| - |\n| c |\n' }
+      window.postMessage(message, '*')
+    }, mode)
+    await page.locator('td:visible', { hasText: 'c' }).waitFor()
+    assert.deepEqual(await stateOf(), ['nowrap', true])
+    await button.click()
+    assert.deepEqual(await stateOf(), ['normal', false])
+    assert.ok(!(await page.evaluate(() => window.sent.map((m) => m.command))).includes('table-wrap'), 'not in a diff')
+  }))
+})
+
+describe('side of the outline', options, () => {
+  const markdown = '# One\n\ntext\n\n## Two\n\nend\n'
+  /** Which side the outline is on, and whether what is drawn over the text is where the text is */
+  const stateOf = ({ page }) => page.evaluate(() => {
+    const { currentMode, [currentMode]: { element }, outline } = window.vditor.vditor
+    const leftOf = (it) => it.getBoundingClientRect().left
+    if (!outline.element.offsetWidth) return 'hidden'
+    if (leftOf(document.querySelector('.vmd-line-numbers-gutter')) !== leftOf(element)) return 'line numbers not moved'
+    return leftOf(outline.element) < leftOf(element) ? 'left' : 'right'
+  })
+  /** What is drawn over the text follows it a little later. */
+  const checkState = async (editor, expected) => {
+    const start = Date.now()
+    while (await stateOf(editor) !== expected && Date.now() - start < 3000) await editor.page.waitForTimeout(30)
+    assert.equal(await stateOf(editor), expected)
+  }
+  const savedSides = ({ page }) => page.evaluate(() =>
+    window.sent.filter(({ command }) => command === 'save-options').map(({ options }) => options.outlinePosition))
+  const open = ({ page }) => page.evaluate(() => document.querySelector('button[data-type="outline"]').click())
+
+  test('changes with its button, and is saved', inBoth(markdown, async (editor) => {
+    const { page } = editor
+    await checkState(editor, 'hidden')
+    await open(editor)
+    await checkState(editor, 'left')
+    await editor.placeCaretAfter('text')
+    await page.waitForTimeout(600)
+    const before = (await savedSides(editor)).length
+    await page.click('.vmd-outline-side')
+    await checkState(editor, 'right')
+    assert.deepEqual((await savedSides(editor)).slice(before), ['right'])
+    // The caret stayed in the text
+    await editor.type('Z')
+    assert.equal(await editor.lastEdit(), markdown.replace('text', 'textZ'))
+    await page.click('.vmd-outline-side')
+    await checkState(editor, 'left')
+    assert.deepEqual((await savedSides(editor)).slice(before), ['right', 'left'])
+  }))
+
+  test('closes with its other button, which stays on the screen', inBoth(
+    Array.from({ length: 60 }, (_, i) => `# Title ${i}\n`).join('\n') + '\ntext\n',
+    async (editor, mode) => {
+      const { page } = editor
+      await open(editor)
+      await editor.placeCaretAfter('text')
+      const isLit = () => page.evaluate(() => document.querySelector('button[data-type="outline"]').classList.contains('vditor-menu--current'))
+      assert.equal(await isLit(), true)
+      for (const name of ['side', 'close']) {
+        // What is really there, for a mouse
+        assert.equal(await page.evaluate((name) => {
+          const { element } = window.vditor.vditor.outline
+          element.scrollTop = element.scrollHeight
+          const { left, top, width, height } = document.querySelector(`.vmd-outline-${name}`).getBoundingClientRect()
+          return element.scrollTop > 100 && !!document.elementFromPoint(left + width / 2, top + height / 2).closest(`.vmd-outline-${name}`)
+        }, name), true, name)
+      }
+      await page.click('.vmd-outline-close')
+      await checkState(editor, 'hidden')
+      assert.equal(await isLit(), false)
+      await editor.type('Z')
+      assert.match(await editor.lastEdit(), /^textZ$/m)
+      // Still closed in the other mode, and one click opens it again
+      await editor.switchTo(mode === 'ir' ? 'wysiwyg' : 'ir')
+      await checkState(editor, 'hidden')
+      await open(editor)
+      await checkState(editor, 'left')
+    }
+  ))
+
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: on the side that was saved, also after other options change`, inEditor(markdown, async (editor) => {
+      await checkState(editor, 'right')
+      await editor.switchTo(mode === 'ir' ? 'wysiwyg' : 'ir')
+      await editor.page.waitForFunction(() => window.sent.some(({ command }) => command === 'save-options'))
+      assert.deepEqual(new Set(await savedSides(editor)), new Set(['right']))
+      await checkState(editor, 'right')
+      // Reset config: back to the left
+      await editor.page.evaluate((mode) => {
+        const options = { mode, outline: { enable: true } }
+        window.postMessage({ command: 'update', type: 'init', theme: 'dark', options, content: '# Other\n' }, '*')
+      }, mode)
+      await editor.page.waitForFunction(() => document.querySelector('.vditor--dark') && document.body.dataset.vmdReady)
+      await checkState(editor, 'left')
+    }, { options: { mode, outline: { enable: true }, outlinePosition: 'right' } }))
+  }
+})
+
 describe('pipes in the code of a table stay escaped', options, () => {
   const keeps = (cell) =>
     inEditor(`| a | b |\n| - | - |\n| ${cell} | end |\n`, async (editor) => {
@@ -142,11 +285,15 @@ describe('a simple line break is shown as a space', options, () => {
       const range = document.createRange()
       const walker = document.createTreeWalker(root.firstElementChild, NodeFilter.SHOW_TEXT)
       const tops = []
+      // The title of an alert is shown in place of its first line
+      const alert = root.firstElementChild.matches('[data-vmd-alert]:not([data-vmd-alert-edited])')
+      if (alert) tops.push(root.querySelector('p').getBoundingClientRect().top)
       while (walker.nextNode()) {
         const { data, parentElement } = walker.currentNode
         if (!data.trim() || parentElement.closest('.vditor-ir__marker, [data-html-tag]')) continue
         range.selectNodeContents(walker.currentNode)
-        for (const { top } of range.getClientRects()) {
+        for (const { top, height } of range.getClientRects()) {
+          if (!height) continue
           if (tops.every((other) => Math.abs(other - top) > 10)) tops.push(top)
         }
       }
@@ -659,6 +806,20 @@ test(
     assert.equal(await top(), before)
   })
 )
+
+describe('the space under the link definitions', options, () => {
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(mode, inEditor('Some [text][r]\n\n[r]: u\n\nafter\n', async ({ page }) => {
+      const space = await page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        const block = element.querySelector('[data-type="link-ref-defs-block"]')
+        const next = block.nextElementSibling
+        return next && next.getBoundingClientRect().top - block.getBoundingClientRect().bottom
+      })
+      assert.equal(space, 16)
+    }, { options: { mode } }))
+  }
+})
 
 describe('table buttons', options, () => {
   const gives = (button, expected) =>

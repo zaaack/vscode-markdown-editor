@@ -5,11 +5,39 @@ const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 const { test } = require('node:test')
 
+/**
+ * A test file whose page does not compile. It is not a file of its own: the test explorer of
+ * VS Code would run it as the others, and show its failure. The browser is a fake one, which keeps
+ * the process running until it is closed, as a real one does.
+ */
+const failedBuild = `
+  const { test } = require('node:test')
+  require('./browser-slots').takeBrowserSlot = () => {}
+  const webview = require('./webview')
+
+  webview.launchBrowser = async () => {
+    const running = setInterval(() => {}, 1000)
+    return {
+      close: async () => {
+        clearInterval(running)
+        console.log('browser closed')
+      },
+    }
+  }
+  webview.buildWebview = async () => {
+    throw new Error('the page does not compile')
+  }
+
+  const { inEditor } = require('./in-editor')
+  test('opens the editor', inEditor('text', async () => {}))
+`
+
 test('the tests stop with the error when the page does not compile', () => {
   // Set by the runner of this file: the other one would write its results in another format
   const { NODE_TEST_CONTEXT, ...env } = process.env
-  const file = path.join(__dirname, 'helpers', 'failed-build.js')
-  const { status, stdout } = spawnSync(process.execPath, [file], {
+  const { status, stdout } = spawnSync(process.execPath, ['-e', failedBuild], {
+    // For its require()
+    cwd: path.join(__dirname, 'helpers'),
     env,
     encoding: 'utf8',
     timeout: 20000,

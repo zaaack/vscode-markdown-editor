@@ -8,6 +8,9 @@ const extensionFile = path.join(outFolder, 'extension.js')
 // The extension logs every message it receives, which would drown the test report.
 console.log = () => {}
 
+/** The uri of a version of a file in git. */
+const gitFile = (fsPath, ref) => ({ ...file(fsPath), scheme: 'git', toString: () => `git:${fsPath}?${ref}` })
+
 const file = (fsPath) => {
   const resolved = path.resolve(fsPath)
   return {
@@ -81,6 +84,9 @@ function startExtension({
   const onDidChangeTextEditorVisibleRanges = createEvent()
   const onDidChangeTextDocument = createEvent()
   const onDidChangeActiveColorTheme = createEvent()
+  const onDidCloseTextDocument = createEvent()
+  /** Texts written in the documents */
+  const edits = []
   const createPanel = (options) => {
     const onDidChangeViewState = createEvent()
     const onDidDispose = createEvent()
@@ -94,7 +100,11 @@ function startExtension({
       onDidDispose,
       onDidChangeViewState,
       reveal() {},
-      dispose() {},
+      isDisposed: false,
+      dispose() {
+        panel.isDisposed = true
+        onDidDispose.fire()
+      },
       webview: {
         options,
         html: '',
@@ -109,13 +119,13 @@ function startExtension({
     }
     return panel
   }
-  const openDocument = (uri) => ({
+  const openDocument = (uri, text = '') => ({
     uri,
     fileName: uri.fsPath,
     languageId: 'markdown',
     lineCount: 1,
     isDirty: false,
-    getText: () => '',
+    getText: () => text,
   })
   const folders = workspaceFolders.map((folder) => ({ uri: file(folder) }))
 
@@ -128,6 +138,11 @@ function startExtension({
       constructor(line, character, endLine, endCharacter) {
         this.start = { line, character }
         this.end = { line: endLine, character: endCharacter }
+      }
+    },
+    WorkspaceEdit: class {
+      replace(uri, range, text) {
+        this.text = text
       }
     },
     TextEditorRevealType: { AtTop: 3 },
@@ -170,7 +185,8 @@ function startExtension({
         }),
       }),
       openTextDocument: async (uri) => openDocument(uri),
-      onDidCloseTextDocument: event,
+      onDidCloseTextDocument,
+      applyEdit: async ({ text }) => edits.push(text),
       onDidChangeTextDocument,
       fs: {
         createDirectory: async () => {},
@@ -206,6 +222,16 @@ function startExtension({
     onDidChangeTextEditorVisibleRanges,
     onDidChangeTextDocument,
     onDidChangeActiveColorTheme,
+    onDidCloseTextDocument,
+    edits,
+    /** Opens `uri` as VS Code does for a side of a diff. */
+    openSide: async (uri, text) => {
+      const panel = createPanel({})
+      panel.active = false
+      panel.document = openDocument(uri, text)
+      await customEditorProvider.resolveCustomTextEditor(panel.document, panel)
+      return panel
+    },
     /** Every way to open the editor; each returns its webview panel. */
     open: {
       explorerMenu: async (fsPath) => {
@@ -228,4 +254,4 @@ function startExtension({
   }
 }
 
-module.exports = { startExtension, createTextEditor, file, isInside }
+module.exports = { startExtension, createTextEditor, file, gitFile, isInside }

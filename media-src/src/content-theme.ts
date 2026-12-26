@@ -70,6 +70,7 @@ function updateBody() {
 
 /** Values to save with the options. Without `contentTheme`, the theme follows VS Code. */
 export const savedThemes = () => ({ contentTheme: chosen, codeTheme: chosenCode || 'auto' })
+export type Themes = ReturnType<typeof savedThemes>
 
 /** The code theme in saved options, from before "Auto" too: it was then always there. */
 function savedCodeTheme({ codeTheme, preview }: any): string | undefined {
@@ -78,11 +79,16 @@ function savedCodeTheme({ codeTheme, preview }: any): string | undefined {
   return style === 'github' ? undefined : style
 }
 
-/** Sets the themes in the `options` of Vditor. `kind` is the kind of theme of VS Code. */
-export function initContentTheme(options: any, kind: Kind = 'light') {
+/** Reads the choices of the user in saved options. */
+function readChoices(options: any) {
   // Not `preview.theme.current`: it was saved even when the user had not chosen it
   chosen = Object.keys(themes).includes(options.contentTheme) ? options.contentTheme : undefined
   chosenCode = savedCodeTheme(options)
+}
+
+/** Sets the themes in the `options` of Vditor. `kind` is the kind of theme of VS Code. */
+export function initContentTheme(options: any, kind: Kind = 'light') {
+  readChoices(options)
   vscodeKind = kind
   useVscodeColor = !!options.useVscodeThemeColor
   updateBody()
@@ -104,20 +110,30 @@ function createButton(label: string) {
   return button
 }
 
+function applyThemes() {
+  updateBody()
+  const { theme, content, code } = getVditorThemes()
+  vditor.setTheme(theme, content, code)
+}
+
+/** Takes the themes chosen in the other side of a diff. */
+export function followThemes(themes: Themes) {
+  readChoices(themes)
+  applyThemes()
+}
+
 /** Calls `choose` with the clicked button, then applies the choice. Vditor has done its part. */
 function handleMenu(menu: Element, choose: (button: HTMLElement) => void) {
   menu.addEventListener('click', (e) => {
     const button = e.target as HTMLElement
     if (button.tagName !== 'BUTTON') return
     choose(button)
-    updateBody()
-    const { theme, content, code } = getVditorThemes()
-    vditor.setTheme(theme, content, code)
+    applyThemes()
   })
 }
 
-/** Adds "Auto" and the preview themes to the menus of Vditor, and applies the choices made there. */
-export function handleThemeMenus() {
+/** Adds "Auto" and the preview themes to the menus of Vditor, applies the choices made there and tells them. */
+export function handleThemeMenus(onChoose: (themes: Themes) => void) {
   const contentMenu = getMenu('content-theme')
   const names = new Map<HTMLElement, string>()
   for (const [name, { label, kind }] of Object.entries(previewThemes)) {
@@ -132,6 +148,7 @@ export function handleThemeMenus() {
   contentMenu.firstElementChild.prepend(auto)
   handleMenu(contentMenu, (button) => {
     chosen = button === auto ? undefined : names.get(button) || button.getAttribute('data-type')
+    onChoose(savedThemes())
   })
 
   const codeMenu = getMenu('code-theme')
@@ -139,5 +156,6 @@ export function handleThemeMenus() {
   codeMenu.firstElementChild.prepend(autoCode)
   handleMenu(codeMenu, (button) => {
     chosenCode = button === autoCode ? undefined : button.textContent
+    onChoose(savedThemes())
   })
 }

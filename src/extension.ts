@@ -1,5 +1,6 @@
 import * as vscode from 'vscode'
 import * as NodePath from 'path'
+import { DiffEditor, isReadOnly } from './diff-pairs'
 import { ScrollSync } from './scroll-sync'
 import { maxStickyHeadings } from './sticky-scroll'
 const KeyVditorOptions = 'vditor.options'
@@ -148,7 +149,8 @@ class EditorPanel {
    * Hides #app until BOTH of these are true: (a) the external main.css has actually
    * finished loading (its <link>'s onload sets data-vmd-css-loaded="1" - see below),
    * and (b) main.ts confirms Vditor has fully finished building its UI and applying
-   * the saved scroll position (sets data-vmd-ready="1" - see main.ts). Both
+   * the saved scroll position (sets data-vmd-ready="1" - see main.ts), or that it shows
+   * the beginning of a long file (data-vmd-beginning - see load-text.ts). Both
    * conditions are necessary: a script's execution is not guaranteed to wait for an
    * earlier stylesheet to finish loading, so Vditor can finish building (and fire
    * its ready signal) *before* its own real CSS sizing has actually loaded, which
@@ -158,7 +160,7 @@ class EditorPanel {
    * rather than placed in main.css itself, since that stylesheet is exactly the
    * thing this rule needs to not depend on to take effect.
    */
-  static appVisibilityCss = `#app{opacity:0}body[data-vmd-ready="1"][data-vmd-css-loaded="1"] #app{opacity:1}`
+  static appVisibilityCss = `#app{opacity:0}body:is([data-vmd-ready="1"],[data-vmd-beginning])[data-vmd-css-loaded="1"] #app{opacity:1}`
 
   private _disposables: vscode.Disposable[] = []
   private readonly _scrollSync: ScrollSync
@@ -425,7 +427,7 @@ class EditorPanel {
             break
           case 'edit': {
             // Only sync to VS Code editor when webview is in edit mode to avoid repeated refresh
-            if (this._panel.active) {
+            if (this._panel.active || message.isLeaving) {
               await syncToEditor()
               this._updateEditTitle()
             }
@@ -633,6 +635,8 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
 
     const disposables: vscode.Disposable[] = []
     const scrollSync = new ScrollSync(webviewPanel, uri, disposables)
+    const diff = new DiffEditor(document, webviewPanel, scrollSync, disposables)
+    const readOnly = isReadOnly(uri)
     let isEditing = false
     // Echo-detection baseline for isWebviewEcho; refreshed in syncToEditor below.
     let lastSyncedToDoc: string | undefined = document.getText()
@@ -649,14 +653,19 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     }
 
     // Send update to webview
-    const updateWebview = (props: { type?: 'init' | 'update'; options?: any; theme?: 'dark' | 'light' } = {}) => {
+    const updateWebview = (props: { type?: 'init' | 'update'; options?: any; theme?: 'dark' | 'light'; isUndo?: boolean } = {}) => {
       lastSyncedContent = undefined
+      if (props.type === 'init') diff.hasBeginning = false
       webviewPanel.webview.postMessage({
         command: 'update',
         content: document.getText(),
         ...(props.type === 'init'
           ? {
-            scrollTop: EditorPanel._scrollPositions.get(uri.fsPath) || 0,
+            // The two sides of a diff start together
+            scrollTop: (!readOnly && !diff.isInDiff && EditorPanel._scrollPositions.get(uri.fsPath)) || 0,
+            readOnly,
+            isInDiff: diff.isInDiff,
+            canUndoFile: true,
             line: scrollSync.topLine(),
           }
           : {}),
@@ -675,20 +684,21 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
 
     // Listen for document close
     vscode.workspace.onDidCloseTextDocument((e) => {
-      if (e.fileName === uri.fsPath) {
+      // Not the path, which is the same for the older versions
+      if (e.uri.toString() === uri.toString()) {
         webviewPanel.dispose()
       }
     }, null, disposables)
 
     // Listen for document changes (sync from external editor to webview)
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.document.fileName !== document.fileName) {
+      if (e.document.uri.toString() !== uri.toString()) {
         return
       }
       // Don't echo the webview's own edits back at it, but always take a change that
       // came from disk - see isWebviewEcho.
       if (
-        webviewPanel.active &&
+        diff.isActive &&
         (e.contentChanges.length === 0 || isWebviewEcho(e, lastSyncedToDoc))
       ) {
         return
@@ -696,7 +706,9 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
       if (document.getText() === lastSyncedContent) {
         return
       }
-      updateWebview()
+      // Not in the types of the oldest version of VS Code that is supported
+      const { reason } = e as { reason?: number }
+      updateWebview({ isUndo: reason !== undefined })
       updateEditTitle()
     }, null, disposables)
 
@@ -717,6 +729,8 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
         lastSyncedContent = document.getText()
       }
 
+      if (readOnly && ['edit', 'save', 'upload'].includes(message.command)) return
+
       switch (message.command) {
         case 'ready':
           updateWebview({
@@ -724,16 +738,39 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             options: EditorPanel.getVditorOptions(this.context, uri),
             theme: themeKind(),
           })
+          if (diff.isInDiff) diff.start()
           break
-        case 'save-options':
-          this.context.globalState.update(KeyVditorOptions, message.options)
+        case 'save-options': {
+          const options = { ...message.options }
+          // The older version of a diff only follows the mode of the other side
+          if (readOnly && diff.isInDiff) options.mode = EditorPanel.getVditorOptions(this.context, uri).mode
+          this.context.globalState.update(KeyVditorOptions, options)
+          break
+        }
+        case 'beginning':
+          diff.showBeginning()
+          break
+        case 'mode':
+          diff.setMode(message.mode)
+          break
+        case 'fold':
+        case 'open-block':
+        case 'show-diagrams':
+        case 'view':
+          diff.tellOther(message)
           break
         case 'scroll':
-          EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)
-          scrollSync.onScroll()
+          if (!readOnly) EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)
+          if (message.isLeader) diff.scrollOtherTo(message.top, message.isRealigned)
+          // Without the same heights, the other side needs the line too
+          if (diff.isInDiff && !diff.isAligned) webviewPanel.webview.postMessage({ command: 'get-line' })
+          else scrollSync.onScroll()
+          break
+        case 'diff-layout':
+          diff.setLayout(message.layout, message.isLost, message.step, message.lineCount)
           break
         case 'scroll-line':
-          scrollSync.showInText(message.line)
+          diff.onLine(message.line)
           break
         case 'info':
           vscode.window.showInformationMessage(message.content)
@@ -742,13 +779,15 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           showError(message.content)
           break
         case 'edit':
-          if (webviewPanel.active) {
+          if (diff.isActive || message.isLeaving) {
             await syncToEditor()
             updateEditTitle()
           }
           break
         case 'reset-config':
           await this.context.globalState.update(KeyVditorOptions, {})
+          // This one asks for the new options itself
+          diff.tellOther({ command: 'restart' })
           break
         case 'save':
           await syncToEditor()

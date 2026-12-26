@@ -1,6 +1,8 @@
 /**
  * Keeps the editor and the text views of the same file on the same line. The text views are also
- * a relay: the markdown previews follow them, and move them when they are scrolled.
+ * a relay: the markdown previews follow them, and move them when they are scrolled. VS Code has
+ * no API for the previews to follow the editor itself.
+ * See https://github.com/microsoft/vscode/issues/354842
  */
 
 import * as vscode from 'vscode'
@@ -28,6 +30,10 @@ function showAtTop(editor: vscode.TextEditor, top: number) {
 export class ScrollSync {
   private _ignoredUntil = 0
   private _wasVisible = true
+  /** In a diff, only one of the two sides follows the text views: see `DiffEditor` */
+  followsText = () => true
+  /** Called when a text view moved the editor to `line`. */
+  onFollow = (_line: number) => {}
 
   constructor(
     private readonly _panel: vscode.WebviewPanel,
@@ -57,7 +63,7 @@ export class ScrollSync {
 
   /** The editor was scrolled. It only searches its line when a text view needs it. */
   onScroll() {
-    if (this._textEditors().length) this._panel.webview.postMessage({ command: 'get-line' })
+    if (this.hasText && this.followsText()) this._panel.webview.postMessage({ command: 'get-line' })
   }
 
   showInText(line: number) {
@@ -65,6 +71,11 @@ export class ScrollSync {
     const editors = this._textEditors()
     if (editors.length) this._ignoreMoves()
     for (const editor of editors) showAtTop(editor, line)
+  }
+
+  /** Whether a text view of the file is on the screen, and must be on the same line. */
+  get hasText(): boolean {
+    return this._textEditors().length > 0
   }
 
   private _ignoreMoves() {
@@ -86,7 +97,8 @@ export class ScrollSync {
   }
 
   private _showInWebview(line: number | undefined) {
-    if (line === undefined || !this._isEnabled || !this._panel.visible) return
+    if (line === undefined || !this._isEnabled || !this._panel.visible || !this.followsText()) return
     this._panel.webview.postMessage({ command: 'show-line', line })
+    this.onFollow(line)
   }
 }
