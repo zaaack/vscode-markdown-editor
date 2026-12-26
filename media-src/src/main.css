@@ -793,6 +793,27 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
   width: 4px;
   background: repeating-linear-gradient(var(--vscode-editorWarning-foreground, #cca700) 0 6px, transparent 6px 10px);
 }
+/* Out of a diff, only bars on the left, as in the text editor: between the line numbers and the text */
+.vmd-diff-marks[data-side="file"] > .vmd-diff-bar {
+  left: 3px;
+  right: auto;
+  width: 3px;
+  background: var(--vscode-editorGutter-modifiedBackground, #1b81a8);
+}
+.vmd-line-numbers .vmd-diff-marks[data-side="file"] > .vmd-diff-bar {
+  left: calc(var(--vmd-line-digits, 4) * 7px + 1px);
+}
+.vmd-diff-marks[data-side="file"] > .vmd-diff-added {
+  background: var(--vscode-editorGutter-addedBackground, #487e02);
+}
+/* Something was here */
+.vmd-diff-marks[data-side="file"] > .vmd-diff-deleted {
+  width: 5px;
+  min-height: 9px;
+  translate: 0 -50%;
+  background: var(--vscode-editorGutter-deletedBackground, #f14c4c);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
 /* The change where the buttons went */
 .vmd-diff-marks[data-side] > .vmd-diff-current {
   background: none;

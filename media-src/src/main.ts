@@ -44,7 +44,7 @@ import { markSent, sendOnLeave } from './send-on-leave'
 import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
 import {
-  initDiffMarks, openAsOther, refreshDiffMarks, setDiff, setDiffSpaces, shareDiagrams, shareView,
+  initDiffMarks, openAsOther, refreshDiffMarks, setChangeBars, setDiff, setDiffSpaces, shareDiagrams, shareView,
 } from './diff-marks'
 import { initDiffView } from './diff-view'
 import { showCaretInMarks } from './hidden-marks'
@@ -511,6 +511,10 @@ window.addEventListener('message', (e) => {
     }
     case 'diff': {
       setDiff(msg.side, msg.ranges)
+      break
+    }
+    case 'file-changes': {
+      setChangeBars(msg.changes)
       break
     }
     case 'set-mode': {

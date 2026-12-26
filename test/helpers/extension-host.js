@@ -34,6 +34,52 @@ const createEvent = () => {
   return event
 }
 
+/**
+ * The Git extension of VS Code. `commits` has the files of each commit, by their paths: `commit`
+ * goes to one of them, as a commit or a change of branch does.
+ */
+const createGit = (commits, first, { enabled = true } = {}) => {
+  const onDidChange = createEvent()
+  const onDidOpenRepository = createEvent()
+  const onDidChangeEnablement = createEvent()
+  const reads = []
+  const repository = {
+    state: { HEAD: { commit: first }, onDidChange },
+    show: async (ref, fsPath) => {
+      reads.push(ref)
+      if (commits[ref][fsPath] === undefined) throw new Error('Not in this commit')
+      return commits[ref][fsPath]
+    },
+  }
+  const git = {
+    enabled,
+    onDidChangeEnablement,
+    getAPI: () => {
+      if (!git.enabled) throw new Error('Git is disabled')
+      return { onDidOpenRepository, onDidCloseRepository: createEvent(), getRepository: () => git.repository }
+    },
+    /** Set to null for a file that is in no repository */
+    repository,
+    /** The commits that were read */
+    reads,
+    commit: (ref) => {
+      repository.state.HEAD = { commit: ref }
+      onDidChange.fire()
+    },
+    open: () => {
+      git.repository = repository
+      onDidOpenRepository.fire(repository)
+    },
+    enable: () => {
+      git.enabled = true
+      onDidChangeEnablement.fire(true)
+    },
+    /** What happens when a file or the index changes */
+    touch: () => onDidChange.fire(),
+  }
+  return git
+}
+
 /** A text view of `text`. `revealed` has the places it was asked to show at its top. */
 const createTextEditor = (uri, text, line = 0, character = 0) => {
   const lines = text.split('\n')
@@ -63,6 +109,7 @@ const isInside = (folder, fsPath) => {
  * @param {object} [options.vscodeConfig] settings of VS Code, with their full names
  * @param {string} [options.activeFile] file shown in the active text editor
  * @param {object[]} [options.textEditors] text views on the screen, see `createTextEditor`
+ * @param {object} [options.git] exports of the Git extension, see `createGit`. Not installed by default
  * @param {number} [options.themeKind] kind of the color theme of VS Code, dark by default
  */
 function startExtension({
@@ -73,6 +120,7 @@ function startExtension({
   activeFile,
   textEditors = [],
   themeKind = 2,
+  git,
 } = {}) {
   const extensionUri = file('/extension')
   const commands = {}
@@ -85,6 +133,7 @@ function startExtension({
   const onDidChangeTextDocument = createEvent()
   const onDidChangeActiveColorTheme = createEvent()
   const onDidCloseTextDocument = createEvent()
+  const onDidChangeConfiguration = createEvent()
   /** Texts written in the documents */
   const edits = []
   const createPanel = (options) => {
@@ -170,7 +219,11 @@ function startExtension({
       onDidChangeTextEditorVisibleRanges,
       showErrorMessage() {},
     },
+    extensions: {
+      getExtension: (id) => (id === 'vscode.git' && git ? { activate: async () => git } : undefined),
+    },
     workspace: {
+      onDidChangeConfiguration,
       workspaceFolders: folders.length ? folders : undefined,
       getWorkspaceFolder: (uri) =>
         folders.find((folder) => isInside(folder.uri.fsPath, uri.fsPath)),
@@ -223,6 +276,7 @@ function startExtension({
     onDidChangeTextDocument,
     onDidChangeActiveColorTheme,
     onDidCloseTextDocument,
+    onDidChangeConfiguration,
     edits,
     /** Opens `uri` as VS Code does for a side of a diff. */
     openSide: async (uri, text) => {
@@ -254,4 +308,4 @@ function startExtension({
   }
 }
 
-module.exports = { startExtension, createTextEditor, file, gitFile, isInside }
+module.exports = { startExtension, createGit, createTextEditor, file, gitFile, isInside }

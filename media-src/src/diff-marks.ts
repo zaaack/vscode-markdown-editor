@@ -1,6 +1,7 @@
 /**
- * Shows what changed when the editor is one of the two sides of a diff. The marks are drawn over
- * the editor, as line-numbers.ts does: its content, which Vditor reads back, is left as it is.
+ * Shows what changed when the editor is one of the two sides of a diff. Out of a diff, bars on the
+ * left show what changed since the last commit. The marks are drawn over the editor, as
+ * line-numbers.ts does: its content, which Vditor reads back, is left as it is.
  */
 
 import { showDiagrams } from './diagrams'
@@ -29,6 +30,10 @@ interface LineRange {
   end: number
   /** When only a part of the words differs */
   words?: Word[]
+}
+/** Same, for the bars: deleted lines are an empty range. See change-bars.ts of the extension */
+interface FileChange extends LineRange {
+  kind: 'added' | 'modified' | 'deleted'
 }
 interface Place {
   top: number
@@ -90,6 +95,8 @@ const marginAbove = 24
 const typedDelay = 3000
 
 let diff: { side: string; ranges: LineRange[] } | undefined
+/** Only shown out of a diff */
+let bars: FileChange[] | undefined
 /** Blocks typed in since the last changes were received. `words` is what they had before. */
 let typed: (Tracked & { words?: Word[] })[] = []
 let refreshNow = () => {}
@@ -126,13 +133,17 @@ function findBlocks(root: HTMLElement, markdown: string): BlockMatch[] {
   return [...matches, ...matchRawBlocks(markdown, root, matches)].sort((a, b) => a.line - b.line)
 }
 
-function renderedMarks(root: HTMLElement, blocks: BlockMatch[], markdown: string, ranges: LineRange[]): Mark[] {
+/** The lines that touch a block are a part of it: rest of a list item, line under the header of a table. */
+function extendBlocks(blocks: BlockMatch[], markdown: string) {
   const lines = markdown.split('\n')
-  // The lines that touch a block are a part of it: rest of a list item, line under the header of a table
   blocks.forEach((block, i) => {
     const limit = blocks[i + 1]?.line ?? lines.length
     while (block.end < limit && lines[block.end].trim()) block.end++
   })
+}
+
+function renderedMarks(root: HTMLElement, blocks: BlockMatch[], markdown: string, ranges: LineRange[]): Mark[] {
+  const lines = markdown.split('\n')
   /** Whether `line` is under the title of a section, in the same html block: it may be folded */
   const isInSection = (block: BlockMatch, line: number) =>
     line < block.end && /<\/summary\s*>/i.test(lines.slice(block.line, line).join('\n'))
@@ -201,6 +212,28 @@ function sourceMarks(source: HTMLTextAreaElement, ranges: LineRange[]): Mark[] {
   })
 }
 
+/** The changes as the blocks show them: a line added to a block of code, or deleted from it, modifies the block. */
+function changesOfBlocks(blocks: BlockMatch[], changes: FileChange[]): FileChange[] {
+  return changes.map((change) => {
+    const { start, end, kind } = change
+    if (kind === 'deleted') {
+      const isInside = blocks.some((block) => block.line < start && start < block.end)
+      return isInside ? { start: start - 1, end: start, kind: 'modified' } : change
+    }
+    const isPart = blocks.some((block) =>
+      block.line < end && block.end > start && (block.line < start || block.end > end))
+    return isPart ? { start, end, kind: 'modified' } : change
+  })
+}
+
+/** `changes` is undefined when they are not known: the file is not in git, or was never committed. */
+export function setChangeBars(changes?: FileChange[]) {
+  bars = changes
+  if (diff) return
+  typed = []
+  refreshNow()
+}
+
 /** `ranges` is undefined when the editor is not in a diff any more. */
 export function setDiff(side: string, ranges?: LineRange[]) {
   diff = ranges && { side, ranges }
@@ -249,6 +282,8 @@ export function initDiffMarks(getMarkdown: () => string) {
   const views: HTMLElement[] = [ir.element, wysiwyg.element, sv.element]
   const layer = new ScrollLayer('vmd-diff-marks', 'vmd-diff-clip')
   let marks: Mark[] = []
+  /** The kind of each change, for the bars */
+  let kinds: FileChange['kind'][] = []
   let shown: HTMLElement
   let frame = 0
   let timer: number
@@ -273,7 +308,7 @@ export function initDiffMarks(getMarkdown: () => string) {
   const draw = () => {
     frame = 0
     const view = views.find((element) => element.getClientRects().length)
-    if (!view || !diff) {
+    if (!view || !(diff || bars)) {
       layer.hide()
       return
     }
@@ -283,7 +318,7 @@ export function initDiffMarks(getMarkdown: () => string) {
     }
     const { left } = view.getBoundingClientRect()
     const { from, to, origin } = layer.begin(view, view.clientWidth)
-    layer.content.dataset.side = diff.side
+    layer.content.dataset.side = diff ? diff.side : 'file'
     layer.content.style.setProperty('--vmd-background', getComputedStyle(view).backgroundColor)
     const elements: HTMLElement[] = []
     const spaces = view === sv.element ? [] : spacePlaces()
@@ -301,6 +336,17 @@ export function initDiffMarks(getMarkdown: () => string) {
     }
     const folds = new Set<HTMLElement>()
     const isNear = (at: Place) => at.bottom - origin >= from && at.top - origin <= to
+    if (!diff) {
+      const places = [...changePlaces()].map(([change, at]) => ({ at, kind: kinds[change] }))
+      // Where one types, until the changes are known
+      for (const mark of marks) {
+        const at = mark.change === undefined && mark.place()
+        if (at) places.push({ at, kind: 'modified' })
+      }
+      for (const { at, kind } of places) if (isNear(at)) add(`bar vmd-diff-${kind}`, at)
+      layer.content.replaceChildren(...elements)
+      return
+    }
     for (const mark of marks) {
       const at = mark.place()
       if (!at || !isNear(at)) continue
@@ -534,18 +580,24 @@ export function initDiffMarks(getMarkdown: () => string) {
     ({ type: 'block', block, words: block.words, place: () => ownPlace(block.element) })
   const refresh = () => {
     isAwaited = false
-    if (!diff || !shown) marks = []
+    const changes = diff ? diff.ranges : bars
+    if (!changes || !shown) marks = []
     else if (shown === sv.element) {
-      marks = sourceMarks(sv.element, diff.ranges)
-      sendLayout(undefined, [])
+      marks = sourceMarks(sv.element, changes)
+      kinds = (bars || []).map(({ kind }) => kind)
+      if (diff) sendLayout(undefined, [])
     } else {
       const { markdown, blocks } = readContent()
       const lineCount = markdown.split(/\r\n|\r|\n/).length
-      const ranges = isLoading() ? diff.ranges.filter(({ start }) => start < lineCount) : diff.ranges
+      const known = isLoading() ? changes.filter(({ start }) => start < lineCount) : changes
+      // First: it gives to the blocks all their lines
+      extendBlocks(blocks, markdown)
+      const ranges = diff ? known : changesOfBlocks(blocks, known as FileChange[])
+      if (!diff) kinds = (ranges as FileChange[]).map(({ kind }) => kind)
       marks = renderedMarks(shown, blocks, markdown, ranges)
       typed = typed.filter(({ element }) => shown.contains(element))
       marks.push(...typed.filter(({ element }) => !isMarked(element)).map(blockMark))
-      sendLayout(shown, blocks, isLoading() ? undefined : lineCount)
+      if (diff) sendLayout(shown, blocks, isLoading() ? undefined : lineCount)
       observeBlocks()
     }
   }
@@ -564,7 +616,7 @@ export function initDiffMarks(getMarkdown: () => string) {
   /** The block where the caret is */
   const findTyped = (): HTMLElement | undefined => {
     const node = getSelection().focusNode
-    if (!diff || shown === sv.element || !shown?.contains(node) || node === shown) return
+    if (!(diff || bars) || shown === sv.element || !shown?.contains(node) || node === shown) return
     const parent = node instanceof Element ? node : node.parentElement
     let element: Element = parent.closest('tr, li') || parent.closest('p, h1, h2, h3, h4, h5, h6')
     if (!shown.contains(element)) {

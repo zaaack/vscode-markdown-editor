@@ -1,5 +1,6 @@
 import * as vscode from 'vscode'
 import * as NodePath from 'path'
+import { ChangeBars } from './change-bars'
 import { DiffEditor, isReadOnly } from './diff-pairs'
 import { ScrollSync } from './scroll-sync'
 import { maxStickyHeadings } from './sticky-scroll'
@@ -164,6 +165,7 @@ class EditorPanel {
 
   private _disposables: vscode.Disposable[] = []
   private readonly _scrollSync: ScrollSync
+  private readonly _changeBars: ChangeBars
   /**
    * Content last applied into `_document` from the webview; baseline for
    * isWebviewEcho. Seeded with the document text at construction and refreshed in
@@ -329,6 +331,7 @@ class EditorPanel {
 
     this._init()
     this._scrollSync = new ScrollSync(this._panel, this._uri, this._disposables)
+    this._changeBars = new ChangeBars(this._document, this._panel.webview, this._disposables)
 
     // Seed echo detection with the content the webview is about to receive.
     this._lastSyncedToDoc = this._document.getText()
@@ -407,6 +410,7 @@ class EditorPanel {
               options: EditorPanel.getVditorOptions(this._context, this._uri),
               theme: themeKind(),
             })
+            this._changeBars.start()
             break
           }
           case 'save-options':
@@ -636,6 +640,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     const disposables: vscode.Disposable[] = []
     const scrollSync = new ScrollSync(webviewPanel, uri, disposables)
     const diff = new DiffEditor(document, webviewPanel, scrollSync, disposables)
+    const changeBars = new ChangeBars(document, webviewPanel.webview, disposables)
     const readOnly = isReadOnly(uri)
     let isEditing = false
     // Echo-detection baseline for isWebviewEcho; refreshed in syncToEditor below.
@@ -739,6 +744,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             theme: themeKind(),
           })
           if (diff.isInDiff) diff.start()
+          changeBars.start()
           break
         case 'save-options': {
           const options = { ...message.options }
