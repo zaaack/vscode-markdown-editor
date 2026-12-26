@@ -1,6 +1,9 @@
 import { contentOf, htmlOf, keepRead, readContents } from './block-texts'
 import { redrawDiagrams } from './diagrams'
+import { followBlocks } from './diff-spaces'
 import { tablePanelId } from './fix-table-ir'
+import { leavePlace } from './keep-place'
+import { replaceChanged } from './replace-changed'
 import { hiddenHeight } from './sticky-headings'
 
 const rendered = '[data-render="1"] > :is(.language-math, .language-echarts, .language-plantuml, .language-mindmap)'
@@ -16,10 +19,10 @@ const isSame = (a: string[], b: string[]) => a.length === b.length && a.every((t
 /** The keys that do not change the text */
 const moves = /^(?:Arrow|Page|Home|End|Shift|Control|Alt|Meta|Escape|CapsLock)/
 
-/** Moves the mark of the caret, if the block is still the same. */
-function putCaret(element: HTMLElement, { index, html }: Exclude<Place, number>) {
+/** Puts the mark of the caret in a block, if it is still the same. Returns whether it could. */
+function putCaret(element: HTMLElement, { index, html }: Exclude<Place, number>): boolean {
   const block = element.childNodes[index]
-  if (!(block instanceof Element)) return
+  if (!(block instanceof Element)) return false
   const template = document.createElement('template')
   template.innerHTML = html
   const contentWithoutCaret = (node: Node) => {
@@ -27,13 +30,13 @@ function putCaret(element: HTMLElement, { index, html }: Exclude<Place, number>)
     copy.querySelector('wbr')?.remove()
     return contentOf(copy)
   }
-  if (contentWithoutCaret(block) !== contentWithoutCaret(template.content.firstChild)) return
-  element.querySelector('wbr')?.remove()
+  if (contentWithoutCaret(block) !== contentWithoutCaret(template.content.firstChild)) return false
   block.replaceWith(template.content)
+  return true
 }
 
-/** Scrolls to the caret when it is not on the screen. */
-function showCaret(element: HTMLElement) {
+/** Scrolls to a change when it is not on the screen: to the caret, unless other blocks have changed too. */
+function showChange(element: HTMLElement, changed: Node[]) {
   const selection = getSelection()
   if (!selection.rangeCount) return
   const range = selection.getRangeAt(0)
@@ -42,7 +45,12 @@ function showCaret(element: HTMLElement) {
   const parent = startContainer instanceof Element ? startContainer : startContainer.parentElement
   const { top, bottom } = range.getClientRects()[0] || parent.getBoundingClientRect()
   const view = element.getBoundingClientRect()
-  const isShown = top >= view.top + hiddenHeight(element) && bottom <= view.bottom
+  const start = view.top + hiddenHeight(element)
+  const isOnScreen = (block: Node) => {
+    const { top, bottom } = block instanceof Element && block.getClientRects()[0] || { top: 0, bottom: 0 }
+    return bottom > start && top < view.bottom
+  }
+  const isShown = (top >= start && bottom <= view.bottom) || (changed.length > 1 && changed.some(isOnScreen))
   if (!isShown) element.scrollTop += (top + bottom - view.top - view.bottom) / 2
 }
 
@@ -169,29 +177,62 @@ export function fixUndo() {
     undo.addCaret = addCaret
     if (place !== undefined && undoStack.length > 1) places.set(undoStack[undoStack.length - 1], place)
   }
-  // The diagrams and the buttons of the tables are not in the history: puts them back
   undo.renderDiff = (state: object, _editor: unknown, isRedo?: boolean) => {
     const { element } = editor[editor.currentMode]
     const place = isRedo ? undefined : places.get(state)
-    const tablePanel = element.querySelector(`#${tablePanelId}`)
     const innerHTML = Object.getOwnPropertyDescriptor(element, 'innerHTML')
-    if (innerHTML) {
-      const set = (html: string) => {
+    const { scrollTop } = element
+    let kept = new Set<Node>()
+    let changed: Node[] = []
+    const replace = (html: string) => {
+      const nodes = replaceChanged(element, readRecords(element), html)
+      if (nodes) changed.push(...nodes)
+      else {
+        // The buttons of the tables are not in the history
+        const tablePanel = element.querySelector(`#${tablePanelId}`)
         innerHTML.set.call(element, html)
-        if (typeof place === 'object') putCaret(element, place)
         if (tablePanel) element.append(tablePanel)
-        redrawDiagrams(element)
+        changed = [...element.childNodes]
       }
+    }
+    const set = (html: string) => {
+      if (typeof place === 'object') replace(html.replace('<wbr>', ''))
+      if (typeof place !== 'object' || !putCaret(element, place)) replace(html)
+      changed = changed.filter((node) => node.parentNode === element)
+      const isChanged = new Set(changed)
+      kept = new Set([...element.childNodes].filter((node) => !isChanged.has(node)))
+      // Nor are the diagrams: puts them back at once
+      redrawDiagrams(element)
+    }
+    // Vditor draws all the charts again
+    const blockOf = (node: Node) => {
+      while (node.parentNode !== element) node = node.parentNode
+      return node
+    }
+    const findPreviews = (selector: string) =>
+      [...Element.prototype.querySelectorAll.call(element, selector)]
+        .filter((found) => !selector.includes('__preview') || !kept.has(blockOf(found)))
+    if (innerHTML) {
+      leavePlace(element)
       Object.defineProperty(element, 'innerHTML', { ...innerHTML, set })
+      element.querySelectorAll = findPreviews
     }
     try {
       renderDiff.call(undo, state, editor, isRedo)
     } finally {
-      if (innerHTML) Object.defineProperty(element, 'innerHTML', innerHTML)
+      if (innerHTML) {
+        Object.defineProperty(element, 'innerHTML', innerHTML)
+        delete element.querySelectorAll
+      }
     }
     before = undefined
     recorded[editor.currentMode] = contentsNow()
-    if (editor.currentMode !== 'sv') return showCaret(element)
+    if (editor.currentMode !== 'sv') {
+      // The space above a block is not on the new one: it would seem to be somewhere else
+      followBlocks()
+      if (element.scrollTop !== scrollTop) element.scrollTop = scrollTop
+      return showChange(element, changed)
+    }
     if (typeof place === 'number') element.setSelectionRange(place, place)
     // The browser only scrolls to the caret of a field when it gets the focus
     element.blur()

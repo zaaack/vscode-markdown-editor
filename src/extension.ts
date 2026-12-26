@@ -767,7 +767,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           else scrollSync.onScroll()
           break
         case 'diff-layout':
-          diff.setLayout(message.layout, message.isLost, message.step)
+          diff.setLayout(message.layout, message.isLost, message.step, message.lineCount)
           break
         case 'scroll-line':
           diff.onLine(message.line)

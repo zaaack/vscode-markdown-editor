@@ -4,6 +4,9 @@
  * browser takes something else as a reference, and the text moves.
  */
 const afterTyping = 2000
+/** To call before something else than typing changes the text in an editor. */
+export const leavePlace = (element: HTMLElement) => leave.get(element)?.()
+const leave = new WeakMap<HTMLElement, () => void>()
 
 export function keepPlace(element: HTMLElement) {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -13,10 +16,12 @@ export function keepPlace(element: HTMLElement) {
     timer = undefined
     element.style.overflowAnchor = ''
   }
-  element.addEventListener('beforeinput', () => {
+  const stop = () => {
     if (timer === undefined) element.style.overflowAnchor = 'none'
     clearTimeout(timer)
     timer = setTimeout(keep, afterTyping)
-  }, true)
+  }
+  leave.set(element, stop)
+  element.addEventListener('beforeinput', stop, true)
   for (const name of ['wheel', 'pointerdown']) element.addEventListener(name, keep, { capture: true, passive: true })
 }

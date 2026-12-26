@@ -148,6 +148,56 @@ const scrollOf = ({ page }) => page.evaluate(() => {
   return window.vditor.vditor[currentMode].element.scrollTop
 })
 
+describe('after an edit', () => {
+  const older = 'a\n\nb\n'
+  const newer = 'a\n\nnew\n\nb\n'
+  const layoutOf = (...tops) => ({ tops, end: tops.at(-1)[1] + 20 })
+  const sent = (panel) => panel.posted.filter(({ command, spaces }) => command === 'diff-spaces' && spaces).map(({ spaces }) => spaces.before)
+  const wait = (time) => new Promise((resolve) => setTimeout(resolve, time))
+  /** Both sides have the same text at first. */
+  const openDiff = async () => {
+    const host = startExtension()
+    const original = await host.openSide(gitFile(note, 'HEAD'), older)
+    const modified = await host.openSide(file(note), older)
+    const measure = (panel, lineCount, ...tops) =>
+      panel.send({ command: 'diff-layout', layout: layoutOf(...tops), step: 0, lineCount })
+    await measure(original, 4, [0, 0], [2, 40])
+    await measure(modified, 4, [0, 0], [2, 40])
+    assert.deepEqual(sent(original), [[]])
+    const edit = () => {
+      modified.document.getText = () => newer
+      host.onDidChangeTextDocument.fire({ document: modified.document, contentChanges: [{}] })
+    }
+    return { original, modified, edit, measureNew: () => measure(modified, 6, [0, 0], [2, 40], [4, 80]) }
+  }
+
+  test('no space is added before the new text is measured', async () => {
+    const { original, modified, edit, measureNew } = await openDiff()
+    edit()
+    await wait(400)
+    assert.deepEqual([sent(original), sent(modified)], [[[]], [[]]])
+    await measureNew()
+    assert.deepEqual(sent(original), [[], [[2, 40]]])
+  })
+
+  test('no space is added before the new text is compared', async () => {
+    const { original, modified, edit, measureNew } = await openDiff()
+    await measureNew()
+    await wait(400)
+    assert.deepEqual([sent(original), sent(modified)], [[[]], [[]]])
+    edit()
+    await wait(400)
+    assert.deepEqual(sent(original), [[], [[2, 40]]])
+  })
+
+  test('does not wait for ever', async () => {
+    const { original, modified, measureNew } = await openDiff()
+    await measureNew()
+    await wait(1800)
+    assert.equal(sent(original).length + sent(modified).length, 3)
+  })
+})
+
 describe('webview', options, () => {
   const cases = {
     'paragraph added': [lines('# T', '', 'one', '', 'two', ''), lines('# T', '', 'one', '', long, '', 'two', ''), ['T', 'one', 'two']],
@@ -181,6 +231,69 @@ describe('webview', options, () => {
       }, { mode }))
     }
   }
+
+  // The page would get a scrollbar: the text is then narrower, and all the heights change
+  test('a space at the end that is higher than the window does not make the page higher', inBothModes(
+    lines('one', ''),
+    lines('one', '', filler, long, '', long, '', long, ''),
+    async ({ original, checkAligned }) => {
+      const { page, view, screen } = await original.page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        return { page: document.documentElement.scrollHeight, view: element.clientHeight, screen: innerHeight }
+      })
+      assert.ok((await spacesOf(original)).at(-1) > screen, 'the space is high')
+      assert.ok(page <= screen && view <= screen, `${page}, ${view} / ${screen}`)
+      await checkAligned(['one'])
+    }
+  ))
+
+  test('nothing moves when a change on the screen is undone', inBothModes(
+    lines('# T', '', filler, 'g0', '', `old ${long}`, '', 'g1 some more words here', '', 'g2', '', 'g3', '', 'end', ''),
+    lines('# T', '', `new ${long}`, '', filler, 'g0', '', 'g1 some more words here', '', 'g2', '', `new ${long}`, '', 'g3', '', 'end', '', long, '', long, ''),
+    async ({ original, modified, settle, checkAligned }) => {
+      await modified.editor.placeCaretAfter('g1')
+      await modified.editor.type('A')
+      await modified.page.waitForTimeout(1000)
+      await settle()
+      // Most of the space above it is not on the screen
+      await modified.page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        const block = [...element.children].find((block) => block.textContent.startsWith('g1'))
+        element.scrollTop += block.getBoundingClientRect().top - element.getBoundingClientRect().top - 150
+      })
+      await settle()
+      for (const key of ['Control+z', 'Control+y']) {
+        // The highest and the lowest place of each block, on all the images
+        for (const { page } of [original, modified]) {
+          await page.evaluate(() => {
+            const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+            const seen = window.seen = new Map()
+            const look = () => {
+              for (const block of element.children) {
+                const { top } = block.getBoundingClientRect()
+                const [name] = block.textContent.trim().split(/\s/)
+                if (!/^([fg]\d|end)/.test(name)) continue
+                const [min, max] = seen.get(name) || [top, top]
+                seen.set(name, [Math.min(min, top), Math.max(max, top)])
+              }
+              window.looking = requestAnimationFrame(look)
+            }
+            look()
+          })
+        }
+        await modified.page.keyboard.press(key)
+        await settle()
+        for (const [name, { page }] of Object.entries({ original, modified })) {
+          const moved = await page.evaluate(() => {
+            cancelAnimationFrame(window.looking)
+            return [...window.seen].filter(([, [min, max]]) => max - min > 1)
+          })
+          assert.deepEqual(moved, [], `${key}, ${name}`)
+        }
+      }
+      await checkAligned(['g0', 'g2', 'g3', 'end'])
+    }
+  ))
 
   test('the space is drawn where the block is missing', inBothModes(...cases['paragraph added'].slice(0, 2), async ({ original, modified }) => {
     assert.deepEqual([(await spacesOf(original)).length, await spacesOf(modified)], [1, []])

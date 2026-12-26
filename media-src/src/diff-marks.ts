@@ -540,11 +540,12 @@ export function initDiffMarks(getMarkdown: () => string) {
       sendLayout(undefined, [])
     } else {
       const { markdown, blocks } = readContent()
-      const lineCount = isLoading() ? markdown.split('\n').length : Infinity
-      marks = renderedMarks(shown, blocks, markdown, diff.ranges.filter(({ start }) => start < lineCount))
+      const lineCount = markdown.split(/\r\n|\r|\n/).length
+      const ranges = isLoading() ? diff.ranges.filter(({ start }) => start < lineCount) : diff.ranges
+      marks = renderedMarks(shown, blocks, markdown, ranges)
       typed = typed.filter(({ element }) => shown.contains(element))
       marks.push(...typed.filter(({ element }) => !isMarked(element)).map(blockMark))
-      sendLayout(shown, blocks, !isLoading())
+      sendLayout(shown, blocks, isLoading() ? undefined : lineCount)
       observeBlocks()
     }
   }

@@ -32,7 +32,6 @@ interface Above {
 let wanted: Spaces | undefined
 let root: HTMLElement | undefined
 let shown: Space[] = []
-let endBase = 0
 let endAnimation: Animation | undefined
 let shownEnd = 0
 /** The blocks that can be moved, with their line */
@@ -63,8 +62,8 @@ function targetOf(element: HTMLElement): HTMLElement | undefined {
   return /^(UL|OL|BLOCKQUOTE)$/.test(block.tagName) ? undefined : block
 }
 
-const setStyle = (element: Element, name: 'marginTop' | 'paddingTop' | 'paddingBottom', size: number) =>
-  element.animate({ [name]: [`${size}px`, `${size}px`] }, { duration: 0, fill: 'forwards' })
+const setStyle = (element: Element, name: 'marginTop' | 'paddingTop' | 'height', size: number, pseudoElement?: string) =>
+  element.animate({ [name]: [`${size}px`, `${size}px`] }, { duration: 0, fill: 'forwards', pseudoElement })
 
 function drawSpace(space: Space) {
   const { element, height, base } = space
@@ -82,7 +81,10 @@ function drawSpaces() {
 function drawEnd() {
   endAnimation?.cancel()
   shownEnd = wanted?.end || 0
-  endAnimation = shownEnd ? setStyle(root, 'paddingBottom', endBase + shownEnd) : undefined
+  // In the empty block that Vditor has there. Not a padding: when it is higher than the window, it
+  // makes the editor higher too, and the page gets a scrollbar. The text is then narrower, so all
+  // the heights change.
+  endAnimation = shownEnd ? setStyle(root, 'height', shownEnd, '::after') : undefined
 }
 
 function hideSpaces() {
@@ -134,7 +136,6 @@ function isSameAbove({ element, above }: Space): boolean {
 
 /** Draws the spaces, once they are hidden. The margins around them change when a section is folded beside. */
 function fitSpaces() {
-  endBase = px(getComputedStyle(root).paddingBottom)
   const spaces = shown.filter(({ element }) => element.getClientRects().length)
   for (const space of spaces) Object.assign(space, { base: baseOf(space.element), above: aboveOf(space.element) })
   const origin = originOf()
@@ -271,8 +272,10 @@ export function setSpaces(spaces?: Spaces, channelName?: string) {
 /**
  * Tells VS Code where the `blocks` of `view` are, without the spaces. `view` is undefined when
  * the source is shown: its lines have nothing to do with the blocks of the other side.
+ * `lineCount` is the one of the whole text, or undefined while it is loading.
  */
-export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[], isWhole = true) {
+export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[], lineCount?: number) {
+  const isWhole = lineCount !== undefined
   if (view !== root) {
     hideSpaces()
     shown = []
@@ -325,7 +328,7 @@ export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[], 
   // Those that are not where they should be any more are asked again, even if they are the same
   const placed = new Set(shown.map(({ element }) => element))
   const isLost = wanted?.before.some(([line]) => targets.has(line) && !placed.has(targets.get(line)))
-  vscode.postMessage({ command: 'diff-layout', layout: { tops, end }, isLost, step })
+  vscode.postMessage({ command: 'diff-layout', layout: { tops, end }, isLost, step, lineCount })
 }
 
 /** To call before the screen is drawn, when blocks changed. */

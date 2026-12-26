@@ -14,6 +14,8 @@ import { diffWords } from './word-diff'
 const measureTime = 250
 /** How long to wait at most for the other side to open the same block */
 const openTime = 500
+/** How long to wait at most for a side to measure the text that was compared, after an edit */
+const textTime = 1500
 
 let channelCount = 0
 const editors: DiffEditor[] = []
@@ -40,6 +42,10 @@ export class DiffEditor {
   /** The last block opened or section folded, in any side, when it was measured */
   private _step = 0
   private _openTimer: NodeJS.Timeout | undefined
+  /** How many lines the text had when it was measured, and when it was compared */
+  private _measuredLines: number | undefined
+  private _comparedLines = 0
+  private _textTimer: NodeJS.Timeout | undefined
   /** How this side shows the text, unless it is read-only */
   private _mode: string | undefined
   /** This side shows at least the beginning of its text */
@@ -91,12 +97,13 @@ export class DiffEditor {
   /**
    * The webview measured its blocks. `layout` is undefined if it shows the source, and `isLost`
    * tells that it needs its spaces again. `step` is the number of the last block that was opened
-   * or section that was folded.
+   * or section that was folded. `lineCount` is undefined while the text is loading.
    */
-  setLayout(layout?: Layout, isLost?: boolean, step = 0) {
+  setLayout(layout?: Layout, isLost?: boolean, step = 0, lineCount?: number) {
     if (isLost) this._sentSpaces = undefined
     this._layout = layout
     this._step = step
+    this._measuredLines = lineCount
     if (!this._other) return
     clearTimeout(this._openTimer)
     clearTimeout(this._other._openTimer)
@@ -143,6 +150,7 @@ export class DiffEditor {
   start() {
     this._followMode()
     this._layout = undefined
+    this._measuredLines = undefined
     this._sentSpaces = undefined
     this.sendChanges()
   }
@@ -240,6 +248,8 @@ export class DiffEditor {
     const [a, b] = [original._document.getText(), modified._document.getText()]
     this._changes = other._changes = diffLines(a, b)
     const [aLines, bLines] = [linesOf(a), linesOf(b)]
+    original._comparedLines = aLines.length
+    modified._comparedLines = bLines.length
     this._words = other._words = this._changes.map((change) => diffWords(aLines, bLines, change))
     this.sendChanges()
     other.sendChanges()
@@ -247,9 +257,23 @@ export class DiffEditor {
     this._timer = setTimeout(() => this._align(), measureTime)
   }
 
-  private _align() {
+  /**
+   * Whether the lines that were measured are those that were compared. After an edit, one of them
+   * is known before the other: many blocks would get a wrong space, and move until both are.
+   */
+  private get _isInStep(): boolean {
+    return this._measuredLines === undefined || this._measuredLines === this._comparedLines
+  }
+
+  private _align(isLate = false) {
     if (!this._other) return
     const [original, modified] = this._side === 'original' ? [this, this._other] : [this._other, this]
+    clearTimeout(original._textTimer)
+    clearTimeout(modified._textTimer)
+    if (this.isAligned && !isLate && !(original._isInStep && modified._isInStep)) {
+      this._textTimer = setTimeout(() => this._align(true), textTime)
+      return
+    }
     const spaces = this.isAligned
       ? alignSides(this._changes, original._layout!, modified._layout!)
       : { original: undefined, modified: undefined }
@@ -269,6 +293,7 @@ export class DiffEditor {
   private _unlink() {
     clearTimeout(this._timer)
     clearTimeout(this._openTimer)
+    clearTimeout(this._textTimer)
     this._other = undefined
     this._sentSpaces = undefined
     this._changes = []
@@ -279,6 +304,7 @@ export class DiffEditor {
   private _dispose() {
     clearTimeout(this._timer)
     clearTimeout(this._openTimer)
+    clearTimeout(this._textTimer)
     editors.splice(editors.indexOf(this), 1)
     this._other?._unlink()
     this._other = undefined
