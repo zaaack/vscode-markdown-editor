@@ -1,7 +1,7 @@
 import * as vscode from 'vscode'
 import * as NodePath from 'path'
 import { ChangeBars } from './change-bars'
-import { DiffEditor, isReadOnly } from './diff-pairs'
+import { DiffEditor, isReadOnly, showLine } from './diff-pairs'
 import { registerRelay } from './relay'
 import { ScrollSync, topLines } from './scroll-sync'
 import { maxStickyHeadings } from './sticky-scroll'
@@ -110,11 +110,10 @@ export function activate(context: vscode.ExtensionContext) {
     )
   )
 
-  const provider = new MarkdownEditorProvider(context)
   // For Sidemark, which runs it to show a comment: see "sidemark" in package.json
   context.subscriptions.push(
     vscode.commands.registerCommand('markdown-editor.revealLine', (uri: vscode.Uri, line: number) =>
-      provider.revealLine(uri, line)
+      showLine(uri, line - 1)
     )
   )
 
@@ -122,7 +121,7 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(
       MarkdownEditorProvider.viewType,
-      provider,
+      new MarkdownEditorProvider(context),
       {
         webviewOptions: {
           retainContextWhenHidden: true,
@@ -635,15 +634,7 @@ class EditorPanel {
 class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
   public static readonly viewType = 'markdown-editor.customEditor'
 
-  /** The open editors, by the uri of their file */
-  private readonly panels = new Map<string, vscode.WebviewPanel>()
-
   constructor(private readonly context: vscode.ExtensionContext) { }
-
-  /** Shows a line of the file, counted from 1, at the top of its editor. */
-  public revealLine(uri: vscode.Uri, line: number) {
-    this.panels.get(uri.toString())?.webview.postMessage({ command: 'show-line', line: line - 1 })
-  }
 
   /**
    * Called when user selects Markdown Editor via "Open With"
@@ -660,7 +651,6 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     const uri = document.uri
     webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview, uri)
     webviewPanel.title = NodePath.basename(uri.fsPath)
-    this.panels.set(uri.toString(), webviewPanel)
 
     const disposables: vscode.Disposable[] = []
     const scrollSync = new ScrollSync(webviewPanel, uri, disposables)
@@ -866,7 +856,6 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
 
     // Clean up resources
     webviewPanel.onDidDispose(() => {
-      if (this.panels.get(uri.toString()) === webviewPanel) this.panels.delete(uri.toString())
       disposables.forEach((d) => d.dispose())
     })
   }

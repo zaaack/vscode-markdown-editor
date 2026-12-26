@@ -181,7 +181,7 @@ function startExtension({
   const onDidChangeActiveColorTheme = createEvent()
   const onDidCloseTextDocument = createEvent()
   const onDidChangeConfiguration = createEvent()
-  /** Commands of VS Code that were called, with their arguments */
+  /** Commands run by the extension, with their arguments */
   const executed = []
   /** Messages shown to the user */
   const infos = []
@@ -254,9 +254,12 @@ function startExtension({
         return event()
       },
       /** Set `host.onCommand` to do what a command of VS Code does, and give its result */
-      executeCommand: async (...args) => {
-        executed.push(args)
-        return host.onCommand?.(...args)
+      executeCommand: async (name, ...args) => {
+        executed.push([name, ...args])
+        if (commands[name]) return commands[name](...args)
+        // Sidemark is not installed
+        if (name.startsWith('mrsf.')) throw new Error(`command '${name}' not found`)
+        return host.onCommand?.(name, ...args)
       },
     },
     window: {

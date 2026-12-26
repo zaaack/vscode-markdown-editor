@@ -10,6 +10,7 @@ import { emptyLinesOf } from './empty-changes'
 import { Change, diffLines, linesOf, rangesOf, Side, translateLine } from './line-diff'
 import { placeOf } from './relay'
 import { ScrollSync, topLines } from './scroll-sync'
+import { tellSidemark } from './sidemark'
 import { diffWords } from './word-diff'
 
 /** After an edit, for the side that changed to be measured again */
@@ -37,9 +38,32 @@ export function isReadOnly({ scheme }: vscode.Uri): boolean {
 }
 
 let pairTimer: NodeJS.Timeout | undefined
-const updatePairs = () => {
+function updatePairs() {
   DiffEditor.pair([...editors])
+  followShownDiff()
   DiffEditor.onPair()
+}
+
+/** The newer versions of the diffs that are on the screen */
+let shownDiffs: DiffEditor[] = []
+let activeDiff: DiffEditor | undefined
+
+function followShownDiff() {
+  const previous = shownDiffs
+  shownDiffs = editors.filter((editor) => editor.isShownDiff)
+  // VS Code may tell that none is active: the one that just appeared, or the last one that was
+  activeDiff = shownDiffs.find((editor) => editor.isFocused) ||
+    [...shownDiffs].reverse().find((editor) => !previous.includes(editor)) ||
+    shownDiffs.find((editor) => editor === activeDiff) || shownDiffs[shownDiffs.length - 1]
+  tellSidemark(activeDiff?.uri)
+}
+
+/** Shows a line of the file, counted from 0, at the top of its editor. */
+export function showLine(uri: vscode.Uri, line: number) {
+  // The last one first: the file may be open in a tab and in a diff
+  const open = editors.filter((editor) => editor.uri.toString() === uri.toString()).reverse()
+  const shown = open.find((editor) => editor.isShownAlone) || open.find((editor) => editor.isActive) || open[0]
+  shown?.showLine(line)
 }
 
 export class DiffEditor {
@@ -123,6 +147,25 @@ export class DiffEditor {
   /** In a diff, VS Code may tell that neither of the two sides is active. */
   get isActive(): boolean {
     return this._panel.active || (!!this._other && this._panel.visible)
+  }
+
+  get uri(): vscode.Uri {
+    return this._document.uri
+  }
+
+  /** Active in a tab of its own. */
+  get isShownAlone(): boolean {
+    return this._panel.active && !this._other
+  }
+
+  /** Whether it is the newer version of a diff that is on the screen. */
+  get isShownDiff(): boolean {
+    return !!this._other && this._side === 'modified' && this._panel.visible
+  }
+
+  /** Whether VS Code tells that one of the two sides is active. */
+  get isFocused(): boolean {
+    return this._panel.active || !!this._other?._panel.active
   }
 
   get isInDiff(): boolean {
@@ -295,13 +338,20 @@ export class DiffEditor {
     if (!this.isAligned) this._scrollOther(line)
   }
 
-  private _scrollOther(line: number, below?: number) {
+  /** Moves to `line`, with the other side of the diff. */
+  showLine(line: number) {
+    this._panel.webview.postMessage({ command: 'show-line', line })
+    // When the sides are aligned, the webview moves the other one itself, to the same height
+    if (!this.isAligned) this._scrollOther(line, undefined, {})
+  }
+
+  private _scrollOther(line: number, below?: number, place: { above?: number } | undefined = this.place) {
     if (!this._other || !Number.isFinite(line)) return
     this._other._panel.webview.postMessage({
       command: 'show-line',
       line: translateLine(line, this._changes, this._side),
       below,
-      ...this.place,
+      ...place,
     })
   }
 

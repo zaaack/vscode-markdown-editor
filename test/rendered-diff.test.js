@@ -272,6 +272,106 @@ describe('extension', () => {
   })
 })
 
+describe('sidebar of Sidemark', () => {
+  const { contributes, sidemark } = require('../package.json')
+  const { viewType } = contributes.customEditors[0]
+  const [{ revealCommand }] = sidemark.markdownEditors
+  const command = 'mrsf.setActiveDocument'
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
+  const start = () => {
+    const host = startExtension()
+    host.commands[command] = () => {}
+    return host
+  }
+  const openDiff = async (host, path = note) => [
+    await host.openSide(gitFile(path, 'HEAD'), 'a\nb'),
+    await host.openSide(file(path), 'a\nX\nb\nc'),
+  ]
+  const told = async (host) => {
+    await settle()
+    return host.executed.splice(0).map(([name, uri, type]) => {
+      assert.equal(name, command)
+      assert.equal(type, uri && viewType)
+      return uri?.toString()
+    })
+  }
+  const setState = (panels, state) => panels.forEach((panel) => {
+    Object.assign(panel, state)
+    panel.onDidChangeViewState.fire({ webviewPanel: panel })
+  })
+  const url = (path = note) => file(path).toString()
+
+  test('it is told which file the diff shows, once, then that there is none', async () => {
+    const host = start()
+    await host.open.openWith('/project/other.md')
+    assert.deepEqual(await told(host), [], 'nothing without a diff')
+    const panels = await openDiff(host)
+    assert.deepEqual(await told(host), [url()])
+    setState(panels, { visible: false })
+    assert.deepEqual(await told(host), [undefined])
+    setState(panels, { visible: true })
+    assert.deepEqual(await told(host), [url()])
+    panels.forEach((panel) => panel.dispose())
+    assert.deepEqual(await told(host), [undefined])
+  })
+
+  test('two diffs side by side: the active one, even when the focus leaves it', async () => {
+    const host = start()
+    const [first, second] = [await openDiff(host), await openDiff(host, '/project/other.md')]
+    assert.deepEqual(await told(host), [url(), url('/project/other.md')])
+    setState([first[0]], { active: true })
+    assert.deepEqual(await told(host), [url()])
+    setState([first[0]], { active: false })
+    assert.deepEqual(await told(host), [])
+    setState([second[1]], { active: true })
+    assert.deepEqual(await told(host), [url('/project/other.md')])
+    setState([second[1]], { active: false })
+    setState(first, { visible: false })
+    await settle()
+    setState(first, { visible: true })
+    assert.deepEqual(await told(host), [url()], 'the one that comes back')
+  })
+
+  test('nothing happens without Sidemark', async () => {
+    const host = startExtension()
+    const panels = await openDiff(host)
+    await settle()
+    assert.equal(host.executed.length, 1)
+    setState(panels, { visible: false })
+    await settle()
+  })
+
+  const sent = ({ posted }) => posted.filter((m) => m.command === 'show-line')
+  test('a selected comment is shown in both sides', async () => {
+    const host = start()
+    const [original, modified] = await openDiff(host)
+    host.commands[revealCommand](file(note), 4)
+    assert.deepEqual([original, modified].map(sent), [
+      [{ command: 'show-line', line: 2 }], [{ command: 'show-line', line: 3 }],
+    ])
+    for (const panel of [original, modified]) {
+      await panel.send({ command: 'diff-layout', layout: { tops: [], end: 0 } })
+      panel.posted.length = 0
+    }
+    host.commands[revealCommand](file(note), 4)
+    assert.deepEqual([original, modified].map(sent), [
+      [], [{ command: 'show-line', line: 3 }],
+    ], 'the webview moves the original itself')
+  })
+
+  test('the file is also open in its own tab: the comment is shown where the user is', async () => {
+    const host = start()
+    const tab = await host.open.openWith(note)
+    setState([tab], { active: false, visible: false })
+    const [, modified] = await openDiff(host)
+    host.commands[revealCommand](file(note), 1)
+    assert.deepEqual([tab, modified].map((panel) => sent(panel).length), [0, 1])
+    setState([tab], { active: true, visible: true })
+    host.commands[revealCommand](file(note), 1)
+    assert.deepEqual([tab, modified].map((panel) => sent(panel).length), [1, 1])
+  })
+})
+
 describe('webview', options, () => {
   const text = lines(
     '# Title', '', 'First words', '', '- one', '- two', '  - inside', '', '<!-- hidden -->', '',
