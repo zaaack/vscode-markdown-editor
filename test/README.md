@@ -43,3 +43,28 @@ To choose the value, count 1.5 GB of free memory for each browser, and keep some
 The limit is for the whole computer, not for one command: tests started from another terminal or another copy of the project count too. If the tests seem stuck, they may be waiting for these to end. The wait does not count in the time limit of the tests.
 
 Each running browser has a `markdown-editor-tests-<number>.lock` file in the temporary folder, with the number of the process that uses it. The file of a process that was killed is ignored, so there is no need to delete it.
+
+## Failures on a busy computer
+
+> [!WARNING]
+> When the computer is overloaded or short of memory, some tests can fail although nothing is broken.
+
+These failures look like this:
+
+- `Timeout ... exceeded`, or a test reported as `cancelled`
+- a test that measures a time, such as those of `typing-pace.test.js`
+- other tests fail the next time
+
+Before looking for a bug, close the programs that you do not need, such as other VS Code windows, and run the file that failed alone:
+
+```sh
+node --test test/load-text.test.js
+```
+
+If it passes, run everything again with less at the same time:
+
+```sh
+TEST_BROWSERS=1 node --test --test-concurrency=2 "test/*.test.js"
+```
+
+A test that still fails when its file runs alone is a real failure.
