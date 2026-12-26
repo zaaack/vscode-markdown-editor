@@ -2,6 +2,7 @@
  * Corrects the markdown that Vditor's converter (Lute) writes. The links lead to the bugs
  * reported to Lute and Vditor: once one is fixed there, its correction can go.
  */
+import { keepEmptyLines } from '../../src/empty-lines'
 import { readContents, readHtml } from './block-texts'
 import { type Conversion, convertChanged, type Converted, convertNext, cutBlocks } from './convert-changed'
 import { removeInlineHtml, renderInlineHtml, withoutState } from './inline-html'
@@ -652,6 +653,7 @@ export function readStyle(markdown: string) {
 }
 
 export const converterOf = (mode: string) => mode === 'ir' ? 'Md2VditorIRDOM' : 'Md2VditorDOM'
+const saverOf = (mode: string) => mode === 'ir' ? 'VditorIRDOM2Md' : 'VditorDOM2Md'
 
 /**
  * The blocks that the editor shows for `markdown`, without what is drawn in them. `html`: what Lute
@@ -726,6 +728,12 @@ export function giveMarkdown(markdown?: string) {
 }
 
 /**
+ * To call when the editor contains `markdown`, before anything changes there: Lute does not keep its
+ * empty lines, see empty-lines.ts. `html` is the content of the editor.
+ */
+export let setOrigin: (markdown: string, html: string) => void
+
+/**
  * Does a part of what the first change would have to wait for, and returns whether there is more to
  * do. `table` is the one where the caret is.
  */
@@ -749,6 +757,13 @@ export function fixMarkdown() {
   let converted: (Converted & { name: string; source: string }) | undefined
   /** The first conversion, when it is done beforehand */
   let preparing: (Conversion & { name: string; source: string; quotes: boolean }) | undefined
+  /** The text that the changes are made in */
+  let origin: { name: string; markdown: string; html: string; fix?: (markdown: string) => string } | undefined
+  setOrigin = (markdown, html) => {
+    last = undefined
+    const { currentMode } = vditor.vditor
+    origin = currentMode === 'sv' ? undefined : { name: saverOf(currentMode), markdown, html }
+  }
   /** While a part of the text is converted: mayNestQuotes() of all of it */
   let hasQuotes: boolean | undefined
   // For the preview: by default a simple line break is rendered as a hard one
@@ -821,8 +836,11 @@ export function fixMarkdown() {
   /** The blocks of a mode, and all that their markdown depends on */
   const readEditor = (name: string) => {
     const { element } = name === 'VditorIRDOM2Md' ? vditor.vditor.ir : vditor.vditor.wysiwyg
-    const blocks = { htmls: readHtml(element), contents: readContents(element) }
-    const html = blocks.htmls.join('')
+    const all = { htmls: readHtml(element), contents: readContents(element) }
+    const html = all.htmls.join('')
+    // Without the buttons for the tables, which come and go
+    const hasContent = (_: string, i: number) => all.contents[i] !== ''
+    const blocks = { htmls: all.htmls.filter(hasContent), contents: all.contents.filter(hasContent) }
     const quotes = mayNestQuotes(html)
     const source = JSON.stringify([quotes, hardBreak, looseDefinitions, looseFootnotes, style, [...style.autolinks]])
     return { name, blocks, html, quotes, source }
@@ -837,6 +855,19 @@ export function fixMarkdown() {
     } finally {
       hasQuotes = undefined
     }
+  }
+  /** Compares the text with `written`, what Lute gives for it. Uses the blocks that are already converted. */
+  const readOrigin = (from?: Converted, written?: string) => {
+    const { name, html, markdown } = origin
+    const convert = convertPart[name]
+    if (from && written === undefined) {
+      const template = document.createElement('template')
+      template.innerHTML = html
+      const blocks = { htmls: readHtml(template.content), contents: readContents(template.content) }
+      written = convertSome(mayNestQuotes(html), () => convertChanged(from, blocks, convert))
+    }
+    written ??= convertSome(undefined, () => convert(html))
+    origin.fix = (written !== undefined && keepEmptyLines(markdown, written)) || ((text) => text)
   }
   const wrapSave = (name: string, isIr: boolean) => {
     wrap([name], (html, convert) => {
@@ -867,6 +898,9 @@ export function fixMarkdown() {
       const isWhole = editor.html === html
       const isKnown = (from?: { name: string; source: string }) => isWhole && from?.name === name && from.source === source
       if (isKnown(preparing)) while (preparing) prepareSave()
+      const isOrigin = origin?.name === name && origin.html === html
+      // At the first change, all is only converted once, before or after it
+      if (isWhole && origin?.name === name && !origin.fix && isKnown(converted)) readOrigin(converted)
       let markdown = isKnown(converted) ? convertSome(quotes, () => convertChanged(converted, blocks, convert)) : undefined
       if (markdown === undefined) {
         const start = performance.now()
@@ -877,6 +911,10 @@ export function fixMarkdown() {
         converted = { ...blocks, markdown, name, source }
         preparing = undefined
       }
+      if (origin?.name === name && (isWhole || isOrigin)) {
+        if (!origin.fix) readOrigin(isKnown(converted) ? converted : undefined, isOrigin ? markdown : undefined)
+        markdown = origin.fix(markdown)
+      }
       last = { name, html, markdown }
       return markdown
     })
@@ -884,12 +922,15 @@ export function fixMarkdown() {
   wrapSave('VditorIRDOM2Md', true)
   wrapSave('VditorDOM2Md', false)
 
+  /** `converted` was just done beforehand */
+  let isPrepared = false
   const prepareSave = () => {
     const { name, source, quotes } = preparing
     const result = convertSome(quotes, () => ({ all: convertNext(preparing, convertPart[name]) }))
     if (result && !result.all) return
     if (result) converted = { ...result.all, name, source }
     preparing = undefined
+    isPrepared = !!result
   }
   let prepared: { table: Element; steps: Generator<void> } | undefined
   let checked: Element | undefined
@@ -904,9 +945,15 @@ export function fixMarkdown() {
     const isTableReady = !prepared || convertSome(undefined, () => prepared.steps.next())?.done !== false
     last = kept
     if (!isTableReady) return true
-    if (preparing) prepareSave()
-    else {
-      const name = isIr ? 'VditorIRDOM2Md' : 'VditorDOM2Md'
+    if (preparing) {
+      prepareSave()
+      return !!preparing || isPrepared
+    }
+    if (isPrepared) {
+      isPrepared = false
+      if (origin?.name === converted.name && !origin.fix) readOrigin(converted)
+    } else {
+      const name = saverOf(currentMode)
       if (checked === element) return false
       // Once: what is typed later is converted as it is typed
       checked = element

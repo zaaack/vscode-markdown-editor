@@ -5,7 +5,7 @@ const { describe, test } = require('node:test')
 const { inEditor, options } = require('./helpers/in-editor')
 
 const range = (count, write) => Array.from({ length: count }, (_, i) => write(i)).join('\n')
-/** Something of everything, with what depends on the blocks around */
+/** Something of everything, with what depends on the blocks around. The empty lines are those of Lute, see empty-lines.test.js. */
 const section = (i) => `
 ## Section ${i}
 
@@ -13,11 +13,13 @@ Text ${i} with **bold**, \`code\`, [a link](http://a.b/${i}) and <b>html</b>,
 on two lines.
 
 - item ${i}
+
 - [ ] task ${i}
 
   > quote ${i} in an item
   >
   > > nested ${i}
+
 - last ${i}
 
 1. first ${i}
@@ -49,7 +51,8 @@ hidden ${i}
 
 End ${i}.
 `
-const longText = `start\n${range(60, section)}`
+const sections = (count) => `start\n${Array.from({ length: count }, (_, i) => section(i)).join('')}`
+const longText = sections(60)
 const methods = { ir: 'VditorIRDOM2Md', wysiwyg: 'VditorDOM2Md' }
 
 /** Runs in the page first: notes how much is converted, and how long each part is. */
@@ -141,6 +144,17 @@ describe('long text', { ...options, concurrency: 4 }, () => {
     assert.equal(saved, expected)
   })
 
+  // Vditor adds them at the end of the editor, and what is there cannot be told from the start
+  inBothModes('the buttons for the tables are not a part of the text', `same\n\n${longText}\nsame\n`, async (editor, mode) => {
+    const { page } = editor
+    await page.waitForFunction(() => !document.querySelector('.vmd-loading'))
+    await page.locator('.vditor-reset:visible h2').first().click()
+    await waitForPrepared(editor, 'converted')
+    const { longest } = await countConverted(editor)
+    const { length } = await page.evaluate((mode) => window.vditor.vditor[mode].element.innerHTML, mode)
+    assert.ok(longest < length / 3, `${longest} of ${length}`)
+  })
+
   // Vditor asks for the text a while after it is created
   inBothModes('also when Vditor has converted the beginning before the rest was there', longText, async (editor, mode) => {
     const { page } = editor
@@ -197,7 +211,7 @@ describe('long text', { ...options, concurrency: 4 }, () => {
     'the last block': ['End 11.', 'Enter', 'a', 'Enter', 'Enter', 'b'],
   }
   for (const [name, [text, ...keys]] of Object.entries(changes)) {
-    inBothModes(`the same as when all is converted: ${name}`, `start\n${range(12, section)}`, async (editor, mode) => {
+    inBothModes(`the same as when all is converted: ${name}`, sections(12), async (editor, mode) => {
       await editor.placeCaretAfter(text)
       for (const key of keys) {
         await editor.page.keyboard.press(key)

@@ -759,6 +759,8 @@ describe('blocks whose source is shown', options, () => {
       await modified.page.keyboard.press('Enter')
       await modified.editor.type('new')
       await click(modified, 'inside')
+      // The other side only knows where the block is once the text is sent
+      await modified.editor.lastEdit()
       await settle()
       assert.deepEqual([await openOf(original), await openOf(modified)], [['inside'], ['inside']])
     }, { mode }))

@@ -1,5 +1,5 @@
 /**
- * The text of the file that is open. Vditor reformats it a little (blank lines, `~~~`...) when it
+ * The text of the file that is open. Vditor reformats it a little (tables, `~~~`...) when it
  * loads it or changes of mode, but the file only changes with the first edit: until then, the
  * line numbers of the blocks are those of the text that was loaded.
  *
@@ -8,7 +8,7 @@
  */
 
 import { readContents } from './block-texts'
-import { endLoading, giveMarkdown, setMarkdown } from './fix-markdown'
+import { endLoading, giveMarkdown, setMarkdown, setOrigin } from './fix-markdown'
 import { isDrawn } from './match-blocks'
 import { listenToModes } from './modes'
 import { setConversionTime } from './pace'
@@ -84,12 +84,18 @@ function skipConversion() {
   }, options.undoDelay)
 }
 
+/** The content of the editor, except for the source */
+function readEditor(): string {
+  const { currentMode, [currentMode]: { element } } = vditor.vditor
+  return currentMode === 'sv' ? '' : element.innerHTML
+}
+
 /** To call once `markdown` is in the editor, before anything else changes there. */
 function setLoaded(markdown: string) {
-  const { currentMode, [currentMode]: { element } } = vditor.vditor
-  const isSource = currentMode === 'sv'
-  const read = { markdown, mode: currentMode, html: isSource ? '' : element.innerHTML, content: isSource ? readContent() : undefined }
+  const { currentMode } = vditor.vditor
+  const read = { markdown, mode: currentMode, html: readEditor(), content: currentMode === 'sv' ? readContent() : undefined }
   loaded = read
+  setOrigin(markdown, read.html)
   isTyped = false
   setKnown(markdown)
   skipConversion()
@@ -170,10 +176,13 @@ export function keepLoadedBetweenModes() {
   listenToModes(() => {
     const isSame = isAsLoaded()
     // As when the file is opened in the other mode
-    if (isSame) giveMarkdown(loaded.markdown)
+    const markdown = isSame ? loaded.markdown : vditor.getValue()
+    giveMarkdown(markdown)
     return (isChanged) => {
       giveMarkdown()
-      if (isSame && isChanged) setLoaded(loaded.markdown)
+      if (!isChanged) return
+      if (isSame) setLoaded(markdown)
+      else setOrigin(markdown, readEditor())
     }
   })
   touches.disconnect()

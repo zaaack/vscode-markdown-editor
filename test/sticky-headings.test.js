@@ -72,7 +72,7 @@ describe('sticky headings', options, () => {
       await goInto(editor, name === 'Part A' ? 'Part' : name)
       assert.deepEqual(await shownIn(editor), shown, name)
     }
-    assert.equal(await editor.markdown(), markdown.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n')
+    assert.equal(await editor.markdown(), markdown)
   }))
 
   test('no more than the setting', inBoth(async (editor) => {

@@ -9,7 +9,8 @@ const separatorCell = /^:?-+:?$/
 /** An escaped `|` is a part of the text, even in code. */
 const splitCells = (line: string) => line.split(/(?<!\\)\|/)
 
-function isSeparator(line: string): boolean {
+/** Whether `line` could be the one under the titles of a table */
+export function isSeparator(line: string): boolean {
   const cells = splitCells(line.replace(/^[ >]+/, ''))
   if (cells.length < 2) return false
   return cells.every((cell, i) => {

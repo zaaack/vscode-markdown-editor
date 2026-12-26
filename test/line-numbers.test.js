@@ -81,13 +81,12 @@ describe('line numbers of the blocks', options, () => {
     assert.deepEqual(await linesOf(editor), [1, 3, 5, 7, 9, 11, 12, 14, 16, 18])
   }))
 
-  test('count the blank lines that the editor does not keep', inBoth('a\n\n\n\n\nb\n', async (editor) => {
+  test('count the blank lines that the editor does not show', inBoth('a\n\n\n\n\nb\n', async (editor) => {
     assert.deepEqual(await linesOf(editor), [1, 6])
-    // The file is then saved without them
     await editor.placeCaretAfter('b')
     await editor.type('c')
-    assert.equal(await editor.lastEdit(), 'a\n\nbc\n')
-    assert.deepEqual(await linesOf(editor), [1, 3])
+    assert.equal(await editor.lastEdit(), 'a\n\n\n\n\nbc\n')
+    assert.deepEqual(await linesOf(editor), [1, 6])
   }))
 
   test('are next to their text, also after scrolling', inBoth(long, async (editor, mode) => {

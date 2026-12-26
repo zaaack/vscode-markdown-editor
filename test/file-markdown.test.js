@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { inEditor, options } = require('./helpers/in-editor')
 
-/** Vditor writes the bullets, the empty lines and the table in another way. */
+/** Vditor writes the table in another way, and would also write other empty lines: see empty-lines.test.js. */
 const text = [
   '# title', '', '', '* one **bold**', '* two `code`', '', '', '', 'middle $a^2$ and \\*stars\\*', '',
   '|a|b|', '|-|-|', '|c|d|', '', '<details>', '<summary>section</summary>', '', 'inside', '', '</details>', '',
@@ -89,19 +89,23 @@ describe('text of the file', options, () => {
   inBothModes('the numbers follow a change that is not typed', async (editor) => {
     const { page } = editor
     await waitForNumber(page, 'middle', 9)
-    // Only the text that Vditor writes has one empty line there
-    await editor.placeCaretAfter('last')
-    await page.evaluate(() => window.vditor.insertValue(' more'))
-    await waitForNumber(page, 'middle', 6)
-    assert.match(await editor.lastEdit(), /\nlast more\n$/)
+    await editor.placeCaretAfter('one')
+    await page.evaluate(() => {
+      const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+      element.querySelector('li').before(Object.assign(document.createElement('li'), { innerHTML: '<p>new</p>' }))
+      window.vditor.insertValue(' more')
+    })
+    await waitForNumber(page, 'middle', 10)
+    assert.match(await editor.lastEdit(), /\n\* new\n\* one more \*\*bold/)
   })
 
   inBothModes('the numbers follow what is typed', async (editor) => {
     const { page } = editor
     await waitForNumber(page, 'middle', 9)
-    await editor.placeCaretAfter('last')
+    await editor.placeCaretAfter('one')
+    await page.keyboard.press('Enter')
     await editor.type('Z')
-    await waitForNumber(page, 'middle', 6)
+    await waitForNumber(page, 'middle', 10)
   })
 
   inBothModes('a change of mode is not an edit', async ({ page, commands, switchTo }) => {
