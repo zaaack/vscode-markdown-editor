@@ -103,6 +103,21 @@ describe('diagrams', options, () => {
     assert.ok(Math.max(...places) - Math.min(...places) <= 1, String(places))
   }, { beforeLoad: keepUsing })
 
+  inBothModes('what is on the screen stays there when one is closed above', long, async ({ page }) => {
+    await waitForDrawn(page, [true, true, true])
+    await page.locator('.vditor-reset:visible .language-mermaid svg').first().click()
+    const height = () => page.evaluate(() => window.vditor.vditor[window.vditor.vditor.currentMode].element.scrollHeight)
+    const opened = await height()
+    await scrollTo(page, 'two 20')
+    await page.waitForTimeout(300)
+    await watchPlace(page, 'two 20')
+    await page.getByText('two 22', { exact: true }).click()
+    await page.waitForTimeout(500)
+    assert.notEqual(await height(), opened, 'the diagram is closed')
+    const places = await page.evaluate(() => [...window.places])
+    assert.ok(Math.max(...places) - Math.min(...places) <= 1, String(places))
+  })
+
   inBothModes('the scroll position is restored once those above are drawn', long, async ({ page }) => {
     const text = 'two 10'
     await waitForDrawn(page, [true, true, true])

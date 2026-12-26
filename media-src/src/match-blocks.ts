@@ -257,17 +257,24 @@ export function isDrawn(node: Node): boolean {
   return !!element?.closest(drawnSelector)
 }
 
+/** Whether a long text is being added under what is matched */
+let isAdding = false
+export const setAdding = (value: boolean) => (isAdding = value)
+/** Whether nothing changed in what was matched before */
+export const isApart = ({ target, addedNodes, removedNodes }: MutationRecord): boolean =>
+  isDrawn(target) || (isAdding && !removedNodes.length && !!addedNodes.length && target instanceof Element && target.matches('.vditor-reset'))
+
 /** The last blocks of each editor: several parts ask for the same ones */
 const found = new WeakMap<HTMLElement, { markdown: string; matches: BlockMatch[]; changes: MutationObserver }>()
 
 export function matchBlocks(markdown: string, root: HTMLElement): BlockMatch[] {
   const last = found.get(root)
-  const isSame = last?.markdown === markdown && last.changes.takeRecords().every(({ target }) => isDrawn(target))
+  const isSame = last?.markdown === markdown && last.changes.takeRecords().every(isApart)
   if (isSame) return last.matches.map((match) => ({ ...match }))
   last?.changes.disconnect()
   const matches = findMatches(markdown, root)
   const changes = new MutationObserver((records) => {
-    if (records.every(({ target }) => isDrawn(target))) return
+    if (records.every(isApart)) return
     changes.disconnect()
     found.delete(root)
   })

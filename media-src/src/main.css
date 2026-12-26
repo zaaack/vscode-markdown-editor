@@ -149,15 +149,12 @@ body.vmd-in-diff .vmd-outline-close {
   font-size: 0;
   line-height: 0;
 }
-/* Prevent the browser's native scroll-anchoring from autonomously shifting scrollTop
-   as async content above the viewport (mermaid diagrams, images, lazily-sized
-   elements) finishes rendering/loading. That happens independently of any of our own
-   JS and previously caused the reading position to visibly jump around on its own
-   while a large document's content was still settling. Our own restore logic already
-   handles reapplying a saved position across those same layout shifts explicitly. */
+/* The browser keeps what is on the screen at its place when something changes above: a
+   diagram that is drawn or closed, an image, the spaces of a diff... See keep-place.ts for
+   when one types. */
 .vditor-ir .vditor-reset,
 .vditor-wysiwyg .vditor-reset {
-  overflow-anchor: none;
+  overflow-anchor: auto;
 }
 /* Same for the preview, which follows the source: see split-scroll.ts */
 .vditor-preview {

@@ -140,6 +140,10 @@ function start(): () => void {
   /** Whether the headings may not be where they were: scrolling does not move them in the text */
   let isMoved = true
 
+  let paddingTimer = 0
+  let setPadding: (() => void) | undefined
+  for (const name of ['keydown', 'beforeinput', 'click']) document.addEventListener(name, () => setPadding?.(), true)
+
   const draw = () => {
     frame = 0
     const view = editors.find((element) => element.getClientRects().length)
@@ -159,7 +163,16 @@ function start(): () => void {
     // The caret and the search results are not brought behind the headings
     const above = heightAbove(shown, headings, shown.scrollTop + height - lineAbove)
     const padding = Math.max(height, above) + 'px'
-    if (shown.style.scrollPaddingTop !== padding) shown.style.scrollPaddingTop = padding
+    if (shown.style.scrollPaddingTop !== padding) {
+      clearTimeout(paddingTimer)
+      const view = shown
+      setPadding = () => {
+        clearTimeout(paddingTimer)
+        setPadding = undefined
+        view.style.scrollPaddingTop = padding
+      }
+      paddingTimer = window.setTimeout(() => setPadding?.(), 200)
+    }
     if (!rows.length) return
 
     list.style.height = height + 'px'

@@ -604,15 +604,24 @@ export function readStyle(markdown: string) {
   findStyle(markdown)
 }
 
-const converterOf = (mode: string) => mode === 'ir' ? 'Md2VditorIRDOM' : 'Md2VditorDOM'
+export const converterOf = (mode: string) => mode === 'ir' ? 'Md2VditorIRDOM' : 'Md2VditorDOM'
 
-/** The blocks that the editor shows for `markdown`, without what is drawn in them. */
-export function toNodes(markdown: string): Node[] {
+/**
+ * The blocks that the editor shows for `markdown`, without what is drawn in them. `html`: what Lute
+ * gives for it, when it was already converted.
+ */
+export function toNodes(markdown: string, html?: string): Node[] {
   const { currentMode, lute } = vditor.vditor
   const template = document.createElement('template')
+  convertedApart = html
   template.innerHTML = lute[converterOf(currentMode)](markdown)
   return [...template.content.childNodes]
 }
+
+/** What Lute gives for the text that is being converted, when it is known */
+let convertedApart: string | undefined
+/** What Lute gives, before anything is fixed */
+export let convertOnly: (name: string, markdown: string) => string
 
 /**
  * Has Vditor draw what is in these blocks: colors of the code, formulas, diagrams... It does it in
@@ -706,7 +715,14 @@ export function fixMarkdown() {
       )
     )
 
+  const converters: Record<string, (text: string) => string> = {}
+  convertOnly = (name, markdown) => converters[name](markdown)
+  for (const name of ['Md2VditorIRDOM', 'Md2VditorDOM']) converters[name] = lute[name].bind(lute)
   wrap(['Md2VditorIRDOM', 'Md2VditorDOM'], (markdown, convert) => {
+    const html = convertedApart
+    // Only once, even if something fails: never in place of what is typed later
+    convertedApart = undefined
+    if (html !== undefined) convert = () => html
     last = undefined
     // The first hard break may be pasted, or typed in sv mode
     hardBreak = hardBreak || findHardBreak(markdown)

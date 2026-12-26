@@ -29,7 +29,9 @@ import {
 import { fixUndo } from './fix-undo'
 import { fixFormatSpaces } from './fix-format-spaces'
 import { initAlerts } from './alerts'
-import { afterBeginning, endBeginning, isLoading, loadRest, showBeginning, stopLoading } from './load-text'
+import {
+  afterBeginning, endBeginning, isLoading, loadRest, prepareLoading, showBeginning, stopLoading,
+} from './load-text'
 import { editInlineHtml } from './inline-html'
 import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
@@ -43,6 +45,8 @@ import {
 } from './diff-marks'
 import { initDiffView } from './diff-view'
 import { showCaretInMarks } from './hidden-marks'
+import { shareWheel } from './shared-wheel'
+import { keepPlace } from './keep-place'
 import { isDrawingAbove, queueDiagrams } from './diagrams'
 import { catchUp, followOther, isDirect, leadsOther, scrollOther, isAligned } from './diff-spaces'
 import './main.css'
@@ -82,6 +86,7 @@ const vmdRestoreState: { activeCancel: (() => void) | null; lastApplied: number 
 function trackScrollPosition() {
   if ((window as any).__vmdScrollTracked) return
   ;(window as any).__vmdScrollTracked = true
+  shareWheel()
 
   document.addEventListener(
     'scroll',
@@ -149,6 +154,7 @@ function restoreScrollPosition(scrollTop: number) {
     if (done) return
     done = true
     clearInterval(pollTimer)
+    el.style.overflowAnchor = ''
     if (vmdRestoreState.activeCancel === cancel) {
       vmdRestoreState.activeCancel = null
       vmdRestoreState.lastApplied = null
@@ -159,6 +165,8 @@ function restoreScrollPosition(scrollTop: number) {
   // Register with the coordinator BEFORE the first apply(), so trackScrollPosition
   // never observes a scroll position we just set without also seeing activeCancel.
   vmdRestoreState.activeCancel = cancel
+  // The browser would keep what is on the screen at its place, and it is not the right one yet
+  el.style.overflowAnchor = 'none'
   apply()
 
   const pollTimer = setInterval(() => {
@@ -333,6 +341,7 @@ function initVditor(msg) {
   // After the merge, to take precedence over the theme in the stored options
   initContentTheme(defaultOptions, msg.theme)
   loadContentTheme(defaultOptions.preview.theme.current)
+  prepareLoading(msg.content, !msg.scrollTop && !msg.line)
   forgetMode()
   forgetOutline()
   if (window.vditor) {
@@ -349,6 +358,7 @@ function initVditor(msg) {
     }
     initLineNumbers(showLineNumbers, getShownMarkdown)
     initStickyHeadings(stickyHeadings)
+    for (const mode of ['ir', 'wysiwyg'] as const) keepPlace((vditor.vditor as any)[mode].element)
     initDiffMarks(getShownMarkdown)
     showTableWrap()
     trackScrollPosition()

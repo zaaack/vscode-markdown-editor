@@ -257,13 +257,18 @@ function drawNext() {
 /** Whether what is on the screen will still move. */
 export const isDrawingAbove = () => waiting.some((diagram) => distanceOf(diagram) < below)
 
-/** Lets the browser answer the user before each one. */
+let soon = 0
+/** Lets the browser answer the user before each one. The distances are measured ten times a second at most. */
 function drawSoon() {
-  clearTimeout(timer)
-  cancelIdleCallback(idle)
   if (!waiting.length) return
-  if (waiting.some((diagram) => distanceOf(diagram) === 0) || isPlacing()) timer = window.setTimeout(drawNext)
-  else idle = requestIdleCallback(drawNext, { timeout: 2000 })
+  soon ||= window.setTimeout(() => {
+    soon = 0
+    clearTimeout(timer)
+    cancelIdleCallback(idle)
+    if (!waiting.length) return
+    if (waiting.some((diagram) => distanceOf(diagram) === 0) || isPlacing()) timer = window.setTimeout(drawNext)
+    else idle = requestIdleCallback(drawNext, { timeout: 2000 })
+  }, 100)
 }
 
 /**

@@ -12,7 +12,7 @@ import { drawnWords, FoundWords, findWords, readWords, Word } from './diff-words
 import { follow, track, Tracked } from './find-again'
 import { foldedTitleIn, foldedTitleOf, foldSection, listenToFolds, listSections } from './html-sections'
 import { isLoading } from './load-text'
-import { BlockMatch, isDrawn, matchBlocks, matchRawBlocks } from './match-blocks'
+import { BlockMatch, isApart, isDrawn, matchBlocks, matchRawBlocks } from './match-blocks'
 import {
   closeOthers, closeSourcesLeftOpen, isBeingEdited, isInline, listSourceBlocks, openAttributes, openBlockOf, openOnly,
   sourceTextOf,
@@ -605,7 +605,9 @@ export function initDiffMarks(getMarkdown: () => string) {
     drawLater()
   }
 
-  const onMutation = (records: MutationRecord[]) => {
+  const onMutation = (all: MutationRecord[]) => {
+    const records = isLoading() ? all.filter((record) => !isApart(record)) : all
+    if (!records.length) return
     // The buttons of the tables are in the page, but not in the text
     const isButtons = (node: Node) => node instanceof Element && !!node.closest(tableButtons)
     const isText = ({ target, addedNodes }: MutationRecord) =>

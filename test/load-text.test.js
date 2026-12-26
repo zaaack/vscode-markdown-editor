@@ -14,8 +14,11 @@ const longText = start + Array.from({ length: 900 }, (_, i) =>
 
 const loading = 'body[data-vmd-beginning]:not([data-vmd-ready])'
 
-/** Runs `check` while the beginning is shown: the rest waits for the other side of the diff. */
-const whileLoading = (name, check, { text = longText, init } = {}) => {
+/**
+ * Runs `check` while the beginning is shown: the rest waits for the other side of the diff.
+ * `prepare` runs in the page before: one function or several.
+ */
+const whileLoading = (name, check, { text = longText, init, prepare = () => {} } = {}) => {
   for (const mode of ['ir', 'wysiwyg']) {
     test(`${mode}: ${name}`, inEditor('short', async (editor) => {
       const { page } = editor
@@ -24,6 +27,7 @@ const whileLoading = (name, check, { text = longText, init } = {}) => {
         await page.evaluate(() => (window.sent.length = 0))
         await send({ command: 'update', type: 'init', theme: 'light', options: { mode }, content, isInDiff: true, ...init, ...more })
       }
+      for (const run of [prepare].flat()) await page.evaluate(run)
       await open()
       await page.waitForSelector(loading)
       const load = async () => {
@@ -124,6 +128,93 @@ describe('long file', options, () => {
       assert.equal(await page.evaluate(() => window.vditor.getValue()), markdown)
     }, { text })
   }
+
+  /** Counts what is converted in the page, and the workers. */
+  const count = () => {
+    window.converted = 0
+    window.convertedAt = []
+    window.workers = { started: 0, ended: 0 }
+    const { Worker, Lute: { New } } = window
+    window.Lute.New = () => {
+      const lute = New()
+      for (const name of ['Md2VditorIRDOM', 'Md2VditorDOM']) {
+        const convert = lute[name]
+        lute[name] = (text) => {
+          window.converted += text.length
+          window.convertedAt.push(performance.now())
+          return convert.call(lute, text)
+        }
+      }
+      return lute
+    }
+    window.Worker = class extends Worker {
+      constructor(url) {
+        super(url)
+        window.workers.started++
+      }
+      terminate() {
+        window.workers.ended++
+        super.terminate()
+      }
+    }
+  }
+  whileLoading('the rest is converted in a worker, which then ends', async ({ page, load }) => {
+    await load()
+    assert.deepEqual(await page.evaluate(() => window.workers), { started: 1, ended: 1 })
+    const converted = await page.evaluate(() => window.converted)
+    assert.ok(converted > 1000 && converted < 26000, `${converted} of ${mixedText.length} characters`)
+    assert.match(await editorText(page), /t119/)
+  }, { text: mixedText, prepare: count })
+
+  for (const [name, prepare] of [
+    ['cannot start', () => {
+      window.Worker = class { constructor() { throw new Error('refused') } }
+    }],
+    ['does not get its file', () => {
+      window.fetch = async () => new Response('not found', { status: 404 })
+    }],
+    ['fails', () => {
+      const { Worker } = window
+      window.Worker = class extends Worker {
+        constructor() { super(URL.createObjectURL(new Blob(['onmessage = () => { throw new Error("broken") }']))) }
+      }
+    }],
+    ['never answers', () => {
+      const { Worker } = window
+      window.Worker = class extends Worker {
+        constructor() { super(URL.createObjectURL(new Blob(['']))) }
+      }
+    }],
+  ]) {
+    whileLoading(`the page converts the text if the worker ${name}`, async ({ page, load }) => {
+      await load()
+      const times = await page.evaluate(() => window.convertedAt)
+      const pauses = times.slice(1).map((time, i) => time - times[i]).sort((a, b) => a - b)
+      const usual = pauses[pauses.length >> 1]
+      assert.ok(pauses.length > 3 && usual < 1000, `it waits for each part: ${pauses.map(Math.round)}`)
+      assert.equal((await editorText(page)).match(/t\d+/g).length, 120)
+    }, { text: mixedText, prepare: [count, prepare] })
+  }
+
+  whileLoading('the mode changes while it is converted', async ({ page, open, load }) => {
+    const mode = await page.evaluate(() => window.vditor.vditor.currentMode)
+    const other = mode === 'ir' ? 'wysiwyg' : 'ir'
+    await load()
+    // Once more, to change it when the worker has given some parts
+    await open(mixedText)
+    await page.waitForSelector(loading)
+    await page.waitForTimeout(400)
+    await open(mixedText, { options: { mode: other } })
+    await page.waitForFunction((mode) => window.vditor?.vditor?.currentMode === mode, other)
+    await page.waitForSelector(loading)
+    await load()
+    const [blocks, wrong] = await page.evaluate(([mode, other]) => {
+      const { [other]: { element } } = window.vditor.vditor
+      return [element.children.length, element.querySelectorAll(`[class*="vditor-${mode}__"]`).length]
+    }, [mode, other])
+    assert.ok(blocks > 1000, blocks)
+    assert.equal(wrong, 0)
+  }, { text: mixedText })
 
   whileLoading('nothing can be changed, nor is sent', async (editor) => {
     const { page, load } = editor

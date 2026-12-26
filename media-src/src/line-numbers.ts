@@ -5,7 +5,7 @@
  */
 
 import { hasAlertTitle } from './alerts'
-import { isDrawn, matchBlocks, matchRawBlocks } from './match-blocks'
+import { isApart, matchBlocks, matchRawBlocks } from './match-blocks'
 import { pauseAfterKey } from './pace'
 import { listenToMoves, ScrollLayer } from './scroll-layer'
 import { copyTextStyle } from './split-scroll'
@@ -220,7 +220,7 @@ function start(): () => void {
   for (const element of views.keys()) sizes.observe(element)
   const mutations = [ir.element, wysiwyg.element].map((element: HTMLElement) => {
     const observer = new MutationObserver((records) => {
-      if (!records.every(({ target }) => isDrawn(target))) refreshLater(element)
+      if (!records.every(isApart)) refreshLater(element)
     })
     observer.observe(element, { childList: true, subtree: true, characterData: true })
     return observer

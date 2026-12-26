@@ -20,6 +20,13 @@ interface Space extends Tracked {
   /** Margin or padding of the element without the space, and what the margins around it hide */
   base: number
   animations: Animation[]
+  /** The block above when it was drawn */
+  above?: Above
+}
+/** What the margins around a space depend on */
+interface Above {
+  element: Element | null
+  margin: number
 }
 
 let wanted: Spaces | undefined
@@ -27,6 +34,7 @@ let root: HTMLElement | undefined
 let shown: Space[] = []
 let endBase = 0
 let endAnimation: Animation | undefined
+let shownEnd = 0
 /** The blocks that can be moved, with their line */
 let targets = new Map<number, HTMLElement>()
 
@@ -68,8 +76,13 @@ function drawSpace(space: Space) {
 
 function drawSpaces() {
   shown.forEach(drawSpace)
+  drawEnd()
+}
+
+function drawEnd() {
   endAnimation?.cancel()
-  endAnimation = wanted?.end ? setStyle(root, 'paddingBottom', endBase + wanted.end) : undefined
+  shownEnd = wanted?.end || 0
+  endAnimation = shownEnd ? setStyle(root, 'paddingBottom', endBase + shownEnd) : undefined
 }
 
 function hideSpaces() {
@@ -106,11 +119,24 @@ function baseOf(element: HTMLElement): number {
   return Math.max(px(getComputedStyle(element).marginTop), before ? px(getComputedStyle(before).marginBottom) : 0)
 }
 
+/** The block that is seen above `element`: another one when a section is folded. */
+function aboveOf(element: HTMLElement): Above {
+  let above = element.previousElementSibling
+  while (above && !above.getClientRects().length) above = above.previousElementSibling
+  return { element: above, margin: above ? px(getComputedStyle(above).marginBottom) : 0 }
+}
+function isSameAbove({ element, above }: Space): boolean {
+  const now = aboveOf(element)
+  // Vditor makes a new block when one types in it
+  const isSame = now.element === above?.element || (above?.element && !above.element.isConnected)
+  return isSame && now.margin === above.margin
+}
+
 /** Draws the spaces, once they are hidden. The margins around them change when a section is folded beside. */
 function fitSpaces() {
   endBase = px(getComputedStyle(root).paddingBottom)
   const spaces = shown.filter(({ element }) => element.getClientRects().length)
-  for (const space of spaces) space.base = baseOf(space.element)
+  for (const space of spaces) Object.assign(space, { base: baseOf(space.element), above: aboveOf(space.element) })
   const origin = originOf()
   const natural = spaces.map(({ element }) => element.getBoundingClientRect().top - origin)
   drawSpaces()
@@ -135,10 +161,93 @@ function fitSpaces() {
   }
 }
 
+/** Where each block would be without the spaces, when they were last sent */
+let natural = new Map<HTMLElement, number>()
+
+/** The blocks with a space, in their order, or undefined if what is around some has changed */
+function knownSpaces(): Map<HTMLElement, number> | undefined {
+  const inText = new Set(targets.values())
+  const known = new Map<HTMLElement, number>()
+  for (const space of shown) {
+    const { element, height } = space
+    if (!element.isConnected || !inText.has(element) || !element.getClientRects().length) return
+    if (!isSameAbove(space)) return
+    known.set(element, height)
+  }
+  return known
+}
+
+/**
+ * What is measured is not exact: for a pixel, both sides would move for ever. In all, and not for
+ * each space: in a long text, the bottom would be further and further from the other side.
+ */
+const tolerance = 1.5
+
+/** Only changes the spaces that are not the same any more. Returns whether it could. */
+function updateSpaces(): boolean {
+  const known = knownSpaces()
+  if (!known || !natural.size || !wanted) return false
+  const next = new Map<HTMLElement, number>()
+  for (const [line, height] of wanted.before) {
+    const element = targets.get(line)
+    if (!element?.isConnected || !natural.has(element)) return false
+    next.set(element, height)
+  }
+  const old = new Map(shown.map((space) => [space.element, space]))
+  const changed: Space[] = []
+  shown = []
+  // How far the blocks are from where they should be, so far
+  let error = 0
+  for (const element of targets.values()) {
+    const space = old.get(element)
+    const height = next.get(element)
+    if (space && height !== undefined && Math.abs(error + space.height - height) < tolerance) {
+      error += space.height - height
+      shown.push(space)
+      continue
+    }
+    for (const animation of space?.animations || []) animation.cancel()
+    if (height === undefined) continue
+    const drawn = Math.max(0, height - error)
+    error += drawn - height
+    changed.push({ ...track([element], root)[0], height: drawn, base: 0, animations: [] })
+    shown.push(changed.at(-1))
+  }
+  for (const space of changed) Object.assign(space, { base: baseOf(space.element), above: aboveOf(space.element) })
+  changed.forEach(drawSpace)
+  if (Math.abs(wanted.end - shownEnd) >= tolerance) drawEnd()
+  if (!changed.length) return true
+  const isChanged = new Set(changed)
+  for (let pass = 0; pass < 2; pass++) {
+    const origin = originOf()
+    let sum = 0
+    let last = 0
+    // All is measured before anything is changed
+    const starts = shown.map((space) => startOf(space, origin))
+    const wrong = shown.filter((space, i) => {
+      sum += space.height
+      const missing = natural.get(space.element) + sum - starts[i]
+      const own = missing - last
+      if (!isChanged.has(space) || Math.abs(own) <= 0.5) return false
+      last = missing
+      space.base += own
+      return true
+    })
+    if (!wrong.length) break
+    wrong.forEach(drawSpace)
+  }
+  return true
+}
+
 function applySpaces() {
   const heightOfSeen = findSeen()
   const seenAt = heightOfSeen()
 
+  if (updateSpaces()) {
+    setScrollTop(root, root.scrollTop + heightOfSeen() - seenAt)
+    tellMoved()
+    return
+  }
   hideSpaces()
   shown = (wanted?.before || []).flatMap(([line, height]) => {
     const element = targets.get(line)
@@ -184,15 +293,35 @@ export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[], 
     targets.set(line, target)
     if (footnotesOf(element) === target) measured.set(target, element)
   }
-  const { scrollTop } = root
-  hideSpaces()
-  const origin = originOf()
-  const tops = [...targets].map(([line, element]) => [line, (measured.get(element) || element).getBoundingClientRect().top - origin])
-  const last = root.lastElementChild
-  const end = !isWhole ? undefined : last ? last.getBoundingClientRect().bottom - origin : 0
-  fitSpaces()
-  // Without the spaces, the text may have been too short for it
-  if (root.scrollTop !== scrollTop) root.scrollTop = scrollTop
+  const known = knownSpaces()
+  let tops: [number, number][]
+  let end: number | undefined
+  natural = new Map()
+  if (known) {
+    // The spaces stay: they are only taken off what is measured
+    const origin = originOf()
+    let sum = 0
+    tops = [...targets].map(([line, element]) => {
+      const space = known.get(element) || 0
+      sum += space
+      const top = element.getBoundingClientRect().top - origin + (space && isRow(element) ? space : 0) - sum
+      natural.set(element, top)
+      const other = measured.get(element)
+      return [line, other ? other.getBoundingClientRect().top - origin - sum : top]
+    })
+    const last = root.lastElementChild
+    end = !isWhole ? undefined : last ? last.getBoundingClientRect().bottom - origin - sum : 0
+  } else {
+    const { scrollTop } = root
+    hideSpaces()
+    const origin = originOf()
+    tops = [...targets].map(([line, element]) => [line, (measured.get(element) || element).getBoundingClientRect().top - origin])
+    const last = root.lastElementChild
+    end = !isWhole ? undefined : last ? last.getBoundingClientRect().bottom - origin : 0
+    fitSpaces()
+    // Without the spaces, the text may have been too short for it
+    if (root.scrollTop !== scrollTop) root.scrollTop = scrollTop
+  }
   // Those that are not where they should be any more are asked again, even if they are the same
   const placed = new Set(shown.map(({ element }) => element))
   const isLost = wanted?.before.some(([line]) => targets.has(line) && !placed.has(targets.get(line)))

@@ -1049,20 +1049,111 @@ describe('diagrams', options, () => {
       }, 12 + i, { timeout: 20000 })))
       await settle()
       await checkAligned(words)
-      const [left, right] = await Promise.all(pages.map((page) => page.evaluate(() => window.drawing)))
+      const [left, right] = await Promise.all(pages.map((page) => page.evaluate(() => window.drawn)))
       assert.ok(left.length && right.length, `${left.length} and ${right.length}`)
-      assert.deepEqual([...new Set([...left, ...right])].length, left.length + right.length)
+      // Where they meet, both may start the same one before they know what the other does
+      const twice = left.filter((key) => right.includes(key))
+      assert.ok(twice.length <= 2, `${twice.length} drawn twice`)
     }, { mode }, [], true, () => {
-      window.drawing = []
+      window.drawn = []
       const { postMessage } = BroadcastChannel.prototype
       BroadcastChannel.prototype.postMessage = function (data) {
-        if (data.message?.command === 'drawing') window.drawing.push(data.message.key)
+        if (data.message?.command === 'drawn') window.drawn.push(data.message.key)
         postMessage.call(this, data)
       }
       // As if one was scrolling, until both sides are linked
       window.using = setInterval(() => document.dispatchEvent(new WheelEvent('wheel')), 50)
     }))
   }
+})
+
+describe('wheel', options, () => {
+  const text = Array.from({ length: 80 }, (_, i) => `w${i} text\n`).join('\n') + '\n```\ncode\n```\n'
+  const older = text.replace('w3 ', `${long}\n\nw3 `)
+  /** Turns the wheel over an element, and tells whether the page moves the text itself. */
+  const turn = ({ page }, { selector, ...init }) => page.evaluate(([selector, init]) => {
+    const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+    const event = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true, ...init })
+    ;(selector ? element.querySelector(selector) : element).dispatchEvent(event)
+    return event.defaultPrevented
+  }, [selector, init])
+  const reaches = ({ page }, top) => page.waitForFunction((top) => {
+    const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+    return element.scrollTop === top
+  }, top, { timeout: 5000 })
+
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: both sides are moved together, without the extension`, inDiff(older, text, async ({ original, modified }) => {
+      const watch = ({ page }) => page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        window.tops = new Set()
+        const look = () => {
+          window.tops.add(element.scrollTop)
+          requestAnimationFrame(look)
+        }
+        look()
+      })
+      let top = 0
+      for (const [side, other] of [[modified, original], [original, modified]]) {
+        await watch(other)
+        await side.page.mouse.move(300, 200)
+        // Nobody carries the messages of the extension meanwhile
+        for (let i = 0; i < 3; i++) await side.page.mouse.wheel(0, 100)
+        top += 300
+        await Promise.all([reaches(side, top), reaches(other, top)])
+        const steps = await other.page.evaluate(() => [...window.tops])
+        assert.ok(steps.length > 3, `it is moved bit by bit: ${steps}`)
+        assert.deepEqual(steps, [...steps].sort((a, b) => a - b), 'and never back')
+      }
+      await modified.page.mouse.wheel(0, -5000)
+      await Promise.all([reaches(original, 0), reaches(modified, 0)])
+    }, { mode }, [], true))
+
+    test(`${mode}: the browser keeps what is not for both texts`, inDiff(older, text, async ({ modified }) => {
+      assert.equal(await turn(modified, {}), true)
+      assert.equal(await turn(modified, { ctrlKey: true }), false, 'zoom')
+      assert.equal(await turn(modified, { shiftKey: true }), false, 'to the side')
+      assert.equal(await turn(modified, { deltaX: 200 }), false, 'to the side')
+      const selector = `.vditor-${mode}__preview`
+      assert.equal(await turn(modified, { selector }), true)
+      // A block that is scrolled by itself, until its end
+      await modified.page.evaluate((selector) => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        const block = element.querySelector(selector)
+        block.style.cssText = 'display: block; height: 20px; overflow-y: auto'
+        block.append(Object.assign(document.createElement('div'), { style: 'height: 200px' }))
+      }, selector)
+      assert.equal(await turn(modified, { selector }), false)
+      assert.equal(await turn(modified, { selector, deltaY: -100 }), true, 'already at its start')
+    }, { mode }, [], true))
+  }
+
+  test('not linked: the browser moves the text', inDiff(older, text, async ({ modified }) => {
+    assert.equal(await turn(modified, {}), false)
+  }))
+})
+
+describe('many spaces', options, () => {
+  test('small changes do not add up', inBothModes(filler, filler, async ({ modified: { page } }) => {
+    /** How far the last block goes from the first one with a space of `height` before each of the others */
+    const lengthWith = async (height) => {
+      await page.evaluate((height) => {
+        const before = Array.from({ length: 11 }, (_, i) => [2 * i + 2, height])
+        window.postMessage({ command: 'diff-spaces', spaces: { before, end: 0 } }, '*')
+      }, height)
+      await page.waitForTimeout(300)
+      return page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        const [first, last] = [element.firstElementChild, element.lastElementChild].map((block) => block.getBoundingClientRect().top)
+        return last - first
+      })
+    }
+    const without = await lengthWith(0)
+    for (const height of [10, 11, 12, 11.4, 10]) {
+      const added = (await lengthWith(height)) - without
+      assert.ok(Math.abs(added - 11 * height) <= 1.6, `${added} for 11 times ${height}`)
+    }
+  }))
 })
 
 describe('long file', options, () => {

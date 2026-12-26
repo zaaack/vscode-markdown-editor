@@ -7,17 +7,25 @@
  * whole file.
  */
 
-import { readStyle, renderNodes, toNodes } from './fix-markdown'
+import { type Conversion, convertApart, startWorker, stopWorker } from './convert-apart'
+import { convertOnly, converterOf, readStyle, renderNodes, toNodes } from './fix-markdown'
 import { setLoading } from './file-markdown'
+import { setAdding } from './match-blocks'
+import { timeSinceUse } from './pace'
 
 /** A shorter text is loaded at once */
 const longText = 40000
 /** What is shown first, at most: several screens, in a small part of the time */
 const shownLines = 250
 const shownLength = 25000
-/** How much is converted, then added, before the page answers again: about 50 ms each time */
-const partLength = 15000
-const pieceElements = 2000
+/** How much is added before the page answers again: each time, the browser places the whole text */
+const partLength = 4000
+const pieceElements = 6000
+const idleTime = 40
+/** While the user scrolls: a few ms in each image */
+const usedElements = 400
+const usedTime = 5
+const usedPause = 250
 /** How long to wait for the other side of a diff to show its beginning, in ms */
 const otherSideTime = 2000
 
@@ -103,6 +111,10 @@ interface Beginning {
   element: HTMLElement
   /** What is left to convert, if it can be converted apart */
   parts?: string[]
+  /** What converts them */
+  conversion?: Conversion
+  /** How long the conversion took, in ms */
+  time: number
   /** Its blocks, and what they were before anything was drawn in them */
   nodes: Node[]
   sources: string[]
@@ -113,6 +125,12 @@ let current: Beginning | undefined
 export const isLoading = () => !!current
 
 const sourceOf = (node: Node) => node instanceof Element ? node.outerHTML : node.textContent
+
+/** To call as soon as the text is known. `isAtStart`: its beginning will be on the screen. */
+export function prepareLoading(markdown: string, isAtStart: boolean) {
+  if (isAtStart && markdown.length >= longText && !definition.test(markdown)) startWorker()
+  else stopWorker()
+}
 
 /** To call before Vditor is created again. */
 export function stopLoading() {
@@ -148,6 +166,9 @@ function lock(element: HTMLElement): () => void {
   }
 }
 
+/** A text with footnotes is changed before it is converted: Lute does not get the same one. */
+const canConvertApart = (text: string) => !text.includes('[^')
+
 /** Shows the beginning of `markdown` in the editor, if it is long. Returns whether it does. */
 export function showBeginning(markdown: string): boolean {
   const { currentMode, [currentMode]: { element } } = window.vditor.vditor
@@ -160,7 +181,15 @@ export function showBeginning(markdown: string): boolean {
   const nodes = toNodes(links.length ? `${text}\n\n${links.join('\n')}\n` : text)
   const sources = nodes.map(sourceOf)
   element.replaceChildren(...renderNodes(nodes))
-  current = { element, parts: isWhole ? undefined : rest, nodes, sources, unlock: lock(element) }
+  const beginning: Beginning = { element, time: 0, nodes, sources, unlock: lock(element) }
+  current = beginning
+  if (!isWhole) {
+    const name = converterOf(currentMode)
+    beginning.parts = rest
+    beginning.conversion = convertApart(
+      rest.filter(canConvertApart), name, (text) => convertOnly(name, text), (time) => (beginning.time += time)
+    )
+  }
   setLoading(markdown, text)
   return true
 }
@@ -184,12 +213,11 @@ function afterFrame(run: () => void) {
  */
 export function loadRest(markdown: string, onPiece: () => void, onEnd: (time: number) => void) {
   const beginning = current
-  const { element, nodes, sources } = beginning
-  let time = 0
-  const convert = (text: string) => {
+  const { element, nodes, sources, conversion } = beginning
+  const convert = (text: string, html?: string) => {
     const start = performance.now()
-    const converted = toNodes(text)
-    time += performance.now() - start
+    const converted = toNodes(text, html)
+    beginning.time += performance.now() - start
     return converted
   }
   /** Converted, but not in the editor yet */
@@ -203,25 +231,39 @@ export function loadRest(markdown: string, onPiece: () => void, onEnd: (time: nu
     ready.splice(0, same)
     while (element.childNodes.length > same) element.lastChild.remove()
   }
+  setAdding(true)
   const addNext = () => {
     if (current !== beginning) return
-    if (ready.length) {
-      let count = 0
-      let elements = 0
-      while (count < ready.length && elements < pieceElements) {
-        const node = ready[count++]
-        elements += node instanceof Element ? 1 + node.getElementsByTagName('*').length : 1
+    const isUsed = timeSinceUse() < usedPause
+    const end = performance.now() + (isUsed ? usedTime : idleTime)
+    let elements = isUsed ? usedElements : pieceElements
+    let isWaiting = false
+    do {
+      if (ready.length) {
+        let count = 0
+        while (count < ready.length && elements > 0) {
+          const node = ready[count++]
+          elements -= node instanceof Element ? 1 + node.getElementsByTagName('*').length : 1
+        }
+        element.append(...renderNodes(ready.splice(0, count)))
+      } else if (parts.length) {
+        const html = canConvertApart(parts[0]) ? conversion.take(parts[0]) : undefined
+        isWaiting = html === undefined && canConvertApart(parts[0])
+        if (isWaiting) break
+        ready = convert(parts.shift(), html)
       }
-      element.append(...renderNodes(ready.splice(0, count)))
-      onPiece()
-    } else if (parts.length) ready = convert(parts.shift())
+    } while (elements > 0 && (ready.length || parts.length) && performance.now() < end)
+    onPiece()
     if (ready.length || parts.length) {
-      afterFrame(addNext)
+      if (isWaiting) conversion.wait(() => afterFrame(addNext))
+      else afterFrame(addNext)
       return
     }
+    setAdding(false)
+    stopWorker()
     beginning.unlock()
     current = undefined
-    onEnd(time)
+    onEnd(beginning.time)
   }
   addNext()
 }
