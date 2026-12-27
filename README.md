@@ -25,7 +25,7 @@
 
 **Working with VS Code**
 - Changes are synced between the text editor and the markdown editor
-- Scrolls together with the text and diff views of the same file, and with the markdown previews as long as one of these views is visible
+- Scrolls together with the text and diff views of the same file, and with the markdown previews, see [below](#7-scroll-with-a-markdown-preview)
 - Diff view: shows the changes in the rendered text, side by side, see [below](#6-diff-view)
 - Line numbers in all modes
 - Bars on the left show what changed since the last commit, as in the text editor: green for added, blue for modified, a red triangle where something was deleted. A block with one changed line has a bar along its whole height. Click on a bar to open the diff view on this change. They follow the `scm.diffDecorations` setting of VS Code
@@ -110,6 +110,25 @@ The outline is on the outer side: on the left of the older version, on the right
 
 **The split view (SV mode) comes with no guarantee in a diff.** It can be used, but whole lines are colored, there are no hatched areas, and some of the features above are missing or may not work well. Prefer the instant rendering or WYSIWYG mode.
 
+### 7. Scroll with a markdown preview
+
+- open the file with Markdown Editor, or its diff
+- open the preview beside it
+- click the button with a rectangle cut by a horizontal line, at the top right of the editor, or type `Toggle scroll sync with the markdown previews` in the command palette
+
+> [!NOTE]
+> This is a temporary solution, until VS Code lets the previews follow an editor like this one: see [microsoft/vscode#354842](https://github.com/microsoft/vscode/issues/354842). For now, they only follow the text views.
+
+A small text view opens under the editor, and passes the scrolling on, in both directions. It switches files with the editor, and closes with it. Click the button again to close it.
+
+The previews follow any other text view of the file too, so there is no need for it if one is already visible.
+
+Known limits. This needs VS Code 1.67 or later.
+
+- The two sides are only roughly aligned: VS Code only passes whole lines on, and tables, images and diagrams do not have the same height on both sides.
+- It is less stable when you scroll the preview than when you scroll the editor. Some previews tell the line at their top, others the one in their middle, and the editor has to guess which. If it is half a page away, stop for a moment, then scroll the preview a little with the wheel.
+- The small text view does not wrap its lines. Another text view of the same file may stop wrapping them too.
+
 ## Settings
 
 All the names start with `markdown-editor.`
@@ -121,6 +140,7 @@ All the names start with `markdown-editor.`
 | `useVscodeThemeColor` | `true` | Use the background color of the VS Code theme, when the content theme is "Auto (VS Code)" |
 | `showLineNumbers` | `true` | Show the line numbers of the file |
 | `syncScroll` | `true` | Scroll together with the text and diff views |
+| `previewSyncHeight` | `80` | Height in pixels, with its tab, of the small text view that the markdown previews follow. It is best with a single line of text |
 | `stickyScroll` | `auto` | `on`, `off`, or `auto` to follow `editor.stickyScroll.enabled` |
 | `defaultOpenOutline` | `false` | Open the outline by default |
 | `customCss` | | Your own CSS rules, see below |
