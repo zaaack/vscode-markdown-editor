@@ -6,6 +6,7 @@
  */
 
 import { Change, compareLines } from '../../src/line-diff'
+import { markLost, placeInOlder } from '../../src/older-comments'
 import { addLineDrawer, drawLines, LinePlace, removeLineDrawer } from './line-places'
 import { ScrollLayer } from './scroll-layer'
 import { initSidemarkBubbles } from './sidemark-bubbles'
@@ -86,6 +87,22 @@ function lineFinder(from: string, to: string): (line: number) => number | undefi
   }
 }
 
+/**
+ * The comments of Sidemark are about the text `current`: tells which ones are lost there, and gives them
+ * their place in `older`, if this is what is shown.
+ */
+function prepareComments(data: Element | null, current: string, older?: string) {
+  if (!data) return
+  let comments = []
+  try {
+    comments = markLost(JSON.parse(data.getAttribute('data-comments') || '[]'), current)
+    if (older !== undefined) comments = placeInOlder(comments, current, older)
+  } catch (error) {
+    console.warn('The comments of Sidemark cannot be read', error)
+  }
+  data.setAttribute('data-comments', JSON.stringify(comments))
+}
+
 class PreviewPage {
   /** Before the layer of the page, to be under its icons */
   private readonly words = new SidemarkWords((markdown) => this.finderFor(markdown), (lines) => {
@@ -149,8 +166,11 @@ class PreviewPage {
     }))
   }
 
-  /** Shows what the plugins of the preview gave for `text`, or nothing if `html` is empty. */
-  setData(html: string, text: string) {
+  /**
+   * Shows what the plugins of the preview gave for `text`, or nothing if `html` is empty. In an older
+   * version of the file, it was given for the text `current`.
+   */
+  setData(html: string, text: string, current?: string) {
     this.text = text.replace(/\r\n?/g, '\n')
     const { body } = new DOMParser().parseFromString(html, 'text/html')
     // Only the data: nothing that could load or run something
@@ -163,6 +183,11 @@ class PreviewPage {
       return copy
     })
     this.data.replaceChildren(...elements)
+    const isOlder = current !== undefined
+    const comments = this.data.querySelector('#mrsf-comment-data')
+    if (isOlder) prepareComments(comments, current, this.text)
+    else prepareComments(comments, this.text)
+    document.body.classList.toggle('vmd-older-comments', isOlder)
     this.words.setData(this.data.querySelector('#mrsf-comment-data'), this.text)
     const isShown = !!elements.length
     if (isShown !== this.isShown) {
@@ -206,6 +231,6 @@ export function runPreviewScripts({ scripts, styles }: { scripts: string[]; styl
   }
 }
 
-export function setPreviewData(html: string, text: string) {
-  page?.setData(html, text)
+export function setPreviewData(html: string, text: string, current?: string) {
+  page?.setData(html, text, current)
 }

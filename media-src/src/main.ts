@@ -401,7 +401,7 @@ function initVditor(msg) {
     if (msg.isInDiff && !msg.readOnly) prepareFirstChange()
     // A text view of the file is on the screen: start on the same line
     const isFollowing = msg.line !== undefined
-    if (isFollowing) followTextView(msg.line, getFileMarkdown)
+    if (isFollowing) followTextView(msg.line, getShownMarkdown)
     else restoreScrollPosition(msg.scrollTop)
     placeSourceCaret(isFollowing ? getScrollEl().scrollTop : msg.scrollTop)
     // Reveal the editor (see main.css) only once Vditor's own DOM/CSS has fully
@@ -536,7 +536,7 @@ window.addEventListener('message', (e) => {
       break
     }
     case 'preview-data': {
-      setPreviewData(msg.html, msg.text)
+      setPreviewData(msg.html, msg.text, msg.current)
       break
     }
     // The user clicked on a bar in the editor of the file

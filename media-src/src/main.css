@@ -265,10 +265,19 @@ body.vmd-in-diff .vmd-outline-close {
 .vmd-comment-words > .vmd-comment-orphaned {
   border-color: #d9822b;
 }
+/* Something else is at the place of the words that were lost: the icon is enough. In a diff, the older
+   version still has them */
+body:not(.vmd-older-comments) .vmd-comment-lost {
+  display: none;
+}
 /* Then the whole block is not highlighted */
 .vmd-preview-page .vmd-has-words {
   background: none !important;
   border-color: transparent !important;
+}
+/* A comment can only be added to the current version */
+.vmd-older-comments .mrsf-add-button {
+  display: none !important;
 }
 .vmd-preview-page-clip {
   /* `hidden` would let a script scroll it */

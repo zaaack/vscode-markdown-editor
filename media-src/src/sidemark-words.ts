@@ -7,6 +7,7 @@ import { drawnRanges, Place, rangesBetween } from './diff-words'
 import { follow, track, Tracked } from './find-again'
 import { LineDrawer, LinePlace } from './line-places'
 import { ScrollLayer } from './scroll-layer'
+import { isMisplaced } from '../../src/older-comments'
 import { splitWords } from '../../src/word-diff'
 
 /** What is used of a comment. Its lines start from 1 */
@@ -29,6 +30,8 @@ interface Position {
 interface Words {
   /** The one of the icon */
   kind: Kind
+  /** Its words were rewritten: something else is at their place */
+  isLost?: boolean
   start: Position
   end: Position
 }
@@ -65,7 +68,8 @@ function readComments(data: Element | null, lines: string[]): Words[] {
       // As the icon, the same one for all the comments of a line
       const isAlone = shown.filter(({ line }) => line === comment.line).length === 1
       const kind = !isAlone ? 'open' : comment.x_reanchor_status === 'orphaned' ? 'orphaned' : comment.resolved ? 'resolved' : 'open'
-      return wordsOf(comment, kind, lines) || []
+      const words = wordsOf(comment, kind, lines)
+      return words ? { ...words, isLost: comment.x_reanchor_status === 'orphaned' || isMisplaced(comment, lines) } : []
     })
   } catch (error) {
     console.warn('The comments of Sidemark cannot be read', error)
@@ -148,9 +152,10 @@ export class SidemarkWords implements LineDrawer {
     this.onDrawn(shown)
   }
 
-  private create({ kind }: Words, place: Place, origin: { left: number; top: number }) {
+  private create({ kind, isLost }: Words, place: Place, origin: { left: number; top: number }) {
     const element = document.createElement('div')
     element.className = `vmd-comment-${kind}`
+    element.classList.toggle('vmd-comment-lost', !!isLost)
     Object.assign(element.style, {
       left: place.left - origin.left + 'px',
       top: place.top - origin.top + 'px',

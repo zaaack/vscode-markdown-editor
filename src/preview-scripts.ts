@@ -45,7 +45,7 @@ export class PreviewScripts {
   private _isDisposed = false
   private _isAsking = false
   /** What the webview has */
-  private _sent: { html: string; text: string } | undefined
+  private _sent: { html: string; text: string; current?: string } | undefined
   private _changeTimer: NodeJS.Timeout | undefined
 
   constructor(
@@ -56,7 +56,7 @@ export class PreviewScripts {
     disposables: vscode.Disposable[]
   ) {
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
-      if (!this._timer || document.uri.toString() !== _document.uri.toString()) return
+      if (!this._timer || document.uri.toString() !== this._uri.toString()) return
       clearTimeout(this._changeTimer)
       this._changeTimer = setTimeout(() => {
         this._changeTimer = undefined
@@ -72,11 +72,28 @@ export class PreviewScripts {
     })
   }
 
+  /** An older version shows what is about the file */
+  private get _isOlder(): boolean {
+    return this._document.uri.scheme === 'git'
+  }
+
+  /** The file, also for one of its versions in git: only the file has comments */
+  private get _uri(): vscode.Uri {
+    const { uri } = this._document
+    return this._isOlder ? vscode.Uri.file(uri.fsPath) : uri
+  }
+
+  /** The text of the file, for an older version, or undefined if it is not open. */
+  private get _current(): string | undefined {
+    const uri = this._uri.toString()
+    return vscode.workspace.textDocuments.find((document) => document.uri.toString() === uri)?.getText()
+  }
+
   /** The webview is ready: it did not get what was sent before. */
   async start() {
     clearInterval(this._timer)
     this._sent = undefined
-    if (this._document.uri.scheme !== 'file') return
+    if (this._uri.scheme !== 'file') return
     const files = await readFiles()
     if (this._isDisposed || !files.scripts.length) return
     this._panel.webview.postMessage({ command: 'preview-scripts', ...files })
@@ -91,11 +108,13 @@ export class PreviewScripts {
     try {
       // With the text whose lines it is about: the one of the webview may already be another one
       const text = this._document.getText()
-      const html = await this._render()
+      const current = this._isOlder ? this._current : undefined
+      // Without the file, such as for a version that is open alone, the places cannot be found
+      const html = this._isOlder && current === undefined ? '' : await this._render()
       if (this._isDisposed || this._changeTimer) return
-      if (html === this._sent?.html && text === this._sent.text) return
-      this._sent = { html, text }
-      this._panel.webview.postMessage({ command: 'preview-data', html, text })
+      if (html === this._sent?.html && text === this._sent.text && current === this._sent.current) return
+      this._sent = { html, text, current }
+      this._panel.webview.postMessage({ command: 'preview-data', html, text, ...(this._isOlder && { current }) })
       this._onShown(/<\w/.test(html))
     } catch (error) {
       // The markdown extension of VS Code is disabled
@@ -108,7 +127,7 @@ export class PreviewScripts {
 
   /** What the plugins add to the preview of the file. Without its text, which is of no use here. */
   private async _render(): Promise<string> {
-    const { uri } = this._document
+    const uri = this._uri
     // Without a version, VS Code does not keep this empty text for the real preview
     const empty = { uri, version: -1, getText: () => '' }
     const html = await vscode.commands.executeCommand<string>('markdown.api.render', empty)

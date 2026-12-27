@@ -117,9 +117,30 @@ describe('extension', () => {
     assert.deepEqual(all(panel).at(-1), data(off))
   })
 
-  test('in a diff, only next to the file: the older version keeps the same room', async () => {
+  test('the older version of a diff gets what is about the file, with the text of the file', async () => {
     const host = start()
     const [older, current] = [await host.openSide(gitFile(note), 'a'), await host.openSide(file(note), 'b')]
+    for (const side of [older, current]) await ready(side)
+    assert.deepEqual(all(older), [files, { ...data(host.html, 'a'), current: 'b' }])
+    assert.deepEqual(all(current), [files, data(host.html, 'b')])
+    assert.deepEqual(asked(host).map(([, { uri }]) => uri.toString()), Array(2).fill(file(note).toString()))
+    current.document.getText = () => 'c'
+    host.onDidChangeTextDocument.fire({ document: current.document, contentChanges: [{}] })
+    await sleep(250)
+    assert.deepEqual(all(older).at(-1), { ...data(host.html, 'a'), current: 'c' })
+  })
+
+  test('nothing next to an older version that is open alone', async () => {
+    const host = start()
+    const older = await host.openSide(gitFile(note), 'a')
+    await ready(older)
+    assert.deepEqual(all(older).at(-1), { ...data('', 'a'), current: undefined })
+    assert.deepEqual(asked(host), [])
+  })
+
+  test('in a diff, a side without comments keeps the same room', async () => {
+    const host = start()
+    const [older, current] = [await host.openSide({ ...gitFile(note), scheme: 'other' }, 'a'), await host.openSide(file(note), 'b')]
     for (const side of [older, current]) await ready(side)
     const rooms = ({ posted }) => posted.filter((m) => m.command === 'other-gutter').map(({ isShown }) => isShown)
     assert.deepEqual(all(older), [])
@@ -235,6 +256,15 @@ const scrollTo = ({ page }, top) => page.evaluate((top) => {
 }, top)
 
 describe('webview', options, () => {
+  test('the lines of a file that ends them as Windows does, code blocks too', inAll(
+    ['# Title', '', 'one', '', '```js', 'a', 'b', '```', '', 'two', '', '```sh', 'c', '```', '', 'end', ''].join('\r\n'),
+    async (editor, mode) => {
+      await settle(editor)
+      const numbers = await editor.page.evaluate(() => [...document.querySelectorAll('.vmd-line-numbers-gutter > div')].map((e) => Number(e.textContent)))
+      if (mode === 'sv') assert.deepEqual(numbers.slice(0, 16), Array.from({ length: 16 }, (_, i) => i + 1))
+      else assert.deepEqual(numbers, [1, 3, 5, 10, 12, 16])
+    }))
+
   test('what a script shows is next to its line, and follows the text', inAll(text, async (editor, mode) => {
     await run(editor)
     await areInPlace(editor, text, mode)
@@ -523,10 +553,10 @@ describe('webview', options, () => {
         .map((mark) => getComputedStyle(mark).borderTopColor))
       const [blue, green, orange] = ['rgb(55, 148, 255)', 'rgb(79, 168, 46)', 'rgb(217, 130, 43)']
       await start(editor, dataFor(comments))
-      assert.deepEqual((await look(editor)).words, ['one two', 'item one', 'cell c', 'cell d', 'last'])
+      assert.deepEqual((await look(editor)).words, ['one two', '', 'cell c', 'cell d', 'last'], 'not the lost ones')
       assert.deepEqual(await colors(), [green, orange, blue, blue, blue])
       await setData(editor, dataFor(comments, 'data-show-resolved="false"'))
-      assert.deepEqual((await look(editor)).words, ['item one', 'last'])
+      assert.deepEqual((await look(editor)).words, ['', 'last'])
       assert.deepEqual(await colors(), [orange, blue])
     }))
 
@@ -558,6 +588,60 @@ describe('webview', options, () => {
     test('a comment that only has its text', inAll(text, async (editor) => {
       await start(editor, dataFor([{ line: 3, selected_text: 'four five' }, { line: 12, selected_text: 'gone' }]))
       assert.deepEqual(await look(editor), { words: ['four five'], blocks: [11] })
+    }))
+
+    test('in the older version, where the words were before they were lost, and nothing to add', inAll(text, async (editor) => {
+      await start(editor, '')
+      const current = text.replace('one two **three** four five', 'all of it was written again').replace('# Title', 'New\n\n# Title')
+      const lost = { id: 'a', line: 3, start_column: 4, end_column: 7, selected_text: 'two', x_reanchor_status: 'orphaned' }
+      const kept = { id: 'b', line: 7, end_line: 7, start_column: 2, end_column: 10, selected_text: 'item one' }
+      const recent = { id: 'c', line: 1, end_line: 1, start_column: 0, end_column: 3, selected_text: 'New' }
+      const show = async (more) => {
+        await post(editor, { command: 'preview-data', html: dataFor([lost, kept, recent]), text, ...more })
+        await settle(editor)
+      }
+      await show({ current })
+      assert.deepEqual((await look(editor)).words, ['two', 'item one'])
+      assert.deepEqual(await editor.page.evaluate(() => [...document.querySelectorAll('.vmd-comment-words > div')].map((e) => e.className)),
+        ['vmd-comment-orphaned vmd-comment-lost', 'vmd-comment-open'])
+      const isAddShown = () => editor.page.evaluate(() => {
+        const page = document.querySelector('.vmd-preview-page')
+        const button = Object.assign(document.createElement('a'), { className: 'mrsf-add-button', textContent: '+' })
+        page.append(button)
+        const { display } = getComputedStyle(button)
+        button.remove()
+        return display !== 'none'
+      })
+      assert.equal(await isAddShown(), false)
+      await show({})
+      assert.equal(await isAddShown(), true)
+    }))
+
+    test('words that were lost are only outlined in the older version of a diff', inAll(text, async (editor) => {
+      const lost = comment(text, 'one', { x_reanchor_status: 'orphaned', selected_text: 'one' })
+      // On the same line: the color of the icon is then the one of several comments
+      const html = dataFor([lost, { ...lost, ...comment(text, 'four'), selected_text: 'four' }, comment(text, 'last', { selected_text: 'last' })])
+      const shown = async () => {
+        await settle(editor)
+        return editor.page.evaluate(() => [...document.querySelectorAll('.vmd-comment-words > div')].filter((e) => e.getClientRects().length).length)
+      }
+      await start(editor, html)
+      assert.equal(await shown(), 1)
+      assert.deepEqual((await look(editor)).blocks, [], 'nor the whole block')
+      await post(editor, { command: 'preview-data', html, text, current: text })
+      assert.equal(await shown(), 3)
+      await setData(editor, html)
+      assert.equal(await shown(), 1)
+    }))
+
+    test('a comment whose words were rewritten gets the look of a lost one, even if Sidemark keeps it on its line', inAll(text, async (editor) => {
+      const html = dataFor([comment(text, 'two', { selected_text: 'gone', x_reanchor_status: 'anchored' }), comment(text, 'last', { selected_text: 'last' })])
+      await start(editor, html)
+      const state = () => editor.page.evaluate(() => [
+        [...document.querySelectorAll('.vmd-comment-words > div')].map((e) => e.className),
+        JSON.parse(document.getElementById('mrsf-comment-data').dataset.comments).map((c) => c.x_reanchor_status),
+      ])
+      assert.deepEqual(await state(), [['vmd-comment-orphaned vmd-comment-lost', 'vmd-comment-open'], ['orphaned', undefined]])
     }))
 
     test('they follow what is typed at once, without the new data', inAll(text, async (editor, mode) => {

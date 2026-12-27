@@ -169,7 +169,10 @@ export function getFileMarkdown(): string {
 }
 
 /** Same, but only the part that is in the editor while a long text is loaded. */
-export const getShownMarkdown = () => loading ? loading.shown : getFileMarkdown()
+export const getShownMarkdown = () => withoutReturns(loading ? loading.shown : getFileMarkdown())
+
+/** To find the lines: a text as VS Code has it may end them as Windows does. */
+const withoutReturns = (text: string) => text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text
 
 /** To call each time Vditor is created. */
 export function keepLoadedBetweenModes() {

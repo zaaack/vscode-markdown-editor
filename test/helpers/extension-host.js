@@ -335,6 +335,7 @@ function startExtension({
       },
     },
     workspace: {
+      textDocuments: documents,
       onDidChangeConfiguration,
       workspaceFolders: folders.length ? folders : undefined,
       getWorkspaceFolder: (uri) =>
