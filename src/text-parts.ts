@@ -21,3 +21,6 @@ export function isPlain(line = '') {
   const text = line.replace(quotePrefix, '')
   return !!text.trim() && !itemStart.test(text) && !blockStart.test(text)
 }
+/** Whether the lines before and after `at` are in the same paragraph, or in the same item. */
+export const isInParagraph = (lines: string[], at: number) =>
+  at > 0 && at < lines.length && isPlain(lines[at]) && (isPlain(lines[at - 1]) || isItem(lines[at - 1]))

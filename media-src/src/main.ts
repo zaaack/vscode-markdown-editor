@@ -29,7 +29,7 @@ import {
 import { watchBlocks } from './block-texts'
 import { fixUndo } from './fix-undo'
 import { handleUndoKeys, isFileUndone, setCanUndoFile } from './undo-keys'
-import { prepareChanges } from './prepare-change'
+import { prepareChanges, prepareFirstChange } from './prepare-change'
 import { fixFormatSpaces } from './fix-format-spaces'
 import { initAlerts } from './alerts'
 import {
@@ -386,6 +386,7 @@ function initVditor(msg) {
     initEditing()
     if (msg.readOnly) vditor.disabled()
     else vditor.focus()
+    if (msg.isInDiff && !msg.readOnly) prepareFirstChange()
     // A text view of the file is on the screen: start on the same line
     const isFollowing = msg.line !== undefined
     if (isFollowing) followTextView(msg.line, getFileMarkdown)
@@ -415,6 +416,7 @@ function initVditor(msg) {
         refreshDiffMarks()
         // Without moving the text that one is reading
         if (!msg.readOnly) getScrollEl().focus({ preventScroll: true })
+        if (msg.isInDiff && !msg.readOnly) prepareFirstChange()
         // The file may have changed in the meantime
         const { content: last } = waiting
         waiting = undefined
@@ -510,7 +512,7 @@ window.addEventListener('message', (e) => {
       break
     }
     case 'diff': {
-      setDiff(msg.side, msg.ranges)
+      setDiff(msg.side, msg.ranges, msg.lineCount)
       break
     }
     case 'file-changes': {

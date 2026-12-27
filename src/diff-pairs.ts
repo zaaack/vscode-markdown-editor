@@ -6,6 +6,7 @@
 
 import * as vscode from 'vscode'
 import { alignSides, Layout } from './diff-align'
+import { emptyLinesOf } from './empty-changes'
 import { Change, diffLines, linesOf, rangesOf, Side, translateLine } from './line-diff'
 import { ScrollSync } from './scroll-sync'
 import { diffWords } from './word-diff'
@@ -43,6 +44,8 @@ export class DiffEditor {
   private _changes: Change[] = []
   /** The words of each change, where only a part of them differs */
   private _words: ReturnType<typeof diffWords>[] = []
+  /** The empty lines of each change, in this side */
+  private _emptyLines: ReturnType<typeof emptyLinesOf>[] = []
   private _layout: Layout | undefined
   /** The last block opened or section folded, in any side, when it was measured */
   private _step = 0
@@ -201,10 +204,13 @@ export class DiffEditor {
     this._panel.webview.postMessage({
       command: 'diff',
       side: this._side,
+      // For the webview to know whether these lines are still those of its text
+      lineCount: this._other && this._comparedLines,
       ranges: this._other
         ? rangesOf(this._changes, this._side).map((range, i) => {
           const words = this._words[i]?.[this._side]
-          return words ? { ...range, words } : range
+          const emptyLines = this._emptyLines[i]
+          return { ...range, ...(words && { words }), ...(emptyLines?.length && { emptyLines }) }
         })
         : undefined,
     })
@@ -297,6 +303,9 @@ export class DiffEditor {
     original._comparedLines = aLines.length
     modified._comparedLines = bLines.length
     this._words = other._words = this._changes.map((change) => diffWords(aLines, bLines, change))
+    for (const side of [original, modified]) {
+      side._emptyLines = this._changes.map((change) => emptyLinesOf(aLines, bLines, change, side._side))
+    }
     this.sendChanges()
     other.sendChanges()
     clearTimeout(this._timer)
@@ -344,6 +353,7 @@ export class DiffEditor {
     this._sentSpaces = undefined
     this._changes = []
     this._words = []
+    this._emptyLines = []
     this.sendChanges()
   }
 

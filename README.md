@@ -96,7 +96,8 @@ Both versions are shown side by side, in the same mode. They scroll together, al
 | --- | --- |
 | Pale background with colored words | Only these words changed |
 | Full background | The block was added, removed, or nearly all rewritten |
-| Pale background only | Words or lines of this block are only in the other side |
+| Pale background only | Words or lines of this block are only in the other side, or a paragraph was split in two, or two were joined |
+| Color between two blocks, or a thin line | Empty lines were added or removed there |
 | Yellow dashes in the left margin | A part of the change is not visible in the text: url of a link, color, bold... |
 | The same, next to the title of a folded section | Something changed inside: unfold it to see what |
 | Yellow dashes across the page | Something changed here that is not shown, such as a comment |

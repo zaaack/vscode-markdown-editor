@@ -31,6 +31,8 @@ interface LineRange {
   end: number
   /** When only a part of the words differs */
   words?: Word[]
+  /** The empty lines to show, see empty-changes.ts of the extension */
+  emptyLines?: { start: number; end: number }[]
 }
 /** Same, for the bars: deleted lines are an empty range. See change-bars.ts of the extension */
 interface FileChange extends LineRange {
@@ -51,8 +53,8 @@ interface Mark {
   block?: Tracked
   /** Where the mark is on the screen now, or undefined if it is not shown */
   place: () => Place | undefined
-  /** "block": the text that changed. "place": what changed here is not shown in this side. */
-  type: 'block' | 'place'
+  /** "block": the text that changed. "empty": empty lines. "place": what changed here is not shown in this side. */
+  type: 'block' | 'empty' | 'place'
   /** Only the other side has something here: a space says it as well */
   isMissing?: boolean
   /** The words of the source of the block, if only a part of them changed */
@@ -97,7 +99,10 @@ const settleTime = 3000
 /** Longer than the time between a key and the changes that the extension finds */
 const typedDelay = 3000
 
-let diff: { side: string; ranges: LineRange[] } | undefined
+/** `lineCount` is how many lines the text had when it was compared */
+let diff: { side: string; ranges: LineRange[]; lineCount?: number } | undefined
+/** The changes were received, but not shown yet */
+let isNew = false
 /** Only shown out of a diff */
 let bars: FileChange[] | undefined
 /** The change to go to, once the text is loaded. `until` is known once it was shown. */
@@ -158,19 +163,48 @@ function renderedMarks(root: HTMLElement, blocks: BlockMatch[], markdown: string
     return head ? foldPlace(head) : place
   }
   const marks: Mark[] = []
-  ranges.forEach(({ start, end, words }, change) => {
+  /** Where empty lines are: between two blocks, without the space that is there for the other side. */
+  const emptyMark = (start: number, end: number, change: number): Mark | undefined => {
+    // In some code, the block is marked
+    if (blocks.some((block) => block.line < start && block.end > start)) return
+    const last = blocks.findLast((block) => block.line < start)
+    const following = blocks.find((block) => block.line >= end)
+    const [before] = last ? track([last.element], root) : []
+    const [after] = following ? track([following.element], root) : []
+    return {
+      type: 'empty',
+      change,
+      block: before,
+      place: () => {
+        const above = before && ownPlace(before.element)
+        const below = after && ownPlace(after.element)
+        if (above?.fold && !above.isEnd) return above
+        if (below?.fold && !above?.fold) return below
+        const top = above ? above.bottom : before ? undefined : root.getBoundingClientRect().top - root.scrollTop
+        if (top === undefined) return
+        const next = below && !below.fold ? below.top : top
+        const bottom = Math.min(next, ...spacePlaces().filter((space) => space.bottom > top && space.top < next).map((space) => space.top))
+        // Nothing separates these blocks
+        return { top, bottom: Math.max(bottom, top + placeHeight) }
+      },
+    }
+  }
+  ranges.forEach(({ start, end, words, emptyLines }, change) => {
     const isParagraph = ({ element }: BlockMatch) => /^(P|LI)$/.test(element.tagName)
-    // Words out of the range: those of the paragraph where a side has more lines
+    // Words out of the range: those of the paragraph where a side has more lines, or of the two that it became
     const isAround = !!words?.length && (words[0].line < start || words[words.length - 1].line >= end)
-    const around = isAround && start === end
+    const around = isAround
       ? blocks.filter((block) => isParagraph(block) && words.some(({ line }) => line >= block.line && line < block.end))
       : []
-    const changed = around.length ? around : blocks.filter((block) => block.line < end && block.end > start)
+    const changed = start === end && around.length
+      ? around
+      : blocks.filter((block) => (block.line < end && block.end > start) || around.includes(block))
     track(changed.map(({ element }) => element), root).forEach((block, i) => {
       const own = isAround && !isParagraph(changed[i]) ? undefined : words?.filter(({ line }) => line >= changed[i].line && line < changed[i].end)
       const isInside = isInSection(changed[i], start)
       marks.push({ type: 'block', change, block, words: own, place: () => placeIn(block.element, isInside) })
     })
+    marks.push(...(emptyLines || []).flatMap((empty) => emptyMark(empty.start, empty.end, change) || []))
     const isKnown = (line: number) => changed.some((block) => block.line <= line && line < block.end)
     let isHidden = start === end && !around.length
     for (let line = start; line < end; line++) isHidden ||= !!lines[line]?.trim() && !isKnown(line)
@@ -240,10 +274,13 @@ export function setChangeBars(changes?: FileChange[]) {
 }
 
 /** `ranges` is undefined when the editor is not in a diff any more. */
-export function setDiff(side: string, ranges?: LineRange[]) {
-  diff = ranges && { side, ranges }
-  typed = []
-  if (!diff) setSpaces()
+export function setDiff(side: string, ranges?: LineRange[], lineCount?: number) {
+  diff = ranges && { side, ranges, lineCount }
+  isNew = true
+  if (!diff) {
+    typed = []
+    setSpaces()
+  }
   // Shows the buttons
   document.body.classList.toggle('vmd-in-diff', !!diff)
   setOutlineVersion(diff?.side)
@@ -296,6 +333,10 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
   const views: HTMLElement[] = [ir.element, wysiwyg.element, sv.element]
   const layer = new ScrollLayer('vmd-diff-marks', 'vmd-diff-clip')
   let marks: Mark[] = []
+  /** The editor where the marks are, once they were placed on the lines that were compared */
+  let placed: HTMLElement | undefined
+  /** Lines were added or removed since the text was compared: the changes are not on the same ones any more */
+  let isWaiting = false
   /** The kind of each change, for the bars */
   let kinds: FileChange['kind'][] = []
   let shown: HTMLElement
@@ -310,8 +351,11 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
   const wordsOf = (mark: Mark) => {
     if (!mark.words) return
     if (mark.found?.version !== version) {
-      const isTyped = typed.some(({ element }) => element === mark.block.element)
-      mark.found = { words: findWords(mark.block.element, mark.words, isTyped), version }
+      const { element } = mark.block
+      const block = typed.find((block) => block.element === element)
+      // With several changes in the block, what was typed is only drawn with the first one
+      const isFirst = !!block && marks.find((other) => other.type === 'block' && other.block?.element === element) === mark
+      mark.found = { words: findWords(element, mark.words, isFirst ? block.words || mark.words : undefined), version }
     }
     return mark.found.words && drawnWords(mark.found.words)
   }
@@ -367,6 +411,14 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
       layer.content.replaceChildren(...elements)
       return
     }
+    // Several changes may be in the same paragraph: its color is only drawn once
+    const colors = new Set<HTMLElement>()
+    const changesOf = new Map<HTMLElement, Mark[]>()
+    for (const mark of marks) {
+      if (mark.type !== 'block' || !mark.block) continue
+      const { element } = mark.block
+      changesOf.set(element, [...(changesOf.get(element) || []), mark])
+    }
     for (const mark of marks) {
       const at = mark.place()
       if (!at || !isNear(at)) continue
@@ -378,10 +430,16 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
       }
       if (mark.isMissing && spaceAt(spaces, at)) continue
       const words = wordsOf(mark)
-      add(mark.type, at).classList.toggle('vmd-diff-partial', !!words)
+      const element = mark.type === 'block' ? mark.block?.element : undefined
+      const others = (changesOf.get(element) || []).filter((other) => other !== mark)
+      const isWhole = !words || others.some((other) => !wordsOf(other))
+      if (!colors.has(element)) {
+        add(mark.type, at).classList.toggle('vmd-diff-partial', !isWhole)
+        if (element) colors.add(element)
+      }
       // What changed but is not shown, such as the url of a link, must not go unnoticed
       if (words?.isHidden) add('hidden', at)
-      for (const place of words?.places || []) if (isNear(place)) add('word', place)
+      if (!isWhole) for (const place of words.places) if (isNear(place)) add('word', place)
     }
     for (const at of spaces) if (isNear(at)) add('space', at)
     if (hasLeft()) current = undefined
@@ -624,9 +682,18 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
     ({ type: 'block', block, words: block.words, place: () => ownPlace(block.element) })
   const refresh = () => {
     isAwaited = false
+    isWaiting = false
     const changes = diff ? diff.ranges : bars
-    if (!changes || !shown) marks = []
-    else if (shown === sv.element) {
+    const forgetTyped = () => {
+      if (isNew) typed = []
+      isNew = false
+    }
+    if (!changes || !shown) {
+      marks = []
+      placed = undefined
+    } else if (shown === sv.element) {
+      forgetTyped()
+      placed = undefined
       marks = sourceMarks(sv.element, changes)
       kinds = (bars || []).map(({ kind }) => kind)
       if (diff) sendLayout(undefined, [])
@@ -638,7 +705,15 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
       extendBlocks(blocks, markdown)
       const ranges = diff ? known : changesOfBlocks(blocks, known as FileChange[])
       if (!diff) kinds = (ranges as FileChange[]).map(({ kind }) => kind)
-      marks = renderedMarks(shown, blocks, markdown, ranges)
+      isWaiting = !!diff && !isLoading() && diff.lineCount !== undefined && diff.lineCount !== lineCount
+      if (isWaiting && placed === shown) {
+        // The marks followed their blocks: with the lines of the older text, others would be marked
+        marks = marks.filter(({ change }) => change !== undefined)
+      } else {
+        forgetTyped()
+        marks = renderedMarks(shown, blocks, markdown, ranges)
+        placed = isWaiting ? undefined : shown
+      }
       typed = typed.filter(({ element }) => shown.contains(element))
       marks.push(...typed.filter(({ element }) => !isMarked(element)).map(blockMark))
       if (diff) sendLayout(shown, blocks, isLoading() ? undefined : lineCount)
@@ -670,28 +745,45 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
     return element as HTMLElement
   }
   /** The block that is about to change, and its words */
-  let before: { element: HTMLElement; words: Word[] } | undefined
+  let before: (Tracked & { words?: Word[] }) | undefined
   const readBefore = () => {
     const element = findTyped()
-    before = element && !typed.some((block) => block.element === element)
-      ? { element, words: readWords(element) }
-      : undefined
+    const known = typed.find((block) => block.element === element)
+    before = element && { ...track([element], shown)[0], words: known ? known.words : readWords(element) }
+  }
+  const addTyped = (block: typeof typed[0]) => {
+    typed.push(block)
+    if (!isMarked(block.element)) marks.push(blockMark(block))
+    drawLater()
+  }
+  /** Whether `element` has the start of what was in the block before: the rest is in a new one. */
+  const isStart = (element: HTMLElement, words: Word[] = []) => {
+    const left = shown.contains(element) ? readWords(element) : []
+    return !!left.length && left.length < words.length && left.every(({ text }, i) => text === words[i].text)
   }
   /** Marks at once the block where one types. What is really changed is known after a pause. */
   const markTyped = () => {
+    // Vditor may have made new elements
+    onMutation(mutations.takeRecords())
     const element = findTyped()
     if (!element) return
     clearTimeout(typedTimer)
     // Nothing is received when the text is as before in the end
-    typedTimer = window.setTimeout(() => {
+    const forget = () => {
+      if (isWaiting) {
+        typedTimer = window.setTimeout(forget, typedDelay)
+        return
+      }
       typed = []
       refreshNow()
-    }, typedDelay)
-    if (typed.some((block) => block.element === element)) return
-    const block = { ...track([element], shown)[0], words: before?.words }
-    typed.push(block)
-    if (!isMarked(element)) marks.push(blockMark(block))
-    drawLater()
+    }
+    typedTimer = window.setTimeout(forget, typedDelay)
+    const isKnown = (element: HTMLElement) => typed.some((block) => block.element === element)
+    // Enter splits a paragraph: the caret is in its second part
+    if (before && before.element !== element && !isKnown(before.element) && isStart(before.element, before.words)) {
+      addTyped({ ...before })
+    }
+    if (!isKnown(element)) addTyped({ ...track([element], shown)[0], words: before?.words })
   }
 
   /** Finds the words again in the blocks where `nodes` are: the same text was drawn again */
@@ -716,7 +808,7 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
     // Before the screen is drawn: otherwise the marks and the spaces would blink at each key
     followBlocks()
     version++
-    if (shown && shown !== sv.element) follow([...new Set([...typed, ...marks.flatMap(({ block }) => block || [])])], shown)
+    if (shown && shown !== sv.element) follow([...new Set([...typed, ...(before ? [before] : []), ...marks.flatMap(({ block }) => block || [])])], shown)
     refreshLater()
   }
   const mutations = new MutationObserver(onMutation)
