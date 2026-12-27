@@ -8,7 +8,7 @@ import * as vscode from 'vscode'
 import { alignSides, Layout } from './diff-align'
 import { emptyLinesOf } from './empty-changes'
 import { Change, diffLines, linesOf, rangesOf, Side, translateLine } from './line-diff'
-import { ScrollSync } from './scroll-sync'
+import { lastLines, ScrollSync } from './scroll-sync'
 import { diffWords } from './word-diff'
 
 /** After an edit, for the side that changed to be measured again */
@@ -67,6 +67,8 @@ export class DiffEditor {
   private _isStarted = false
   /** A line of the change to show, until the webview is ready */
   private _wantedLine: number | undefined
+  /** It opens on a change, and not where the file was */
+  private _isOnChange = false
 
   constructor(
     private readonly _document: vscode.TextDocument,
@@ -158,6 +160,29 @@ export class DiffEditor {
     for (const side of [this, this._other]) side?._panel.webview.postMessage({ command: 'load' })
   }
 
+  /**
+   * The line where this side opens, or undefined for the start of the text. Both sides of a diff
+   * open on the same text: the one of the text view, or where the file was the last time.
+   */
+  startLine(): number | undefined {
+    const other = this._other
+    if (!other) return this._scrollSync.topLine()
+    if (this._isOnChange || other._isOnChange) return
+    const file = this._side === 'modified' ? this : other
+    const side = this._textSide || file
+    const { uri } = side._document
+    const line = side._scrollSync.topLine() ?? (isFile(uri) ? lastLines.get(uri.fsPath) : undefined)
+    if (!line) return
+    return side === this ? line : translateLine(line, this._changes, side._side)
+  }
+
+  /** The user, or a button, moved this side to `line`. */
+  setLastLine(line: number) {
+    if (!isFile(this._document.uri) || !Number.isFinite(line)) return
+    this._isOnChange = false
+    lastLines.set(this._document.uri.fsPath, line)
+  }
+
   /** The webview is ready: it did not get what was sent before. */
   start() {
     this._isStarted = true
@@ -191,6 +216,7 @@ export class DiffEditor {
 
   private _show(line: number) {
     this._wantedLine = line
+    this._isOnChange = true
     if (this._isStarted) this._sendWanted()
   }
 
@@ -284,9 +310,16 @@ export class DiffEditor {
     other._followMode()
     this._compare()
     // Not the editor where the user clicked: for a moment, it is on the screen with the older version
-    if (!wanted || Date.now() > wanted.until || wanted.known.includes(other) || !other._isDiffOf(wanted)) return
-    other._show(wanted.line)
-    wanted = undefined
+    if (wanted && Date.now() <= wanted.until && !wanted.known.includes(other) && other._isDiffOf(wanted)) {
+      other._show(wanted.line)
+      wanted = undefined
+    }
+    // One that was ready before the other was there did not know that it is in a diff: the older
+    // version is at the start of its text, and the file at the same height as without the other
+    for (const side of [this, other]) {
+      const line = side._isStarted ? side.startLine() : undefined
+      if (line) side._panel.webview.postMessage({ command: 'show-line', line })
+    }
   }
 
   private _isOtherVersion({ _document: { uri } }: DiffEditor) {

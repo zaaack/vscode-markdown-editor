@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { before, after, describe, test } = require('node:test')
 const { createTextEditor, file, gitFile, startExtension } = require('./helpers/extension-host')
 const { launchBrowser, buildWebview, openEditor } = require('./helpers/webview')
-const { options } = require('./helpers/in-editor')
+const { inEditor, options } = require('./helpers/in-editor')
 const { alignSides } = require('../out/diff-align')
 const { diffLines } = require('../out/line-diff')
 
@@ -649,6 +649,42 @@ for (const mode of ['ir', 'wysiwyg', 'sv']) {
     }))
   })
 }
+
+describe('spaces received while the text changes of height', options, () => {
+  const text = Array.from({ length: 8 }, (_, i) => `word${i}\n`).join('\n')
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: what is measured then is right`, inEditor(text, async ({ page }) => {
+      const wait = () => page.waitForTimeout(400)
+      const send = (message) => page.evaluate((message) => window.postMessage(message, '*'), message)
+      const spaces = (...before) => ({ command: 'diff-spaces', spaces: { before, end: 0 }, channel: 'test-spaces' })
+      await send({ command: 'diff', side: 'modified', ranges: [] })
+      await wait()
+      await send(spaces([4, 50], [10, 60]))
+      await wait()
+      // A diagram is drawn, and the spaces come before the new heights are measured
+      await page.evaluate((message) => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        element.children[3].style.height = '200px'
+        window.dispatchEvent(new MessageEvent('message', { data: message }))
+      }, spaces([4, 50], [10, 90]))
+      await wait()
+      const layout = () => page.evaluate(() => window.sent.findLast(({ command }) => command === 'diff-layout').layout.tops)
+      const withSpaces = await layout()
+      const tops = () => page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        const origin = element.getBoundingClientRect().top - element.scrollTop
+        return [...element.children].slice(0, 8).map((block) => block.getBoundingClientRect().top - origin)
+      })
+      const shown = await tops()
+      await send(spaces())
+      await wait()
+      const natural = await tops()
+      const round = (all) => all.map((y) => Math.round(y))
+      assert.deepEqual(round(withSpaces.map(([, y]) => y)), round(natural))
+      assert.deepEqual(round(shown), round(natural.map((y, i) => y + (i >= 5 ? 140 : i >= 2 ? 50 : 0))))
+    }, { options: { mode } }))
+  }
+})
 
 describe('folded sections', options, () => {
   const section = (title, ...content) => lines('<details>', `<summary>${title}</summary>`, '', ...content, '', '</details>', '')

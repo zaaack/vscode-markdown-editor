@@ -2,7 +2,7 @@ import * as vscode from 'vscode'
 import * as NodePath from 'path'
 import { ChangeBars } from './change-bars'
 import { DiffEditor, isReadOnly } from './diff-pairs'
-import { ScrollSync } from './scroll-sync'
+import { lastLines, ScrollSync } from './scroll-sync'
 import { maxStickyHeadings } from './sticky-scroll'
 const KeyVditorOptions = 'vditor.options'
 
@@ -419,6 +419,9 @@ class EditorPanel {
           case 'save-options':
             this._context.globalState.update(KeyVditorOptions, message.options)
             break
+          case 'top-line':
+            lastLines.set(this._fsPath, message.line)
+            break
           case 'scroll':
             EditorPanel._scrollPositions.set(this._fsPath, message.top || 0)
             this._scrollSync.onScroll()
@@ -674,7 +677,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             readOnly,
             isInDiff: diff.isInDiff,
             canUndoFile: true,
-            line: scrollSync.topLine(),
+            line: diff.startLine(),
           }
           : {}),
         ...props,
@@ -777,6 +780,9 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           // Without the same heights, the other side needs the line too
           if (diff.isInDiff && !diff.isAligned) webviewPanel.webview.postMessage({ command: 'get-line' })
           else scrollSync.onScroll()
+          break
+        case 'top-line':
+          diff.setLastLine(message.line)
           break
         case 'diff-layout':
           diff.setLayout(message.layout, message.isLost, message.step, message.lineCount)
