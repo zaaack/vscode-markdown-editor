@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { file, gitFile, startExtension } = require('./helpers/extension-host')
 const { inEditor, options } = require('./helpers/in-editor')
+const { cpuTime } = require('./helpers/time')
 const { emptyLinesOf } = require('../out/empty-changes')
 const { diffLines, linesOf, rangesOf } = require('../out/line-diff')
 const { diffWords } = require('../out/word-diff')
@@ -69,9 +70,8 @@ describe('paragraphs that were split', () => {
 
   test('many paragraphs that look the same do not block', () => {
     const text = (word) => Array.from({ length: 45 }, (_, i) => `the text of this ${word} ${i} is the same as the others of this text\n`).join('\n')
-    const start = performance.now()
-    diffLines(text('a'), text('b'))
-    assert.ok(performance.now() - start < 1500)
+    const time = cpuTime(() => diffLines(text('a'), text('b')))
+    assert.ok(time < 1500, `${time} ms`)
   })
 })
 

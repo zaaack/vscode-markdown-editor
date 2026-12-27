@@ -2,8 +2,8 @@
 const assert = require('node:assert/strict')
 const { before, after, describe, test } = require('node:test')
 const { createTextEditor, file, gitFile, startExtension } = require('./helpers/extension-host')
-const { launchBrowser, buildWebview, openEditor } = require('./helpers/webview')
-const { inEditor, options } = require('./helpers/in-editor')
+const { launchBrowser, buildWebview, openEditor, testTime } = require('./helpers/webview')
+const { inEditor, options, withLimit } = require('./helpers/in-editor')
 const { alignSides } = require('../out/diff-align')
 const { diffLines } = require('../out/line-diff')
 
@@ -75,7 +75,7 @@ const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [
     let last = Date.now()
     const start = last
     while (Date.now() - last < 700) {
-      assert.ok(Date.now() - start < 20000, 'the messages never stop')
+      assert.ok(Date.now() - start < testTime / 2, 'the messages never stop')
       for (const side of sides) {
         const out = await side.page.evaluate((from) => window.sent.slice(from), side.received)
         side.received += out.length
@@ -118,11 +118,13 @@ const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [
     }
   }
   try {
-    for (const { panel } of sides) await panel.send({ command: 'ready' })
-    await settle()
-    const { mode } = modifiedOptions
-    if (mode) assert.deepEqual(await Promise.all(sides.map(modeOf)), [mode, mode])
-    await check({ host, original: sides[0], modified: sides[1], settle, checkAligned })
+    await withLimit(async () => {
+      for (const { panel } of sides) await panel.send({ command: 'ready' })
+      await settle()
+      const { mode } = modifiedOptions
+      if (mode) assert.deepEqual(await Promise.all(sides.map(modeOf)), [mode, mode])
+      await check({ host, original: sides[0], modified: sides[1], settle, checkAligned })
+    })
   } finally {
     await Promise.all(sides.map(({ editor }) => editor.close()))
     await context?.close()
@@ -1288,7 +1290,7 @@ describe('diagrams', options, () => {
         const countDrawn = ({ page }, count) => page.waitForFunction((count) => {
           const { currentMode, [currentMode]: { element } } = window.vditor.vditor
           return element.querySelectorAll(`.vditor-${currentMode}__preview .language-mermaid svg`).length === count
-        }, count, { timeout: 20000 })
+        }, count)
         await Promise.all([countDrawn(original, 12), countDrawn(modified, 13)])
         await settle()
         await checkAligned(words)
@@ -1304,7 +1306,7 @@ describe('diagrams', options, () => {
       await Promise.all(pages.map((page, i) => page.waitForFunction((count) => {
         const { currentMode, [currentMode]: { element } } = window.vditor.vditor
         return element.querySelectorAll(`.vditor-${currentMode}__preview .language-mermaid svg`).length === count
-      }, 12 + i, { timeout: 20000 })))
+      }, 12 + i)))
       await settle()
       await checkAligned(words)
       const [left, right] = await Promise.all(pages.map((page) => page.evaluate(() => window.drawn)))
@@ -1338,7 +1340,7 @@ describe('wheel', options, () => {
   const reaches = ({ page }, top) => page.waitForFunction((top) => {
     const { currentMode, [currentMode]: { element } } = window.vditor.vditor
     return element.scrollTop === top
-  }, top, { timeout: 5000 })
+  }, top)
 
   for (const mode of ['ir', 'wysiwyg']) {
     test(`${mode}: both sides are moved together, without the extension`, inDiff(older, text, async ({ original, modified }) => {

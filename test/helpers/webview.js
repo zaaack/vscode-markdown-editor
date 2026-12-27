@@ -13,6 +13,9 @@ const vditorDist = path.join(mediaSrc, 'node_modules', 'vditor', 'dist')
 const editor = '.vditor-ir .vditor-reset'
 const origin = 'http://webview.test'
 
+/** The most that a test can take, in milliseconds: far more than any of them on a busy computer. */
+const testTime = 120000
+
 const page = `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="/main.css">
 <script>
@@ -63,6 +66,8 @@ async function buildWebview() {
  */
 async function openEditor(browser, files, markdown, { locale = 'en-US', context, beforeLoad, ...init } = {}) {
   const tab = await (context ? context.newPage() : browser.newPage({ locale }))
+  // Less than the test, for its error to tell what was waited for
+  tab.setDefaultTimeout(testTime / 2)
   await tab.route('**/*', (route) => {
     const { href, pathname } = new URL(route.request().url())
     if (href === origin + '/') {
@@ -141,4 +146,4 @@ async function openEditor(browser, files, markdown, { locale = 'en-US', context,
   }
 }
 
-module.exports = { launchBrowser, buildWebview, openEditor }
+module.exports = { launchBrowser, buildWebview, openEditor, testTime }

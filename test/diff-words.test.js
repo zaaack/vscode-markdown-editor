@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { file, gitFile, startExtension } = require('./helpers/extension-host')
 const { inEditor, options } = require('./helpers/in-editor')
+const { cpuTime } = require('./helpers/time')
 const { diffLines, linesOf, rangesOf } = require('../out/line-diff')
 const { diffWords, splitWords } = require('../out/word-diff')
 
@@ -49,9 +50,8 @@ describe('words', () => {
   })
   test('a very long text does not block', () => {
     const text = (word) => Array.from({ length: 2400 }, (_, i) => word + i).join(' ')
-    const start = performance.now()
-    assert.equal(changedIn(text('a'), text('b'), 'modified'), undefined)
-    assert.ok(performance.now() - start < 1500)
+    const time = cpuTime(() => assert.equal(changedIn(text('a'), text('b'), 'modified'), undefined))
+    assert.ok(time < 1500, `${time} ms`)
   })
   test('the extension sends them to both sides', async () => {
     const host = startExtension()

@@ -22,7 +22,7 @@ const drawn = () => {
     .map((diagram) => !!diagram.querySelector('svg'))
 }
 const waitForDrawn = (page, expected) =>
-  page.waitForFunction(`JSON.stringify((${drawn})()) === '${JSON.stringify(expected)}'`, null, { timeout: 20000 })
+  page.waitForFunction(`JSON.stringify((${drawn})()) === '${JSON.stringify(expected)}'`)
 
 /** As if the user never stopped scrolling, which leaves no time for what is not on the screen */
 const keepUsing = () => {

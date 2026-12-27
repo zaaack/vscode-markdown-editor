@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { file, startExtension } = require('./helpers/extension-host')
+const { cpuTime } = require('./helpers/time')
 
 const note = '/project/note.md'
 const lines = (...all) => all.join('\n')
@@ -89,9 +90,8 @@ describe('changes', () => {
 
   test('a long text whose lines nearly all change', () => {
     const text = (word) => Array.from({ length: 6000 }, (_, i) => `${word} ${i}`).join('\n')
-    const start = performance.now()
-    between(text('old'), text('new'))
-    assert.ok(performance.now() - start < 5000)
+    const time = cpuTime(() => between(text('old'), text('new')))
+    assert.ok(time < 5000, `${time} ms`)
   })
 })
 

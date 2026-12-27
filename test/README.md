@@ -27,6 +27,7 @@ The shared code is in `helpers/`:
 | `extension-host.js` | Runs the extension with a fake `vscode` module |
 | `html.js` | Helpers for the HTML tests |
 | `browser-slots.js` | Limits how many browsers run at the same time |
+| `time.js` | Measures the processor time of a function |
 
 ## Number of browsers: `TEST_BROWSERS`
 
@@ -44,7 +45,11 @@ The limit is for the whole computer, not for one command: tests started from ano
 
 Each running browser has a `markdown-editor-tests-<number>.lock` file in the temporary folder, with the number of the process that uses it. The file of a process that was killed is ignored, so there is no need to delete it.
 
-With fewer than 4 processor cores, a file opens fewer pages at the same time and its tests have more time: see `options` in `in-editor.js`.
+With 4 processor cores or fewer, a file opens fewer pages at the same time: see `options` in `in-editor.js`.
+
+## Time limits
+
+Each test of the editor has 2 minutes, and each wait or action in its page has 1 minute: see `testTime` in `webview.js`. Do not set a `timeout` on a `describe`: it is the limit of the whole group, and Node cancels all the tests that are left when the group is slow. To check that a function is fast enough, use `cpuTime` instead of a clock.
 
 ## Failures on a busy computer
 
@@ -53,7 +58,7 @@ With fewer than 4 processor cores, a file opens fewer pages at the same time and
 
 These failures look like this:
 
-- `Timeout ... exceeded`, or a test reported as `cancelled`
+- `Timeout ... exceeded`, or `The test did not end in 120 s`
 - a test that measures a time, such as those of `typing-pace.test.js`
 - other tests fail the next time
 

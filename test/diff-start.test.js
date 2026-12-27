@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { after, before, describe, test } = require('node:test')
 const { createTextEditor, file, gitFile, startExtension } = require('./helpers/extension-host')
 const { buildWebview, launchBrowser, openEditor } = require('./helpers/webview')
-const { options } = require('./helpers/in-editor')
+const { options, withLimit } = require('./helpers/in-editor')
 
 const note = '/project/note.md'
 const range = (from, to) => Array.from({ length: to - from }, (_, i) => `text${from + i} here\n`).join('\n')
@@ -102,36 +102,44 @@ describe('in the editors', options, () => {
     test(`${mode}: the line is told once the user has scrolled, and both sides open there`, async (t) => {
       if (!browser) return t.skip('no Chrome, Edge or Playwright browser installed')
       const host = startExtension()
-      const open = (text, options) => openEditor(browser, files, text, { ...options, options: { mode } })
-      const read = await open(newer)
-      await read.page.setViewportSize({ width: 700, height: 400 })
-      await read.page.evaluate(() => {
-        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
-        element.scrollTop += [...element.querySelectorAll('p')].find((p) => p.textContent.startsWith('text60 ')).getBoundingClientRect().top - element.getBoundingClientRect().top
-      })
-      await read.page.waitForFunction(() => window.sent.some(({ command }) => command === 'top-line'))
-      const told = await read.page.evaluate(() => window.sent.findLast(({ command }) => command === 'top-line'))
-      await read.close()
-      assert.ok(Math.abs(told.line - inNewer) <= 1, `${told.line} / ${inNewer}`)
-
-      const closed = await openNewer(host)
-      await closed.send(told)
-      closed.dispose()
-      const panels = [await openOlder(host), await openNewer(host)]
-      for (const panel of panels) await ready(panel)
-      const editors = await Promise.all(panels.map((_, i) => open('x\n', { readOnly: !i })))
+      const editors = []
+      const open = async (text, options) => {
+        const editor = await openEditor(browser, files, text, { ...options, options: { mode } })
+        editors.push(editor)
+        return editor
+      }
       try {
-        const places = await Promise.all(editors.map(async ({ page }, i) => {
-          await page.setViewportSize({ width: 700, height: 400 })
-          await page.evaluate((message) => {
-            document.body.removeAttribute('data-vmd-ready')
-            window.postMessage(message, '*')
-          }, { ...opened(panels[i]), options: { mode } })
-          // The first thing that one sees
-          await page.waitForSelector('body[data-vmd-ready]')
-          return place(page)
-        }))
-        assert.ok(Math.abs(places[0]) < 40 && Math.abs(places[0] - places[1]) < 3, places.join(' / '))
+        await withLimit(async () => {
+          const read = await open(newer)
+          await read.page.setViewportSize({ width: 700, height: 400 })
+          await read.page.evaluate(() => {
+            const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+            element.scrollTop += [...element.querySelectorAll('p')].find((p) => p.textContent.startsWith('text60 ')).getBoundingClientRect().top - element.getBoundingClientRect().top
+          })
+          await read.page.waitForFunction(() => window.sent.some(({ command }) => command === 'top-line'))
+          const told = await read.page.evaluate(() => window.sent.findLast(({ command }) => command === 'top-line'))
+          await read.close()
+          editors.length = 0
+          assert.ok(Math.abs(told.line - inNewer) <= 1, `${told.line} / ${inNewer}`)
+
+          const closed = await openNewer(host)
+          await closed.send(told)
+          closed.dispose()
+          const panels = [await openOlder(host), await openNewer(host)]
+          for (const panel of panels) await ready(panel)
+          const sides = await Promise.all(panels.map((_, i) => open('x\n', { readOnly: !i })))
+          const places = await Promise.all(sides.map(async ({ page }, i) => {
+            await page.setViewportSize({ width: 700, height: 400 })
+            await page.evaluate((message) => {
+              document.body.removeAttribute('data-vmd-ready')
+              window.postMessage(message, '*')
+            }, { ...opened(panels[i]), options: { mode } })
+            // The first thing that one sees
+            await page.waitForSelector('body[data-vmd-ready]')
+            return place(page)
+          }))
+          assert.ok(Math.abs(places[0]) < 40 && Math.abs(places[0] - places[1]) < 3, places.join(' / '))
+        })
       } finally {
         await Promise.all(editors.map((editor) => editor.close()))
       }

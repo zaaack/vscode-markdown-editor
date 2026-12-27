@@ -127,6 +127,6 @@ describe('webview', options, () => {
     await editor.page.waitForFunction(() => {
       const numbers = [...document.querySelectorAll('.vmd-line-numbers-gutter > div')].map((element) => element.textContent)
       return numbers.slice(0, 4).join() === '1,3,5,7'
-    }, null, { timeout: 5000 })
+    })
   }))
 })

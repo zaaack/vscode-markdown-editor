@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { availableParallelism } = require('node:os')
 const { before, after } = require('node:test')
-const { launchBrowser, buildWebview, openEditor } = require('./webview')
+const { launchBrowser, buildWebview, openEditor, testTime } = require('./webview')
 
 let browser
 let files
@@ -17,20 +17,36 @@ after(() => browser?.close())
 
 /**
  * Each test has its own page: too many at once would use all the memory. With few processor cores,
- * they would also slow each other down until they fail. The timeout is also the one of a whole
- * `describe`, which then takes longer.
+ * they would also slow each other down. There is no timeout here: it would be the one of a whole
+ * `describe`, and cancel all its tests when it is slow. Each test has its own, see `withLimit`.
  */
 const cores = availableParallelism()
-const options = cores < 4 ? { concurrency: cores * 2, timeout: 600000 } : { concurrency: 12, timeout: 60000 }
+const options = { concurrency: cores <= 4 ? cores * 2 : 12 }
+
+/** Runs a test, which fails when it takes more than `testTime`. */
+const withLimit = async (run) => {
+  let timer
+  const tooLong = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`The test did not end in ${testTime / 1000} s`)), testTime)
+  })
+  try {
+    return await Promise.race([run(), tooLong])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /** Opens `markdown` in its own page and runs `check` on it. */
 const inEditor = (markdown, check, init) => async (t) => {
   if (!browser) return t.skip('no Chrome, Edge or Playwright browser installed')
-  const editor = await openEditor(browser, files, markdown, init)
+  let editor
   try {
-    await check(editor)
+    await withLimit(async () => {
+      editor = await openEditor(browser, files, markdown, init)
+      await check(editor)
+    })
   } finally {
-    await editor.close()
+    await editor?.close()
   }
 }
 
@@ -62,4 +78,4 @@ const inBoth = (markdown, check) => async (t) => {
   }
 }
 
-module.exports = { inBoth, inEditor, keepsAll, modes, options }
+module.exports = { inBoth, inEditor, keepsAll, modes, options, withLimit }

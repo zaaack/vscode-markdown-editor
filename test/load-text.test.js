@@ -314,12 +314,12 @@ describe('long file', options, () => {
 
   whileLoading('does not wait forever for the other side', async ({ page, commands }) => {
     assert.deepEqual((await commands()).filter((name) => name === 'beginning'), ['beginning'])
-    await page.waitForSelector('body[data-vmd-ready]', { timeout: 10000 })
+    await page.waitForSelector('body[data-vmd-ready]')
     assert.match(await editorText(page), /t899/)
   })
 
   whileLoading('out of a diff, the rest follows', async ({ page, commands }) => {
-    await page.waitForSelector('body[data-vmd-ready]', { timeout: 10000 })
+    await page.waitForSelector('body[data-vmd-ready]')
     assert.match(await editorText(page), /t899/)
     assert.equal((await commands()).includes('beginning'), false)
   }, { init: { isInDiff: false } })
