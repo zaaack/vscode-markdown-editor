@@ -159,8 +159,10 @@ describe('webview', options, () => {
     await editor.page.evaluate(() => window.postMessage({ command: 'get-selection' }, '*'))
     await editor.page.waitForFunction(() => window.sent.some((m) => m.command === 'add-comment'))
     const sent = (await editor.page.evaluate(() => window.sent)).filter((m) => ['edit', 'add-comment'].includes(m.command))
-    assert.deepEqual(sent.map(({ command }) => command).slice(-2), ['edit', 'add-comment'], mode)
-    const [edit, answer] = sent.slice(-2)
+    // Vditor may tell the same text again after that
+    const at = sent.findIndex(({ command }) => command === 'add-comment')
+    const [edit, answer] = sent.slice(at - 1)
+    assert.equal(edit.command, 'edit', mode)
     assert.equal(edit.content, answer.content)
     assert.equal(answer.content, 'oneXY two\n\nlast\n')
     assert.equal(textAt(answer), 'two')

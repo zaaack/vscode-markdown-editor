@@ -191,4 +191,20 @@ describe('the small text view', () => {
     await toggle()
     assert.deepEqual(relays(), [])
   })
+
+  test('in a diff, a comment of Sidemark is shown at the same height in both sides', async () => {
+    const { host, toggle, tabGroups } = startWindow([[inDiff()]])
+    const older = await host.openSide(gitFile(note, 'HEAD'), text)
+    const current = await host.openSide(file(note), text)
+    for (const panel of [older, current]) panel.viewColumn = 1
+    tabGroups.onDidChangeTabs.fire()
+    await toggle()
+    await opened()
+    for (const panel of [older, current]) panel.posted.length = 0
+    // At the top of the editor, and not of the preview, which starts higher
+    host.run('markdown-editor.revealLine', file(note), 21)
+    assert.deepEqual([older, current].map(({ posted }) => JSON.parse(JSON.stringify(posted))), [
+      [{ command: 'show-line', line: 20 }], [{ command: 'show-line', line: 20 }],
+    ])
+  })
 })

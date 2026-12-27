@@ -341,7 +341,7 @@ describe('sidebar of Sidemark', () => {
     await settle()
   })
 
-  const sent = ({ posted }) => posted.filter((m) => m.command === 'show-line')
+  const sent = ({ posted }) => JSON.parse(JSON.stringify(posted.filter((m) => m.command === 'show-line')))
   test('a selected comment is shown in both sides', async () => {
     const host = start()
     const [original, modified] = await openDiff(host)

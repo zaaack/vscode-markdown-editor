@@ -301,8 +301,8 @@ function startExtension({
         }
         executed.push([name, ...args])
         if (commands[name]) return commands[name](...args)
-        // Sidemark is not installed
-        if (name.startsWith('mrsf.')) throw new Error(`command '${name}' not found`)
+        // The extensions that have them are not installed
+        if (/^(mrsf|markdown)\./.test(name)) throw new Error(`command '${name}' not found`)
         return host.onCommand?.(name, ...args)
       },
     },
