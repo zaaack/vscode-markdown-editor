@@ -29,7 +29,7 @@
 - Diff view: shows the changes in the rendered text, side by side, see [below](#6-diff-view)
 - Line numbers in all modes
 - Bars on the left show what changed since the last commit, as in the text editor: green for added, blue for modified, a red triangle where something was deleted. A block with one changed line has a bar along its whole height. Click on a bar to open the diff view on this change. Marks of the same colors on the scrollbar show where the changes are in the whole file. Both follow the `scm.diffDecorations` setting of VS Code
-- Works with [Sidemark](https://marketplace.visualstudio.com/items?itemName=wictor.mrsf-vscode): its comments are shown next to the text, whose commented words are outlined, and its sidebar follows the editor and the diff view. Put the mouse on the icon of a comment to read it, click on it to find it in the sidebar, or click on a `+` to add one. To comment on some words, select them, then right click > *Add Comment on Selection*, or press `Ctrl+Alt+M` then `Ctrl+I`: this needs a version of Sidemark that accepts a selection from another editor. In a diff view, they are next to the current version of the file, where one can add some. They are also in the older version, where their words were: a comment whose text was rewritten keeps its place there
+- Extensions of the markdown preview can show something next to the text, such as the review comments of [Sidemark](https://marketplace.visualstudio.com/items?itemName=wictor.mrsf-vscode), see [below](#8-extensions-of-the-markdown-preview)
 - Outline of the headings (menu `…` of the toolbar), on the left or on the right: the buttons in its title move it to the other side and close it
 - Sticky scroll: the headings of the current section stay at the top, in the instant rendering and WYSIWYG modes
 - Opens `.md`, `.markdown` and `.mdc` files
@@ -131,6 +131,38 @@ Known limits. This needs VS Code 1.67 or later.
 - It is less stable when you scroll the preview than when you scroll the editor. Some previews tell the line at their top, others the one in their middle, and the editor has to guess which. If it is half a page away, stop for a moment, then scroll the preview a little with the wheel.
 - The small text view does not wrap its lines. Another text view of the same file may stop wrapping them too.
 
+### 8. Extensions of the markdown preview
+
+VS Code lets extensions add scripts and styles to its markdown preview. Some of them can run in this editor too, to show something next to the lines. They have to be in the `markdown-editor.previewExtensions` setting, which only has Sidemark by default. To allow another one, add its identifier to your user settings, then open the file again:
+
+```json
+"markdown-editor.previewExtensions": ["wictor.mrsf-vscode", "publisher.extension"]
+```
+
+The scripts run in a page of their own, which has the place of the lines but not the text: they cannot change what you write. So this only suits the extensions that find what they show from the path of the file, and place it by line number. Those that change how the text looks, or draw diagrams from it, have no effect here.
+
+#### Review comments with Sidemark
+
+[Sidemark](https://marketplace.visualstudio.com/items?itemName=wictor.mrsf-vscode) keeps review comments in a file beside the markdown file. Once it is installed, there is nothing to set.
+
+- **Read:** put the mouse on an icon to read the comment, or click on it to find it in the sidebar of Sidemark. A click on a comment in the sidebar goes to its line.
+- **Add:** click on the `+` next to a line. To comment on some words, select them, then right click > *Add Comment on Selection*, or press `ctrl+alt+m` then `ctrl+i` (`cmd+alt+m` then `cmd+i` on Mac).
+
+The commented words are outlined in the color of the icon:
+
+| Color | What it means |
+| --- | --- |
+| Blue | Open comment, or several comments on the same line |
+| Green | Resolved comment |
+| Orange | The commented words are no longer in the file: only the icon is left |
+
+In a diff view, comments are shown and added next to the current version. The older version shows them too, if their words were there. This is where to find what a comment was about when its text was rewritten.
+
+Known limits:
+
+- The sidebar and the comments on a selection need a version of Sidemark that is not released yet: see [MRSF#35](https://github.com/wictorwilen/MRSF/pull/35) and [MRSF#41](https://github.com/wictorwilen/MRSF/pull/41).
+- Sidemark still says that a comment is in place when its words were rewritten: see [MRSF#43](https://github.com/wictorwilen/MRSF/issues/43). Until this is fixed, the editor compares the words itself, and the sidebar does not show these comments as lost.
+
 ## Settings
 
 All the names start with `markdown-editor.`
@@ -141,7 +173,7 @@ All the names start with `markdown-editor.`
 | `additionalResourceFolders` | `[]` | Extra folders to load local images from (absolute paths) |
 | `useVscodeThemeColor` | `true` | Use the background color of the VS Code theme, when the content theme is "Auto (VS Code)" |
 | `showLineNumbers` | `true` | Show the line numbers of the file |
-| `previewExtensions` | `["wictor.mrsf-vscode"]` | Extensions whose scripts for the markdown preview also run in the editor, such as Sidemark. They only know where the lines are, not the text: this is enough to show something next to the lines |
+| `previewExtensions` | `["wictor.mrsf-vscode"]` | Extensions of the markdown preview that also run in the editor, see [above](#8-extensions-of-the-markdown-preview). Only in the user settings |
 | `syncScroll` | `true` | Scroll together with the text and diff views |
 | `previewSyncHeight` | `80` | Height in pixels, with its tab, of the small text view that the markdown previews follow. It is best with a single line of text |
 | `stickyScroll` | `auto` | `on`, `off`, or `auto` to follow `editor.stickyScroll.enabled` |
