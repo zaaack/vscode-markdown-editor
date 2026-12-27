@@ -53,6 +53,11 @@
         "title": "Toggle scroll sync with the markdown previews",
         "category": "markdown-editor",
         "icon": "$(split-vertical)"
+      },
+      {
+        "command": "markdown-editor.addComment",
+        "title": "Add Comment on Selection",
+        "category": "markdown-editor"
       }
     ],
     "languages": [
@@ -64,6 +69,19 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "markdown-editor.addComment",
+          "when": "markdown-editor.hasSidemark && activeCustomEditorId == 'markdown-editor.customEditor' || markdown-editor.hasSidemark && activeWebviewPanelId == 'markdown-editor'"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "markdown-editor.addComment",
+          "when": "markdown-editor.hasSidemark && vmdCanComment && webviewId =~ /^markdown-editor(\\.customEditor)?$/",
+          "group": "1_sidemark"
+        }
+      ],
       "explorer/context": [
         {
           "when": "resourceLangId == markdown || resourceExtname == .mdc",
@@ -185,6 +203,12 @@
         "command": "markdown-editor.openEditor",
         "mac": "cmd+shift+alt+m",
         "when": "editorTextFocus && (editorLangId == markdown || resourceExtname == .mdc)"
+      },
+      {
+        "command": "markdown-editor.addComment",
+        "key": "ctrl+alt+m ctrl+i",
+        "mac": "cmd+alt+m cmd+i",
+        "when": "markdown-editor.hasSidemark && activeCustomEditorId == 'markdown-editor.customEditor' || markdown-editor.hasSidemark && activeWebviewPanelId == 'markdown-editor'"
       }
     ]
   },

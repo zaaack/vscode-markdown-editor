@@ -41,6 +41,7 @@ import { initSearch } from './search'
 import { initLineNumbers } from './line-numbers'
 import { runPreviewScripts, setPreviewData } from './preview-page'
 import { initStickyHeadings } from './sticky-headings'
+import { keepCommentKeys, selectedPlace, tellSelection } from './selected-place'
 import { markSent, sendOnLeave } from './send-on-leave'
 import { placeSourceCaret, setScrollTop, syncScroll, topLine } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
@@ -588,6 +589,16 @@ window.addEventListener('message', (e) => {
       sendLine(getShownMarkdown, msg.above, msg.isForced)
       break
     }
+    // To add a comment on it
+    case 'get-selection': {
+      sendTyped()
+      const content = getFileMarkdown()
+      const found = isCommentable() ? selectedPlace(content) : 'diff'
+      vscode.postMessage({
+        command: 'add-comment', content, ...(typeof found === 'string' ? { problem: found } : { place: found }),
+      })
+      break
+    }
     case 'focus': {
       vditor.focus()
       break
@@ -619,7 +630,11 @@ window.addEventListener('message', (e) => {
 fixLinkClick()
 fixCut()
 handleUndoKeys()
-sendOnLeave(() => {
+const isCommentable = () => !document.body.classList.contains('vmd-in-diff')
+tellSelection(isCommentable)
+keepCommentKeys()
+/** Without waiting for Vditor to tell it */
+function sendTyped() {
   // A key that changed nothing
   if (waiting || !window.vditor || isAsLoaded()) return
   const content = vditor.getValue()
@@ -627,6 +642,7 @@ sendOnLeave(() => {
   forgetLoaded()
   lastSentContent = content
   vscode.postMessage({ command: 'edit', content, isLeaving: true })
-})
+}
+sendOnLeave(sendTyped)
 
 vscode.postMessage({ command: 'ready' })

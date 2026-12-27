@@ -187,6 +187,10 @@ function startExtension({
   const executed = []
   /** Messages shown to the user */
   const infos = []
+  /** What the extension tells the `when` clauses of package.json */
+  const contexts = {}
+  const warnings = []
+  const onDidChangeExtensions = createEvent()
   /** Texts of the documents after each edit */
   const edits = []
   /** What each edit put in the document */
@@ -291,6 +295,10 @@ function startExtension({
       },
       /** Set `host.onCommand` to do what a command of VS Code does, and give its result */
       executeCommand: async (name, ...args) => {
+        if (name === 'setContext') {
+          contexts[args[0]] = args[1]
+          return
+        }
         executed.push([name, ...args])
         if (commands[name]) return commands[name](...args)
         // Sidemark is not installed
@@ -317,8 +325,10 @@ function startExtension({
       /** Set `host.onShowText` to open the text view */
       showTextDocument: async (...args) => host.onShowText?.(...args),
       ...(tabGroups && { tabGroups }),
+      showWarningMessage: (message) => warnings.push(message),
     },
     extensions: {
+      onDidChange: onDidChangeExtensions,
       getExtension: (id) => {
         if (id === 'vscode.git' && git) return { activate: async () => git }
         if (extensions[id]) return { extensionUri: file(`/${id}`), packageJSON: { contributes: extensions[id].contributes } }
@@ -384,6 +394,9 @@ function startExtension({
     infos,
     /** Calls a command of the extension. */
     run: (name, ...args) => commands[name](...args),
+    contexts,
+    warnings,
+    onDidChangeExtensions,
     extensionPath: extensionUri.fsPath,
     /** Paths written through `vscode.workspace.fs`. Nothing reaches the real disk. */
     writes,

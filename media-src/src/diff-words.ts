@@ -21,7 +21,7 @@ export interface Place {
   left: number
   right: number
 }
-interface RenderedWord {
+export interface RenderedWord {
   text: string
   /** One for each text node that has a part of the word, without its first and last characters if asked */
   ranges: (skipStart?: number, skipEnd?: number) => Range[]
@@ -98,7 +98,7 @@ function isRewritten(words: Word[]): boolean {
 }
 
 /** Code has a source and a preview: only one of them is shown. */
-function readParts(block: HTMLElement): RenderedWord[][] {
+export function readParts(block: HTMLElement): RenderedWord[][] {
   const preview = [...block.children].find((child) => child.matches(previewSelector)) as HTMLElement
   return preview
     ? [readRendered(block, (element) => element === preview), readRendered(preview)]

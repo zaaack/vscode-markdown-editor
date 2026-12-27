@@ -184,7 +184,7 @@ describe('the small text view', () => {
     for (const panel of [older, current]) panel.viewColumn = 1
     tabGroups.onDidChangeTabs.fire()
     // For the button to be there
-    assert.deepEqual(host.executed.filter(([name]) => name === 'setContext').pop(), ['setContext', 'markdown-editor.isDiffActive', true])
+    assert.equal(host.contexts['markdown-editor.isDiffActive'], true)
     await toggle()
     await opened()
     assert.deepEqual(relays(), [[path.resolve(note), 2]])

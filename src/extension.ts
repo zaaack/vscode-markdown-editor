@@ -5,6 +5,7 @@ import { DiffEditor, isReadOnly, showLine } from './diff-pairs'
 import { PreviewScripts } from './preview-scripts'
 import { registerRelay } from './relay'
 import { ScrollSync, topLines } from './scroll-sync'
+import { addComment, allowComments, registerCommentCommand } from './sidemark'
 import { maxStickyHeadings } from './sticky-scroll'
 import { writeChanges } from './write-changes'
 const KeyVditorOptions = 'vditor.options'
@@ -118,6 +119,8 @@ export function activate(context: vscode.ExtensionContext) {
       showLine(uri, line - 1)
     )
   )
+
+  registerCommentCommand(context.subscriptions)
 
   // Register CustomTextEditorProvider (for "Open With" and default editor)
   context.subscriptions.push(
@@ -345,6 +348,7 @@ class EditorPanel {
     this._scrollSync = new ScrollSync(this._panel, this._uri, this._disposables)
     this._changeBars = new ChangeBars(this._document, this._panel.webview, this._disposables)
     this._previewScripts = new PreviewScripts(this._document, this._panel, () => true, this._disposables)
+    allowComments(this._document, this._panel, this._disposables)
 
     // Seed echo detection with the content the webview is about to receive.
     this._lastSyncedToDoc = this._document.getText()
@@ -496,6 +500,9 @@ class EditorPanel {
             await openMarkdownLink(this._uri, message.href)
             break
           }
+          case 'add-comment':
+            await addComment(this._document, message)
+            break
         }
       },
       null,
@@ -656,6 +663,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     const diff = new DiffEditor(document, webviewPanel, scrollSync, disposables)
     const changeBars = new ChangeBars(document, webviewPanel.webview, disposables)
     const previewScripts = new PreviewScripts(document, webviewPanel, () => !diff.isInDiff, disposables)
+    allowComments(document, webviewPanel, disposables)
     const readOnly = isReadOnly(uri)
     let isEditing = false
     // Echo-detection baseline for isWebviewEcho; refreshed in syncToEditor below.
@@ -846,6 +854,9 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           await openMarkdownLink(uri, message.href)
           break
         }
+        case 'add-comment':
+          await addComment(document, message)
+          break
       }
     }, null, disposables)
 
