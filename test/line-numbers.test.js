@@ -1,10 +1,10 @@
 // The line numbers on the left of the editor, in all modes.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inBoth, inEditor, options } = require('./helpers/in-editor')
+const { inBoth: inBothInRealTime, options, withClock: { inBoth, inEditor } } = require('./helpers/in-editor')
 
 /** Long enough for the numbers to be updated after a change. */
-const settle = ({ page }) => page.waitForTimeout(400)
+const settle = (editor) => editor.pass(400)
 
 /** The numbers shown, with where their middle is on the screen. */
 const read = async (editor) => {
@@ -104,7 +104,7 @@ describe('line numbers of the blocks', options, () => {
     assert.deepEqual(await linesOf(editor), [1, 3, 5, 7])
   }))
 
-  test('do not disappear while typing', inBoth('one\n\ntwo **bold**\n\nthree\n', async (editor) => {
+  test('do not disappear while typing', inBothInRealTime('one\n\ntwo **bold**\n\nthree\n', async (editor) => {
     await settle(editor)
     await editor.placeCaretAfter('two')
     const counts = await editor.page.evaluate(async () => {
@@ -178,12 +178,12 @@ describe('line numbers of the split view', options, () => {
     await editor.placeCaretAfter('one')
     await editor.page.keyboard.press('Enter')
     assert.deepEqual(await linesOf(editor), upTo(3))
-    await editor.page.waitForTimeout(1000) // Vditor saves the state for undo
+    await editor.pass(1000) // Vditor saves the state for undo
     await editor.page.locator('button[data-type="line"]').dispatchEvent('click')
     const count = (await editor.page.evaluate(() => window.vditor.vditor.sv.element.value)).split('\n').length
     assert.ok(count > 3)
     assert.deepEqual(await linesOf(editor), upTo(count))
-    await editor.page.waitForTimeout(1000)
+    await editor.pass(1000)
     await editor.page.locator('button[data-type="undo"]').dispatchEvent('click')
     assert.deepEqual(await linesOf(editor), upTo(3))
   }))

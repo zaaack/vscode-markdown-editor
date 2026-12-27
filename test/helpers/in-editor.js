@@ -36,46 +36,58 @@ const withLimit = async (run) => {
   }
 }
 
-/** Opens `markdown` in its own page and runs `check` on it. */
-const inEditor = (markdown, check, init) => async (t) => {
-  if (!browser) return t.skip('no Chrome, Edge or Playwright browser installed')
-  let editor
-  try {
-    await withLimit(async () => {
-      editor = await openEditor(browser, files, markdown, init)
-      await check(editor)
-    })
-  } finally {
-    await editor?.close()
-  }
-}
-
 const modes = ['wysiwyg', 'ir', 'sv', 'wysiwyg', 'ir']
 
-/** Checks that `markdown` stays as is when typing after "end" and changing mode. */
-const keepsAll = (markdown) =>
-  inEditor(markdown, async (editor) => {
-    assert.equal(await editor.markdown(), markdown)
-    let end = 'end'
-    for (const mode of ['ir', ...modes]) {
-      await editor.switchTo(mode)
-      assert.equal(await editor.markdown(), markdown.replace('end', end), mode)
-      if (mode === 'sv') continue
-      await editor.placeCaretAfter(end)
-      await editor.type('Z')
-      end += 'Z'
-      assert.equal(await editor.lastEdit(), markdown.replace('end', end), mode)
+/** The functions that run a test in its own editor, opened with `common`. */
+const makeHelpers = (common) => {
+  /** Opens `markdown` in its own page and runs `check` on it. */
+  const inEditor = (markdown, check, init) => async (t) => {
+    if (!browser) return t.skip('no Chrome, Edge or Playwright browser installed')
+    let editor
+    try {
+      await withLimit(async () => {
+        editor = await openEditor(browser, files, markdown, { ...common, ...init })
+        await check(editor)
+      })
+    } finally {
+      await editor?.close()
     }
-  })
-
-/** Runs `check` in a new editor for each mode. */
-const inBoth = (markdown, check) => async (t) => {
-  for (const mode of ['wysiwyg', 'ir']) {
-    await t.test(mode, inEditor(markdown, async (editor) => {
-      await editor.switchTo(mode)
-      await check(editor, mode)
-    }))
   }
+
+  /** Checks that `markdown` stays as is when typing after "end" and changing mode. */
+  const keepsAll = (markdown) =>
+    inEditor(markdown, async (editor) => {
+      assert.equal(await editor.markdown(), markdown)
+      let end = 'end'
+      for (const mode of ['ir', ...modes]) {
+        await editor.switchTo(mode)
+        assert.equal(await editor.markdown(), markdown.replace('end', end), mode)
+        if (mode === 'sv') continue
+        await editor.placeCaretAfter(end)
+        await editor.type('Z')
+        end += 'Z'
+        assert.equal(await editor.lastEdit(), markdown.replace('end', end), mode)
+      }
+    })
+
+  /** Runs `check` in a new editor for each mode. */
+  const inBoth = (markdown, check) => async (t) => {
+    for (const mode of ['wysiwyg', 'ir']) {
+      await t.test(mode, inEditor(markdown, async (editor) => {
+        await editor.switchTo(mode)
+        await check(editor, mode)
+      }))
+    }
+  }
+
+  return { inBoth, inEditor, keepsAll }
 }
 
-module.exports = { inBoth, inEditor, keepsAll, modes, options, withLimit }
+module.exports = {
+  ...makeHelpers({}),
+  /** The same with a simulated clock: `pass` is immediate, whatever the load of the computer. */
+  withClock: makeHelpers({ clock: true }),
+  modes,
+  options,
+  withLimit,
+}

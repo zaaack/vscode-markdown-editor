@@ -62,10 +62,18 @@ async function buildWebview() {
  * Opens `markdown` in the editor. Nothing is read from the network. `init` is added to the
  * message that opens the file, such as its `scrollTop` or the saved `options`. `locale` is the
  * language of VS Code. Only the editors of the same `context` can be linked to each other.
- * `beforeLoad` runs in the page before anything else.
+ * `beforeLoad` runs in the page before anything else. With `clock`, the time of the page is simulated,
+ * for `pass` to be immediate.
  */
-async function openEditor(browser, files, markdown, { locale = 'en-US', context, beforeLoad, ...init } = {}) {
-  const tab = await (context ? context.newPage() : browser.newPage({ locale }))
+async function openEditor(browser, files, markdown, { locale = 'en-US', context, beforeLoad, clock = false, ...init } = {}) {
+  // Without a `context`, the page has its own: the clock is the one of all the pages of a context
+  const own = context ? undefined : await browser.newContext({ locale })
+  if (clock) {
+    if (!own) throw new Error('A page with a simulated clock cannot share its context')
+    await own.addInitScript(() => (window.realFrame = window.requestAnimationFrame))
+    await own.clock.install()
+  }
+  const tab = await (own ?? context).newPage()
   // Less than the test, for its error to tell what was waited for
   tab.setDefaultTimeout(testTime / 2)
   await tab.route('**/*', (route) => {
@@ -85,6 +93,10 @@ async function openEditor(browser, files, markdown, { locale = 'en-US', context,
   })
   if (beforeLoad) await tab.addInitScript(beforeLoad)
   await tab.goto(origin)
+  // Playwright does not promise the order of the scripts
+  if (clock && !(await tab.evaluate(() => String(window.realFrame).includes('[native code]')))) {
+    throw new Error('The simulated clock was installed first')
+  }
   await tab.evaluate(([content, init]) => {
     const message = { command: 'update', type: 'init', theme: 'light', options: {}, content, ...init }
     window.postMessage(message, '*')
@@ -140,9 +152,28 @@ async function openEditor(browser, files, markdown, { locale = 'en-US', context,
     },
     /** Names of the messages sent to VS Code so far. */
     commands: () => tab.evaluate(() => window.sent.map((m) => m.command)),
+    /**
+     * Lets `ms` pass. With the `clock`, at once. Without it, in small steps that the page counts
+     * itself: they take longer when the page is late.
+     */
+    pass: async (ms) => {
+      if (!clock) {
+        return tab.evaluate(async (steps) => {
+          for (let i = 0; i < steps; i++) await new Promise((resolve) => setTimeout(resolve, 20))
+        }, Math.ceil(ms / 20))
+      }
+      // Real images in between: the browser only tells the new sizes when it draws
+      const draw = () => tab.evaluate(() =>
+        new Promise((resolve) => window.realFrame(() => window.realFrame(() => resolve()))))
+      await draw()
+      for (let i = 0; i < 2; i++) {
+        await tab.clock.runFor(Math.ceil(ms / 2))
+        await draw()
+      }
+    },
     /** The Playwright page, for clicks and anything else. */
     page: tab,
-    close: () => tab.close(),
+    close: () => (own ?? tab).close(),
   }
 }
 

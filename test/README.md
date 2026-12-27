@@ -47,6 +47,13 @@ Each running browser has a `markdown-editor-tests-<number>.lock` file in the tem
 
 With 4 processor cores or fewer, a file opens fewer pages at the same time: see `options` in `in-editor.js`.
 
+## Waits
+
+Do not use `page.waitForTimeout`: on a busy computer, the editor may not have finished in time. Instead, wait for:
+
+- **a result**: `page.waitForFunction`;
+- **a time**, such as the pause before a step to undo is recorded: `editor.pass(ms)`. With the functions of `withClock`, in `in-editor.js`, the clock of the page is simulated and `pass` is immediate. Use them unless the test looks at the images one by one, uses a worker, or measures the time that something takes.
+
 ## Time limits
 
 Each test of the editor has 2 minutes, and each wait or action in its page has 1 minute: see `testTime` in `webview.js`. Do not set a `timeout` on a `describe`: it is the limit of the whole group, and Node cancels all the tests that are left when the group is slow. To check that a function is fast enough, use `cpuTime` instead of a clock.

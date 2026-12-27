@@ -1,7 +1,7 @@
 // Ctrl+Z: what it undoes, where the caret and the view are after it, and who undoes: the editor or VS Code.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inEditor } } = require('./helpers/in-editor')
 const { startExtension, file } = require('./helpers/extension-host')
 
 const inModes = (modes) => (name, markdown, check, init = {}) => {
@@ -15,7 +15,7 @@ const inAllModes = inModes(['ir', 'wysiwyg', 'sv'])
 const long = Array.from({ length: 90 }, (_, i) => `Text ${i}.`).join('\n\n') + '\n'
 
 /** The history is only written after a pause. */
-const pause = (editor) => editor.page.waitForTimeout(1000)
+const pause = (editor) => editor.pass(1000)
 const typeAfter = async (editor, text, typed) => {
   await editor.placeCaretAfter(text)
   await editor.type(typed)

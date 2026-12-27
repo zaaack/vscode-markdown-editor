@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { file, gitFile, startExtension } = require('./helpers/extension-host')
-const { inEditor, options } = require('./helpers/in-editor')
+const { inEditor: inRealTime, options, withClock: { inEditor } } = require('./helpers/in-editor')
 const { cpuTime } = require('./helpers/time')
 const { diffLines, linesOf, rangesOf } = require('../out/line-diff')
 const { diffWords, splitWords } = require('../out/word-diff')
@@ -67,10 +67,10 @@ describe('words', () => {
 })
 
 describe('webview', options, () => {
-  const send = async ({ page }, original, modified, side = 'modified') => {
+  const send = async ({ page, pass }, original, modified, side = 'modified') => {
     await page.evaluate(([side, ranges]) => window.postMessage({ command: 'diff', side, ranges }, '*'),
       [side, rangesFor(original, modified, side)])
-    await page.waitForTimeout(400)
+    await pass(400)
   }
   /** The text under each mark of words, whether each block is pale, and tells of a hidden change. */
   const look = ({ page }) => page.evaluate(() => {
@@ -183,7 +183,7 @@ describe('webview', options, () => {
         return { x: left + 20, y: top + height / 2 }
       })
       await editor.page.mouse.click(x, y)
-      await editor.page.waitForTimeout(300)
+      await editor.pass(300)
       assert.deepEqual(await look(editor), pale('is', 'new,', 'but', 'still', 'not', 'shown', 'on', 'screen'))
       assert.equal(await editor.markdown(), lines(newComment, '', 'end', ''))
     }))
@@ -203,7 +203,7 @@ describe('webview', options, () => {
       assert.ok(await isOnWord())
       await editor.placeCaretAfter('bo')
       await editor.page.keyboard.press('ArrowRight')
-      await editor.page.waitForTimeout(300)
+      await editor.pass(300)
       assert.equal(await editor.page.evaluate(() => !!document.querySelector('.vditor-ir__node--expand')), mode === 'ir')
       assert.ok(await isOnWord())
     }))
@@ -223,7 +223,7 @@ describe('webview', options, () => {
       const [a, b] = [original, modified].map((text) => lines(text, '', 'end', ''))
       test(`${mode}: what replaces a source that has changed: ${name}`, inEditor(b, async (editor) => {
         await editor.switchTo(mode)
-        await editor.page.waitForTimeout(500)
+        await editor.pass(500)
         const text = await editor.markdown()
         await send(editor, a, b)
         const { marks, place } = await editor.page.evaluate((target) => {
@@ -243,7 +243,7 @@ describe('webview', options, () => {
         assert.ok(marks[0].every((side, i) => Math.abs(side - place[i]) < 2), `${marks[0]} / ${place}`)
         assert.deepEqual((await look(editor)).blocks, ['pale'], 'nothing is hidden any more')
         await editor.page.mouse.click((place[0] + place[2]) / 2, (place[1] + place[3]) / 2)
-        await editor.page.waitForTimeout(300)
+        await editor.pass(300)
         const open = await look(editor)
         assert.deepEqual([open.words.map((word) => word.replace(/[$&;\u200b]/g, '')).filter(Boolean), open.blocks], [words, ['pale']])
         assert.equal(await editor.markdown(), text)
@@ -269,7 +269,7 @@ describe('webview', options, () => {
           const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
           view.querySelector('table').scrollLeft = 1e5
         })
-        await editor.page.waitForTimeout(100)
+        await editor.pass(100)
         assert.deepEqual(await look(editor), pale('new'))
       }))
 
@@ -278,7 +278,7 @@ describe('webview', options, () => {
       cell: (text) => lines('| a | b |', '| - | - |', `| first | ${text} |`),
     })) {
       const [a, b] = ['one two three four', 'one 2 three four'].map((text) => lines(wrap(text), '', 'end', ''))
-      test(`${mode}: what is typed is shown at once, without blinking: ${name}`, inEditor(b, async (editor) => {
+      test(`${mode}: what is typed is shown at once, without blinking: ${name}`, inRealTime(b, async (editor) => {
         await editor.switchTo(mode)
         // In a block that is as before, then in one that had changes
         for (const [original, start] of [[b, []], [a, ['2']]]) {
@@ -295,7 +295,7 @@ describe('webview', options, () => {
             requestAnimationFrame(() => setTimeout(watch))
           })
           await editor.type(' new')
-          await editor.page.waitForTimeout(500)
+          await editor.pass(500)
           const counts = await editor.page.evaluate(() => {
             window.isWatching = false
             return window.counts
@@ -303,7 +303,7 @@ describe('webview', options, () => {
           assert.ok(counts.every((count, i) => !i || count >= counts[i - 1]), counts.join())
           assert.deepEqual(await look(editor), pale(...start, 'new'))
           for (let i = 0; i < 4; i++) await editor.page.keyboard.press('Backspace')
-          await editor.page.waitForTimeout(100)
+          await editor.pass(100)
           assert.deepEqual((await look(editor)).words, start)
           // The editor aligns the columns again
           const withoutPadding = (text) => text.replace(/ +(?=\|)/g, ' ').replace(/-+/g, '-')
