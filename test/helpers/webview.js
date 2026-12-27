@@ -111,7 +111,9 @@ async function openEditor(browser, files, markdown, { locale = 'en-US', context,
             const index = (before + node.data).indexOf(text)
             if (index >= 0) {
               getSelection().collapse(node, index + text.length - before.length)
-              return
+              // The editor shows the tags around the caret: a key pressed before they are drawn
+              // can write at another place. Nobody types that fast after a click.
+              return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
             }
             before += node.data
             last = node

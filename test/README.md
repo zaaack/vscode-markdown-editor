@@ -44,6 +44,8 @@ The limit is for the whole computer, not for one command: tests started from ano
 
 Each running browser has a `markdown-editor-tests-<number>.lock` file in the temporary folder, with the number of the process that uses it. The file of a process that was killed is ignored, so there is no need to delete it.
 
+With fewer than 4 processor cores, a file opens fewer pages at the same time and its tests have more time: see `options` in `in-editor.js`.
+
 ## Failures on a busy computer
 
 > [!WARNING]

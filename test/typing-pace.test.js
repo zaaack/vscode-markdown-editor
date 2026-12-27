@@ -62,22 +62,32 @@ describe('webview', options, () => {
   }))
 
   test('opening a block or folding a section does not convert the text again', inBoth(`<details>\n<summary>title</summary>\n\ninside\n\n</details>\n\n\`\`\`js\ncode\n\`\`\`\n\na $x$ formula\n\n${big}`, async (editor) => {
-    const time = () => editor.page.evaluate(() => {
-      const start = performance.now()
-      const text = window.vditor.getValue()
-      return [performance.now() - start, text]
+    // Counted, as the time depends on the computer: the blocks are only read, and their state written
+    // with JSON.stringify, when something has to be converted
+    const convert = () => editor.page.evaluate(() => {
+      const { stringify } = JSON
+      let count = 0
+      JSON.stringify = (...args) => {
+        count++
+        return stringify(...args)
+      }
+      try {
+        return [window.vditor.getValue(), count]
+      } finally {
+        JSON.stringify = stringify
+      }
     })
     // In ir mode, the first click adds the buttons of the tables to the page
     await editor.page.locator('p:visible').last().click()
     await editor.page.waitForTimeout(100)
     await editor.page.evaluate(() => window.vditor.vditor[window.vditor.vditor.currentMode].element.querySelectorAll('p')[5].append('new'))
-    const [first, text] = await time()
+    const [text, count] = await convert()
+    assert.ok(text.includes('new'))
+    assert.ok(count > 0, 'a change is converted')
     for (const target of ['[data-html-part="head"]', '[data-type="code-block"] > pre:last-of-type', 'p .katex']) {
       await editor.page.locator(target).locator('visible=true').first().click()
       await editor.page.waitForTimeout(100)
-      const [next, same] = await time()
-      assert.equal(same, text)
-      assert.ok(next < first / 2, `${target}: ${first} ms, then ${next} ms`)
+      assert.deepEqual(await convert(), [text, 0], target)
     }
   }))
 
