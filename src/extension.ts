@@ -2,6 +2,7 @@ import * as vscode from 'vscode'
 import * as NodePath from 'path'
 import { ChangeBars } from './change-bars'
 import { DiffEditor, isReadOnly } from './diff-pairs'
+import { registerRelay } from './relay'
 import { ScrollSync } from './scroll-sync'
 import { maxStickyHeadings } from './sticky-scroll'
 const KeyVditorOptions = 'vditor.options'
@@ -123,6 +124,7 @@ export function activate(context: vscode.ExtensionContext) {
     )
   )
 
+  registerRelay(context, DiffEditor)
   context.globalState.setKeysForSync([KeyVditorOptions])
 }
 
@@ -775,7 +777,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           if (!readOnly) EditorPanel._scrollPositions.set(uri.fsPath, message.top || 0)
           if (message.isLeader) diff.scrollOtherTo(message.top, message.isRealigned)
           // Without the same heights, the other side needs the line too
-          if (diff.isInDiff && !diff.isAligned) webviewPanel.webview.postMessage({ command: 'get-line' })
+          if (diff.isInDiff && !diff.isAligned) webviewPanel.webview.postMessage({ command: 'get-line', ...diff.place })
           else scrollSync.onScroll()
           break
         case 'diff-layout':

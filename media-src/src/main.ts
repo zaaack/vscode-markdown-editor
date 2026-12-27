@@ -560,11 +560,11 @@ window.addEventListener('message', (e) => {
         if (!isAligned(element)) return
         scrollOther(element.scrollTop)
         vscode.postMessage({ command: 'scroll', top: element.scrollTop, isLeader: !isDirect() })
-      })
+      }, msg.above, msg.below)
       break
     }
     case 'get-line': {
-      sendLine(getShownMarkdown)
+      sendLine(getShownMarkdown, msg.above, msg.isForced)
       break
     }
     case 'focus': {

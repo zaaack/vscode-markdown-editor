@@ -7,6 +7,7 @@
 import * as vscode from 'vscode'
 import { alignSides, Layout } from './diff-align'
 import { Change, diffLines, linesOf, rangesOf, Side, translateLine } from './line-diff'
+import { placeOf } from './relay'
 import { ScrollSync } from './scroll-sync'
 import { diffWords } from './word-diff'
 
@@ -35,7 +36,10 @@ export function isReadOnly({ scheme }: vscode.Uri): boolean {
 }
 
 let pairTimer: NodeJS.Timeout | undefined
-const updatePairs = () => DiffEditor.pair([...editors])
+const updatePairs = () => {
+  DiffEditor.pair([...editors])
+  DiffEditor.onPair()
+}
 
 export class DiffEditor {
   private _other: DiffEditor | undefined
@@ -74,8 +78,8 @@ export class DiffEditor {
     editors.push(this)
     _scrollSync.followsText = () => !this._other || this._textSide === this
     // When the sides are aligned, the webview moves the other one itself, to the same height
-    _scrollSync.onFollow = (line) => {
-      if (!this.isAligned) this._scrollOther(line)
+    _scrollSync.onFollow = (line, below) => {
+      if (!this.isAligned) this._scrollOther(line, below)
     }
     updatePairs()
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
@@ -87,6 +91,28 @@ export class DiffEditor {
       pairTimer = setTimeout(updatePairs)
     }, null, disposables)
     disposables.push({ dispose: () => this._dispose() })
+  }
+
+  /** Called when the editors that are shown, or shown together, may have changed */
+  static onPair = () => {}
+
+  /** The file whose diff is shown in the group `column`, if there is one. */
+  static fileIn(column: number): vscode.Uri | undefined {
+    return editors.find(({ _other, _panel, _document: { uri } }) =>
+      _other && _panel.visible && _panel.viewColumn === column && isFile(uri))?._document.uri
+  }
+
+  /** Whether the file is open, alone or in a diff. */
+  static isOpen(uri: string): boolean {
+    return editors.some(({ _document }) => _document.uri.toString() === uri)
+  }
+
+  /** Asks the line that the editor of the file shows, even if the user did not scroll it. */
+  static askLine(uri: string) {
+    for (const { _document, _panel } of editors) {
+      if (_document.uri.toString() !== uri || !_panel.visible) continue
+      _panel.webview.postMessage({ command: 'get-line', isForced: true, ...placeOf(_document.uri) })
+    }
   }
 
   /** In a diff, VS Code may tell that neither of the two sides is active. */
@@ -219,6 +245,12 @@ export class DiffEditor {
     return sides.find((side) => side?._scrollSync.hasText)
   }
 
+  /** Where the lines are in both sides, when a preview follows them. */
+  get place() {
+    const side = this._textSide
+    return side && placeOf(side._document.uri)
+  }
+
   /** The user scrolled this side to `line`: the text views follow, and the other side too. */
   onLine(line: number) {
     if (!Number.isFinite(line)) return
@@ -227,11 +259,13 @@ export class DiffEditor {
     if (!this.isAligned) this._scrollOther(line)
   }
 
-  private _scrollOther(line: number) {
+  private _scrollOther(line: number, below?: number) {
     if (!this._other || !Number.isFinite(line)) return
     this._other._panel.webview.postMessage({
       command: 'show-line',
       line: translateLine(line, this._changes, this._side),
+      below,
+      ...this.place,
     })
   }
 

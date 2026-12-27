@@ -93,6 +93,49 @@ const createTextEditor = (uri, text, line = 0, character = 0) => {
   }
 }
 
+/** The tab groups of VS Code. Each of `groups` has the tabs of a group: the last one is shown. */
+const createTabGroups = (...groups) => {
+  const onDidChangeTabs = createEvent()
+  const onDidChangeTabGroups = createEvent()
+  const all = []
+  const renumber = () => all.forEach((group, i) => (group.viewColumn = i + 1))
+  const tabGroups = {
+    all,
+    onDidChangeTabs,
+    onDidChangeTabGroups,
+    /** Adds a group after the group `after` */
+    addGroup: (after = all.length) => {
+      const group = { tabs: [], activeTab: undefined }
+      all.splice(after, 0, group)
+      renumber()
+      return group
+    },
+    /** Opens a tab in the group, or shows it if it is there */
+    show: (group, tab) => {
+      tab.group = group
+      if (!group.tabs.includes(tab)) group.tabs.push(tab)
+      group.activeTab = tab
+      onDidChangeTabs.fire()
+      return tab
+    },
+    close: async (tab) => {
+      const { group } = tab
+      group.tabs.splice(group.tabs.indexOf(tab), 1)
+      if (group.activeTab === tab) group.activeTab = group.tabs[group.tabs.length - 1]
+      if (!group.tabs.length && all.length > 1) all.splice(all.indexOf(group), 1)
+      renumber()
+      if (!all.includes(tabGroups.activeTabGroup)) tabGroups.activeTabGroup = all[0]
+      onDidChangeTabs.fire()
+    },
+  }
+  for (const tabs of groups) {
+    const group = tabGroups.addGroup()
+    for (const tab of tabs) tabGroups.show(group, tab)
+  }
+  tabGroups.activeTabGroup = all[0]
+  return tabGroups
+}
+
 const isInside = (folder, fsPath) => {
   const relative = path.relative(folder, fsPath)
   return (
@@ -110,6 +153,8 @@ const isInside = (folder, fsPath) => {
  * @param {string} [options.activeFile] file shown in the active text editor
  * @param {object[]} [options.textEditors] text views on the screen, see `createTextEditor`
  * @param {object} [options.git] exports of the Git extension, see `createGit`. Not installed by default
+ * @param {object} [options.tabGroups] see `createTabGroups`. Missing by default, as before VS Code 1.67
+ * @param {object} [options.workspaceState] what the extension stored for the opened folder
  * @param {number} [options.themeKind] kind of the color theme of VS Code, dark by default
  */
 function startExtension({
@@ -121,6 +166,8 @@ function startExtension({
   textEditors = [],
   themeKind = 2,
   git,
+  tabGroups,
+  workspaceState = {},
 } = {}) {
   const extensionUri = file('/extension')
   const commands = {}
@@ -136,6 +183,8 @@ function startExtension({
   const onDidChangeConfiguration = createEvent()
   /** Commands of VS Code that were called, with their arguments */
   const executed = []
+  /** Messages shown to the user */
+  const infos = []
   /** Texts written in the documents */
   const edits = []
   const createPanel = (options) => {
@@ -196,7 +245,7 @@ function startExtension({
         this.text = text
       }
     },
-    TextEditorRevealType: { AtTop: 3 },
+    TextEditorRevealType: { InCenter: 1, AtTop: 3 },
     ViewColumn: { One: 1 },
     ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
     commands: {
@@ -204,10 +253,10 @@ function startExtension({
         commands[name] = handler
         return event()
       },
-      /** Set `host.onCommand` to do what a command of VS Code does */
+      /** Set `host.onCommand` to do what a command of VS Code does, and give its result */
       executeCommand: async (...args) => {
         executed.push(args)
-        await host.onCommand?.(...args)
+        return host.onCommand?.(...args)
       },
     },
     window: {
@@ -225,6 +274,10 @@ function startExtension({
       visibleTextEditors: textEditors,
       onDidChangeTextEditorVisibleRanges,
       showErrorMessage() {},
+      showInformationMessage: (message) => infos.push(message),
+      /** Set `host.onShowText` to open the text view */
+      showTextDocument: async (...args) => host.onShowText?.(...args),
+      ...(tabGroups && { tabGroups }),
     },
     extensions: {
       getExtension: (id) => (id === 'vscode.git' && git ? { activate: async () => git } : undefined),
@@ -269,6 +322,10 @@ function startExtension({
       subscriptions: [],
       extensionUri,
       globalState: { setKeysForSync() {}, get() {}, update() {} },
+      workspaceState: {
+        get: (key, fallback) => workspaceState[key] ?? fallback,
+        update: async (key, value) => void (workspaceState[key] = value),
+      },
     })
   } finally {
     Module._load = load
@@ -276,6 +333,9 @@ function startExtension({
 
   const host = {
     executed,
+    infos,
+    /** Calls a command of the extension. */
+    run: (name, ...args) => commands[name](...args),
     extensionPath: extensionUri.fsPath,
     /** Paths written through `vscode.workspace.fs`. Nothing reaches the real disk. */
     writes,
@@ -317,4 +377,4 @@ function startExtension({
   return host
 }
 
-module.exports = { startExtension, createGit, createTextEditor, file, gitFile, isInside }
+module.exports = { startExtension, createGit, createTabGroups, createTextEditor, file, gitFile, isInside }

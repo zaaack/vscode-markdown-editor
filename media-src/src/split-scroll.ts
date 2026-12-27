@@ -209,9 +209,19 @@ function lineAt(points: Point[], y: number): number {
   return close.length ? close[close.length - 1].line : convert(points, y, 'y', 'line')
 }
 
-/** Line at the top of the view, under the headings that stay there. */
-export function topLine(mode: string, markdown: string): number {
+/**
+ * From the top of a preview beside the editor to the top of the view, which is under the toolbar.
+ * The preview starts `above` pixels higher than the page of the editor.
+ */
+const belowPreviewTop = (element: HTMLElement, above: number) => element.getBoundingClientRect().top + above
+
+/**
+ * Line at the top of the view, under the headings that stay there. With `above`, line at the height
+ * of the top of a preview: the headings do not count, so it does not jump when they change.
+ */
+export function topLine(mode: string, markdown: string, above?: number): number {
   const element = scrollerOf(mode)
+  if (above !== undefined) return lineAt(pointsOf(mode, markdown), element.scrollTop - belowPreviewTop(element, above))
   return lineAt(pointsOf(mode, markdown), element.scrollTop + hiddenHeight(element))
 }
 
@@ -220,16 +230,19 @@ export let stopShowing = () => {}
 
 /**
  * Shows `line` at the top, under the headings that stay there. It is done again if the diagrams
- * and images above it change the height. `onMove` is called each time.
+ * and images above it change the height. `onMove` is called each time. For `above`, see `topLine`.
  */
-export function showLine(mode: string, markdown: string, line: number, onMove?: (element: HTMLElement) => void) {
+export function showLine(mode: string, markdown: string, line: number, onMove?: (element: HTMLElement) => void, above?: number) {
   stopShowing()
   const element = scrollerOf(mode)
   let height: number
   const show = () => {
     if (element.scrollHeight === height) return
     height = element.scrollHeight
-    setScrollTop(element, scrollTopFor(element, convert(pointsOf(mode, markdown), line, 'line', 'y')))
+    const y = convert(pointsOf(mode, markdown), line, 'line', 'y')
+    // Both reach their very top
+    const isBeside = above !== undefined && line > 0
+    setScrollTop(element, isBeside ? y + belowPreviewTop(element, above) : scrollTopFor(element, y))
     onMove?.(element)
   }
   // Before each image, for the text not to be seen elsewhere: sections are folded right after this

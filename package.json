@@ -23,6 +23,7 @@
   ],
   "activationEvents": [
     "onCommand:markdown-editor.openEditor",
+    "onCommand:markdown-editor.togglePreviewSync",
     "onWebviewPanel:markdown-editor",
     "onLanguage:markdown",
     "onCustomEditor:markdown-editor.customEditor"
@@ -38,6 +39,12 @@
         "command": "markdown-editor.openEditor",
         "title": "Open with markdown editor",
         "category": "markdown-editor"
+      },
+      {
+        "command": "markdown-editor.togglePreviewSync",
+        "title": "Toggle scroll sync with the markdown previews",
+        "category": "markdown-editor",
+        "icon": "$(split-vertical)"
       }
     ],
     "languages": [
@@ -61,6 +68,13 @@
           "when": "resourceLangId == markdown || resourceExtname == .mdc",
           "command": "markdown-editor.openEditor",
           "group": "1_open"
+        }
+      ],
+      "editor/title": [
+        {
+          "when": "activeCustomEditorId == markdown-editor.customEditor || markdown-editor.isDiffActive",
+          "command": "markdown-editor.togglePreviewSync",
+          "group": "navigation"
         }
       ]
     },
@@ -113,6 +127,12 @@
           "type": "boolean",
           "default": true,
           "description": "Scroll the editor together with the text and diff views of the same file. The markdown previews follow too, as long as one of these views is visible."
+        },
+        "markdown-editor.previewSyncHeight": {
+          "type": "number",
+          "default": 80,
+          "minimum": 60,
+          "description": "Height in pixels, with its tab, of the small text view that the markdown previews follow. It is best with a single line of text."
         },
         "markdown-editor.stickyScroll": {
           "type": "string",

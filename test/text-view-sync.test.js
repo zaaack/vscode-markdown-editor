@@ -281,6 +281,50 @@ describe('webview', options, () => {
     }, { line: lineOf('Section 14'), scrollTop: 100, options: { mode } }))
   }
 
+  for (const mode of ['ir', 'wysiwyg', 'sv']) {
+    test(`${mode}: with a preview, the same text is at the same height on the screen`, inMode(mode, async (editor) => {
+      const top = await editor.page.evaluate(() =>
+        window.vditor.vditor[window.vditor.vditor.currentMode].element.getBoundingClientRect().top)
+      await scrollBy(editor, (await distanceOf(editor, 'Section 14')) + top + 22)
+      await post(editor, { command: 'get-line', above: 22 })
+      const lines = await sentLines(editor)
+      assert.equal(lines.length, 1)
+      assert.ok(Math.abs(lines[0] - lineOf('Section 14')) < 0.5, `${lines[0]}, not ${lineOf('Section 14')}`)
+      await post(editor, { command: 'show-line', line: lineOf('Section 5'), above: 22 })
+      await editor.page.waitForTimeout(600)
+      const distance = await distanceOf(editor, 'Section 5')
+      assert.ok(Math.abs(distance + top + 22) < 3, `${distance}px, not ${-top - 22}px`)
+      await post(editor, { command: 'show-line', line: 0, above: 22 })
+      assert.equal(await scrollTopOf(editor), 0)
+    }))
+  }
+
+  for (const [name, part] of [['top', 0], ['middle', 0.5]]) {
+    test(`follows a preview that tells the line at its ${name}`, inMode('ir', async (editor) => {
+      const [top, height] = await editor.page.evaluate(() =>
+        [window.vditor.vditor.ir.element.getBoundingClientRect().top, window.innerHeight])
+      const [above, below] = [22, 80]
+      /** Where the heading must be, from the top of the view */
+      const expected = part * (above + height + below) - above - top
+      await scrollBy(editor, (await distanceOf(editor, 'Section 10')) - expected)
+      // The second one goes further, in the same move
+      for (const section of ['Section 10', 'Section 14']) {
+        await post(editor, { command: 'show-line', line: lineOf(section), above, below })
+        const distance = await distanceOf(editor, section)
+        assert.ok(Math.abs(distance - expected) < 3, `${section}: ${distance}px, not ${expected}px`)
+      }
+    }))
+  }
+
+  test('tells the line without a scroll when a relay opens', inMode('ir', async (editor) => {
+    await post(editor, { command: 'show-line', line: lineOf('Section 14') })
+    await isAtTop(editor, 'Section 14')
+    await post(editor, { command: 'get-line', isForced: true })
+    const [line, ...others] = await sentLines(editor)
+    assert.deepEqual(others, [])
+    assert.ok(Math.abs(line - lineOf('Section 14')) < 0.5, `${line}`)
+  }))
+
   test('follows after each change of mode, with typing', inEditor(markdown, async (editor) => {
     await editor.page.setViewportSize({ width: 1400, height: 900 })
     let added = 0
