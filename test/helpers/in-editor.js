@@ -1,5 +1,6 @@
 // Runs each test in its own editor. The browser is shared by the tests of a file.
 const assert = require('node:assert/strict')
+const { availableParallelism } = require('node:os')
 const { before, after } = require('node:test')
 const { launchBrowser, buildWebview, openEditor } = require('./webview')
 
@@ -14,8 +15,13 @@ before(async () => {
 })
 after(() => browser?.close())
 
-/** Each test has its own page: too many at once would use all the memory. */
-const options = { concurrency: 12, timeout: 60000 }
+/**
+ * Each test has its own page: too many at once would use all the memory. With few processor cores,
+ * they would also slow each other down until they fail. The timeout is also the one of a whole
+ * `describe`, which then takes longer.
+ */
+const cores = availableParallelism()
+const options = cores < 4 ? { concurrency: cores * 2, timeout: 600000 } : { concurrency: 12, timeout: 60000 }
 
 /** Opens `markdown` in its own page and runs `check` on it. */
 const inEditor = (markdown, check, init) => async (t) => {
