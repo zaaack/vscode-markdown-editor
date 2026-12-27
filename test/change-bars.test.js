@@ -113,9 +113,10 @@ describe('extension', () => {
   })
 
   test('the setting of the text editor', async () => {
-    for (const [value, count] of [['all', 1], ['gutter', 1], ['none', 0], ['overview', 0]]) {
+    for (const [value, count] of [['all', 1], ['gutter', 1], ['overview', 1], ['minimap', 0], ['none', 0]]) {
       const { panel } = await open(createGit(commits, 'first'), 'z', { vscodeConfig: { 'scm.diffDecorations': value } })
       assert.equal(all(panel).length, count, value)
+      assert.deepEqual(panel.posted.filter((m) => m.command === 'file-changes').map((m) => m.shown), count ? [value] : [])
     }
     const vscodeConfig = {}
     const { host, panel } = await open(createGit(commits, 'second'), undefined, { vscodeConfig })

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { before, after, describe, test } = require('node:test')
 const { createTextEditor, file, gitFile, startExtension } = require('./helpers/extension-host')
 const { launchBrowser, buildWebview, openEditor } = require('./helpers/webview')
-const { options } = require('./helpers/in-editor')
+const { inEditor, options } = require('./helpers/in-editor')
 const { alignSides } = require('../out/diff-align')
 const { diffLines } = require('../out/line-diff')
 
@@ -203,6 +203,12 @@ describe('webview', options, () => {
     'paragraph added': [lines('# T', '', 'one', '', 'two', ''), lines('# T', '', 'one', '', long, '', 'two', ''), ['T', 'one', 'two']],
     'paragraph removed': [lines('one', '', long, '', '## two', ''), lines('one', '', '## two', ''), ['one', 'two']],
     'longer paragraph': [lines('one', '', 'x', '', 'two', ''), lines('one', '', `x ${long}`, '', 'two', ''), ['one', 'x', 'two']],
+    'paragraph split': [lines('one', '', `x ${long} y ${long}`, '', 'two', ''), lines('one', '', `x ${long}`, '', `y ${long}`, '', 'two', ''), ['one', 'x', 'two']],
+    'paragraphs joined': [lines('one', '', `x ${long}`, '', `y ${long}`, '', 'two', ''), lines('one', '', `x ${long} y ${long}`, '', 'two', ''), ['one', 'x', 'two']],
+    'paragraph split after a new one and empty lines': [
+      lines('one', '', 'x is the first part, and y is the second one', '', 'two', ''),
+      lines('one', '', '', '', 'new', '', 'x is the first part,', '', 'and y is the second one', '', 'two', ''), ['one', 'x', 'two'],
+    ],
     'added at the end': [lines('one', ''), lines('one', '', long, ''), ['one']],
     'added at the start': [lines('one', ''), lines(long, '', 'one', ''), ['one']],
     'items of a list': [
@@ -325,6 +331,41 @@ describe('webview', options, () => {
     await checkAligned(['one', 'end'])
     assert.equal(await modified.editor.markdown(), lines('one', '', 'new words', '', 'twoZ', '', 'end', ''))
   }))
+
+  /** The marks of a side, and whether the color of the empty lines goes from the text above to the one below. */
+  const marksIn = ({ page }) => page.evaluate(() => {
+    const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+    const texts = [...element.children].filter((block) => block.textContent.replace(/\u200b/g, '').trim()).map((block) => block.getBoundingClientRect())
+    return [...document.querySelectorAll('.vmd-diff-marks:not([hidden]) > div:not(.vmd-diff-space, .vmd-diff-place)')].map((mark) => {
+      const { top, bottom } = mark.getBoundingClientRect()
+      const type = mark.className.replace(/vmd-diff-/g, '')
+      if (type !== 'empty') return type
+      const isWhole = texts.some((above, i) => Math.abs(above.bottom - top) < 1 && Math.abs(texts[i + 1]?.top - bottom) < 1)
+      return `empty${isWhole ? ', whole' : ''}`
+    })
+  })
+  const toSplit = lines('one', '', 'x is the first part of it. And this is the second part, with more words.', '', 'two', '', 'end', '')
+  const pale = 'block partial'
+  // Where Enter is pressed, how many times, and what is seen in both sides
+  for (const [name, at, count, inOriginal, inModified] of [
+    ['once in a paragraph', 'of it.', 1, [pale], [pale, pale]],
+    ['twice in a paragraph', 'of it.', 2, [pale], [pale, pale, 'empty, whole']],
+    ['three times in a paragraph', 'of it.', 3, [pale], [pale, pale, 'empty, whole']],
+    ['twice, nearer to the end', 'second part,', 2, [pale], [pale, pale, 'empty, whole']],
+    ['twice between two paragraphs', 'more words.', 2, [], ['empty, whole']],
+  ]) {
+    test(`Enter pressed ${name}`, inBothModes(toSplit, toSplit, async ({ original, modified, settle, checkAligned }) => {
+      await modified.editor.placeCaretAfter(at)
+      for (let i = 0; i < count; i++) {
+        await modified.page.keyboard.press('Enter')
+        await modified.page.waitForTimeout(100)
+      }
+      await modified.page.waitForTimeout(1000)
+      await settle()
+      assert.deepEqual([await marksIn(original), await marksIn(modified)], [inOriginal, inModified])
+      await checkAligned(['one', 'x', 'two', 'end'])
+    }))
+  }
 
   test('no spaces when a side shows the source, then again', inDiff(...cases['paragraph added'].slice(0, 2), async ({ original, modified, settle, checkAligned }) => {
     await modified.editor.switchTo('sv')
@@ -608,6 +649,42 @@ for (const mode of ['ir', 'wysiwyg', 'sv']) {
     }))
   })
 }
+
+describe('spaces received while the text changes of height', options, () => {
+  const text = Array.from({ length: 8 }, (_, i) => `word${i}\n`).join('\n')
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: what is measured then is right`, inEditor(text, async ({ page }) => {
+      const wait = () => page.waitForTimeout(400)
+      const send = (message) => page.evaluate((message) => window.postMessage(message, '*'), message)
+      const spaces = (...before) => ({ command: 'diff-spaces', spaces: { before, end: 0 }, channel: 'test-spaces' })
+      await send({ command: 'diff', side: 'modified', ranges: [] })
+      await wait()
+      await send(spaces([4, 50], [10, 60]))
+      await wait()
+      // A diagram is drawn, and the spaces come before the new heights are measured
+      await page.evaluate((message) => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        element.children[3].style.height = '200px'
+        window.dispatchEvent(new MessageEvent('message', { data: message }))
+      }, spaces([4, 50], [10, 90]))
+      await wait()
+      const layout = () => page.evaluate(() => window.sent.findLast(({ command }) => command === 'diff-layout').layout.tops)
+      const withSpaces = await layout()
+      const tops = () => page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        const origin = element.getBoundingClientRect().top - element.scrollTop
+        return [...element.children].slice(0, 8).map((block) => block.getBoundingClientRect().top - origin)
+      })
+      const shown = await tops()
+      await send(spaces())
+      await wait()
+      const natural = await tops()
+      const round = (all) => all.map((y) => Math.round(y))
+      assert.deepEqual(round(withSpaces.map(([, y]) => y)), round(natural))
+      assert.deepEqual(round(shown), round(natural.map((y, i) => y + (i >= 5 ? 140 : i >= 2 ? 50 : 0))))
+    }, { options: { mode } }))
+  }
+})
 
 describe('folded sections', options, () => {
   const section = (title, ...content) => lines('<details>', `<summary>${title}</summary>`, '', ...content, '', '</details>', '')

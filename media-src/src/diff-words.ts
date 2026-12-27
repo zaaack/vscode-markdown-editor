@@ -96,10 +96,11 @@ function isRewritten(words: Word[]): boolean {
 }
 
 /**
- * Finds `words`, those of the source of `block`. With `isTyped`, what is not in them was added
+ * Finds `words`, those of the source of `block`: only the lines of a change, in a paragraph that has
+ * others. `before` is all that the block had before one typed in it: what is not there was added
  * since. Undefined when it is clearer to show the whole block as changed.
  */
-export function findWords(block: HTMLElement, words: Word[], isTyped: boolean): FoundWords | undefined {
+export function findWords(block: HTMLElement, words: Word[], before?: Word[]): FoundWords | undefined {
   if (!words.length || isRewritten(words)) return
   // Code has a source and a preview: only one of them is shown
   const preview = [...block.children].find((child) => child.matches(previewSelector)) as HTMLElement
@@ -110,13 +111,16 @@ export function findWords(block: HTMLElement, words: Word[], isTyped: boolean): 
   const added: Range[] = []
   let isFound = false
   for (const rendered of parts) {
-    const pairs = samePairs(words.map(({ text }) => text), rendered.map(({ text }) => text), maxDistance)
+    const pairWith = (all: Word[]) => samePairs(all.map(({ text }) => text), rendered.map(({ text }) => text), maxDistance)
+    const pairs = pairWith(words)
     // The block is not the one of these words any more: lines were added before it
     if (!pairs || pairs.length < Math.min(words.length, rendered.length) * 0.4) continue
+    const kept = before && before !== words ? pairWith(before) : pairs
+    if (!kept) continue
     isFound = true
-    const known = new Set(pairs.map(([, at]) => at))
+    const known = new Set([...pairs, ...kept].map(([, at]) => at))
     for (const [from, to] of pairs) if (words[from].isChanged) ranges[from].push(...rendered[to].ranges())
-    if (isTyped) rendered.forEach((word, i) => known.has(i) || added.push(...word.ranges()))
+    if (before) rendered.forEach((word, i) => known.has(i) || added.push(...word.ranges()))
   }
   if (!isFound) return
   // The syntax around a new word (bold, link) is seen with it

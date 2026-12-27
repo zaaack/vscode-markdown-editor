@@ -144,6 +144,27 @@ describe('long text', { ...options, concurrency: 4 }, () => {
     assert.equal(saved, expected)
   })
 
+  inBothModes('in a diff, the first conversion does not wait for a click', longText, async (editor, mode) => {
+    const { page } = editor
+    await page.evaluate(([content, mode]) => {
+      document.body.removeAttribute('data-vmd-ready')
+      window.converted.length = 0
+      window.postMessage({ command: 'update', type: 'init', theme: 'light', options: { mode }, content, isInDiff: true }, '*')
+      // The other side shows its beginning
+      window.postMessage({ command: 'load' }, '*')
+    }, [longText, mode])
+    await page.waitForSelector('body[data-vmd-ready]')
+    await waitForPrepared(editor, 'converted')
+    const { longest } = await countConverted(editor)
+    const { length } = await page.evaluate((mode) => window.vditor.vditor[mode].element.innerHTML, mode)
+    assert.ok(longest < length / 3, `${longest} of ${length}`)
+    await editor.placeCaretAfter('Text 30')
+    await editor.type('a')
+    assert.match(await editor.lastEdit(), /Text 30a with/)
+    const { share } = await countConverted(editor)
+    assert.ok(share < 0.1, String(share))
+  })
+
   // Vditor adds them at the end of the editor, and what is there cannot be told from the start
   inBothModes('the buttons for the tables are not a part of the text', `same\n\n${longText}\nsame\n`, async (editor, mode) => {
     const { page } = editor

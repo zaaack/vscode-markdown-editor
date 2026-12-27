@@ -29,7 +29,7 @@ import {
 import { watchBlocks } from './block-texts'
 import { fixUndo } from './fix-undo'
 import { handleUndoKeys, isFileUndone, setCanUndoFile } from './undo-keys'
-import { prepareChanges } from './prepare-change'
+import { prepareChanges, prepareFirstChange } from './prepare-change'
 import { fixFormatSpaces } from './fix-format-spaces'
 import { initAlerts } from './alerts'
 import {
@@ -41,7 +41,7 @@ import { initSearch } from './search'
 import { initLineNumbers } from './line-numbers'
 import { initStickyHeadings } from './sticky-headings'
 import { markSent, sendOnLeave } from './send-on-leave'
-import { placeSourceCaret, setScrollTop, syncScroll } from './split-scroll'
+import { placeSourceCaret, setScrollTop, syncScroll, topLine } from './split-scroll'
 import { followTextView, sendLine } from './text-view-sync'
 import {
   initDiffMarks, openAsOther, refreshDiffMarks, setChangeBars, setDiff, showChange, setDiffSpaces, shareDiagrams, shareView,
@@ -86,6 +86,13 @@ const vmdRestoreState: { activeCancel: (() => void) | null; lastApplied: number 
   lastApplied: null,
 }
 
+/** The heights are not the same in a diff, nor in its older version: the line tells where it opens. */
+function tellTopLine() {
+  if (document.body.classList.contains('vmd-read-only') || isLoading() || !getScrollEl()) return
+  vscode.postMessage({ command: 'top-line', line: Math.max(0, topLine(vditor.vditor.currentMode, getShownMarkdown())) })
+}
+let lineTimer: ReturnType<typeof setTimeout> | undefined
+
 function trackScrollPosition() {
   if ((window as any).__vmdScrollTracked) return
   ;(window as any).__vmdScrollTracked = true
@@ -112,6 +119,9 @@ function trackScrollPosition() {
       const isLeader = leadsOther(el)
       if (isLeader) scrollOther(el.scrollTop)
       vscode.postMessage({ command: 'scroll', top: el.scrollTop, isLeader: isLeader && !isDirect() })
+      // Longer to know, and only for a diff that is opened later
+      clearTimeout(lineTimer)
+      lineTimer = setTimeout(tellTopLine, 300)
     },
     true
   )
@@ -386,6 +396,7 @@ function initVditor(msg) {
     initEditing()
     if (msg.readOnly) vditor.disabled()
     else vditor.focus()
+    if (msg.isInDiff && !msg.readOnly) prepareFirstChange()
     // A text view of the file is on the screen: start on the same line
     const isFollowing = msg.line !== undefined
     if (isFollowing) followTextView(msg.line, getFileMarkdown)
@@ -415,6 +426,7 @@ function initVditor(msg) {
         refreshDiffMarks()
         // Without moving the text that one is reading
         if (!msg.readOnly) getScrollEl().focus({ preventScroll: true })
+        if (msg.isInDiff && !msg.readOnly) prepareFirstChange()
         // The file may have changed in the meantime
         const { content: last } = waiting
         waiting = undefined
@@ -510,11 +522,11 @@ window.addEventListener('message', (e) => {
       break
     }
     case 'diff': {
-      setDiff(msg.side, msg.ranges)
+      setDiff(msg.side, msg.ranges, msg.lineCount, msg.removed)
       break
     }
     case 'file-changes': {
-      setChangeBars(msg.changes)
+      setChangeBars(msg.changes, msg.shown)
       break
     }
     // The user clicked on a bar in the editor of the file
