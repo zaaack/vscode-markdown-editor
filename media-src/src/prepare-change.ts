@@ -1,7 +1,8 @@
 /**
  * In a long file, the first change is the slowest one: all the text is turned into markdown, and all
  * of the table where it is. Does it as soon as the caret is in the text, a little at a time while the
- * user does nothing.
+ * user does nothing. In a diff, does not wait for the caret: until the first change is converted, the
+ * colors are not complete.
  */
 
 import { prepareChange } from './fix-markdown'
@@ -13,6 +14,9 @@ const rest = 150
 
 /** What moves the caret without changing the text */
 const isMove = (event: Event) => !(event instanceof KeyboardEvent) || /^(?:Arrow|Page|Home|End|Tab)/.test(event.key)
+
+/** To call once the text of a diff is loaded, if it can be edited. */
+export let prepareFirstChange = () => {}
 
 /** To call each time Vditor is created. */
 export function prepareChanges() {
@@ -26,6 +30,9 @@ export function prepareChanges() {
     if (timeSinceUse() < rest) return plan()
     isPlanned = table?.isConnected === false ? prepareChange() : prepareChange(table)
     if (isPlanned) plan()
+  }
+  prepareFirstChange = () => {
+    if (!isPlanned) plan()
   }
   for (const { element } of [vditor.vditor.ir, vditor.vditor.wysiwyg]) {
     const start = (event: Event) => {

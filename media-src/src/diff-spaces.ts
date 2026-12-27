@@ -162,8 +162,20 @@ function fitSpaces() {
   }
 }
 
-/** Where each block would be without the spaces, when they were last sent */
+/** Where each block would be without the spaces, when they were last measured */
 let natural = new Map<HTMLElement, number>()
+
+/** Measures `natural`, without the spaces of `known`. Returns how high they are in all. */
+function measureNatural(known: Map<HTMLElement, number>): number {
+  const origin = originOf()
+  let sum = 0
+  natural = new Map([...targets.values()].map((element) => {
+    const space = known.get(element) || 0
+    sum += space
+    return [element, element.getBoundingClientRect().top - origin + (space && isRow(element) ? space : 0) - sum]
+  }))
+  return sum
+}
 
 /** The blocks with a space, in their order, or undefined if what is around some has changed */
 function knownSpaces(): Map<HTMLElement, number> | undefined {
@@ -188,6 +200,8 @@ const tolerance = 1.5
 function updateSpaces(): boolean {
   const known = knownSpaces()
   if (!known || !natural.size || !wanted) return false
+  // A diagram may have been drawn since: with the older heights, the spaces would be wrong for ever
+  measureNatural(known)
   const next = new Map<HTMLElement, number>()
   for (const [line, height] of wanted.before) {
     const element = targets.get(line)
@@ -303,14 +317,11 @@ export function sendLayout(view: HTMLElement | undefined, blocks: BlockMatch[], 
   if (known) {
     // The spaces stay: they are only taken off what is measured
     const origin = originOf()
-    let sum = 0
+    const sum = measureNatural(known)
     tops = [...targets].map(([line, element]) => {
-      const space = known.get(element) || 0
-      sum += space
-      const top = element.getBoundingClientRect().top - origin + (space && isRow(element) ? space : 0) - sum
-      natural.set(element, top)
       const other = measured.get(element)
-      return [line, other ? other.getBoundingClientRect().top - origin - sum : top]
+      const inside = other ? other.getBoundingClientRect().top - element.getBoundingClientRect().top : 0
+      return [line, natural.get(element) + inside]
     })
     const last = root.lastElementChild
     end = !isWhole ? undefined : last ? last.getBoundingClientRect().bottom - origin - sum : 0

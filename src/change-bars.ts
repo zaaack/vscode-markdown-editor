@@ -1,6 +1,6 @@
 /**
  * Finds what changed in a file since the last commit, for the bars that the webview shows on the
- * left of the text, as the text editor does. The commit is read by the Git extension of VS Code.
+ * left of the text and the marks on its scrollbar, as the text editor does. The commit is read by the Git extension of VS Code.
  */
 
 import * as NodePath from 'path'
@@ -44,8 +44,10 @@ export function fileChanges(committed: string, text: string): FileChange[] {
 }
 
 /** The setting of the text editor also applies here. */
-const isWanted = () =>
-  ['all', 'gutter'].includes(vscode.workspace.getConfiguration('scm').get<string>('diffDecorations') ?? 'all')
+const wantedPlaces = () => {
+  const setting = vscode.workspace.getConfiguration('scm').get<string>('diffDecorations') ?? 'all'
+  return ['all', 'gutter', 'overview'].includes(setting) ? setting : undefined
+}
 
 export class ChangeBars {
   private _git: GitApi | undefined
@@ -160,11 +162,12 @@ export class ChangeBars {
   private _send() {
     clearTimeout(this._timer)
     if (!this._isReady || this._isDisposed) return
-    const changes = this._committed === undefined || !isWanted()
+    const shown = wantedPlaces()
+    const changes = this._committed === undefined || !shown
       ? undefined
       : fileChanges(this._committed, this._document.getText())
     if (!changes && !this._hasBars) return
     this._hasBars = !!changes
-    this._webview.postMessage({ command: 'file-changes', changes })
+    this._webview.postMessage({ command: 'file-changes', changes, shown })
   }
 }

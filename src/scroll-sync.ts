@@ -15,6 +15,9 @@ import { revealAtTop, topPlaceOf } from './sticky-scroll'
  */
 const echoTime = 300
 
+/** Line at the top of the editor of each file, by its path, the last time it was scrolled */
+export const topLines = new Map<string, number>()
+
 /** Line at the top of a text view. The decimals are how far it is in a wrapped line. */
 function topLineOf(editor: vscode.TextEditor): number | undefined {
   if (isRelay(editor)) return lineOf(editor)
