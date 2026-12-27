@@ -367,6 +367,39 @@ describe('webview', options, () => {
     }))
   }
 
+  test('what is shown next to the text follows the spaces, and both sides stay as wide', inBothModes(
+    `${long} a\n\nend\n`, `${long} a\n\nnew\n\n${long} b\n\nend\n`,
+    async ({ original, modified, settle, checkAligned }) => {
+      const widthOf = ({ page }) => page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        return element.querySelector('p').getBoundingClientRect().width
+      })
+      const before = await widthOf(original)
+      // An icon in front of each line, as Sidemark does
+      const script = `new MutationObserver(() => {
+        document.querySelectorAll('[data-line]:empty').forEach((line) => line.append(document.createElement('i')))
+      }).observe(document.body, { childList: true, subtree: true })`
+      modified.panel.posted.push(
+        { command: 'preview-scripts', scripts: [script], styles: [] },
+        { command: 'preview-data', html: '<div id="comments"></div>', text: await modified.editor.markdown() }
+      )
+      original.panel.posted.push({ command: 'other-gutter', isShown: true })
+      await settle()
+      assert.equal(await widthOf(original), await widthOf(modified))
+      assert.ok(await widthOf(original) < before)
+      await checkAligned(['end'])
+      const [icons, blocks] = await modified.page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        return [document.querySelectorAll('[data-line] i'), element.querySelectorAll('p')]
+          .map((all) => [...all].map((one) => Math.round(one.getBoundingClientRect().top)))
+      })
+      assert.equal(icons.length, 4)
+      icons.forEach((top, i) => assert.ok(Math.abs(top - blocks[i]) < 30, `${icons} / ${blocks}`))
+      original.panel.posted.push({ command: 'other-gutter', isShown: false })
+      await settle()
+      assert.equal(await widthOf(original), before)
+    }))
+
   test('no spaces when a side shows the source, then again', inDiff(...cases['paragraph added'].slice(0, 2), async ({ original, modified, settle, checkAligned }) => {
     await modified.editor.switchTo('sv')
     await settle()

@@ -51,8 +51,8 @@ export class PreviewScripts {
   constructor(
     private readonly _document: vscode.TextDocument,
     private readonly _panel: vscode.WebviewPanel,
-    /** Not in a diff */
-    private readonly _isWanted: () => boolean,
+    /** Told whether something is shown, next to the text */
+    private readonly _onShown: (isShown: boolean) => void,
     disposables: vscode.Disposable[]
   ) {
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
@@ -91,11 +91,12 @@ export class PreviewScripts {
     try {
       // With the text whose lines it is about: the one of the webview may already be another one
       const text = this._document.getText()
-      const html = this._isWanted() ? await this._render() : ''
+      const html = await this._render()
       if (this._isDisposed || this._changeTimer) return
       if (html === this._sent?.html && text === this._sent.text) return
       this._sent = { html, text }
       this._panel.webview.postMessage({ command: 'preview-data', html, text })
+      this._onShown(/<\w/.test(html))
     } catch (error) {
       // The markdown extension of VS Code is disabled
       console.warn('No preview data', error)

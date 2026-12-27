@@ -1,7 +1,7 @@
 import * as vscode from 'vscode'
 import * as NodePath from 'path'
 import { ChangeBars } from './change-bars'
-import { DiffEditor, isReadOnly, showLine } from './diff-pairs'
+import { DiffEditor, isReadOnly, showLine, usedSide } from './diff-pairs'
 import { PreviewScripts } from './preview-scripts'
 import { registerRelay } from './relay'
 import { ScrollSync, topLines } from './scroll-sync'
@@ -120,7 +120,7 @@ export function activate(context: vscode.ExtensionContext) {
     )
   )
 
-  registerCommentCommand(context.subscriptions)
+  registerCommentCommand(context.subscriptions, usedSide)
 
   // Register CustomTextEditorProvider (for "Open With" and default editor)
   context.subscriptions.push(
@@ -347,7 +347,7 @@ class EditorPanel {
     this._init()
     this._scrollSync = new ScrollSync(this._panel, this._uri, this._disposables)
     this._changeBars = new ChangeBars(this._document, this._panel.webview, this._disposables)
-    this._previewScripts = new PreviewScripts(this._document, this._panel, () => true, this._disposables)
+    this._previewScripts = new PreviewScripts(this._document, this._panel, () => {}, this._disposables)
     allowComments(this._document, this._panel, this._disposables)
 
     // Seed echo detection with the content the webview is about to receive.
@@ -662,7 +662,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     const scrollSync = new ScrollSync(webviewPanel, uri, disposables)
     const diff = new DiffEditor(document, webviewPanel, scrollSync, disposables)
     const changeBars = new ChangeBars(document, webviewPanel.webview, disposables)
-    const previewScripts = new PreviewScripts(document, webviewPanel, () => !diff.isInDiff, disposables)
+    const previewScripts = new PreviewScripts(document, webviewPanel, (isShown) => diff.setGutter(isShown), disposables)
     allowComments(document, webviewPanel, disposables)
     const readOnly = isReadOnly(uri)
     let isEditing = false
@@ -779,6 +779,9 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           break
         case 'mode':
           diff.setMode(message.mode)
+          break
+        case 'used':
+          diff.setUsed()
           break
         case 'fold':
         case 'open-block':

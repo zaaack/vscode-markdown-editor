@@ -117,12 +117,23 @@ describe('extension', () => {
     assert.deepEqual(all(panel).at(-1), data(off))
   })
 
-  test('nothing in a diff', async () => {
+  test('in a diff, only next to the file: the older version keeps the same room', async () => {
     const host = start()
-    const sides = [await host.openSide(gitFile(note), 'a'), await host.openSide(file(note), 'b')]
-    for (const side of sides) await ready(side)
-    assert.deepEqual(all(sides[0]), [])
-    assert.deepEqual(all(sides[1]), [files, data('', 'b')])
+    const [older, current] = [await host.openSide(gitFile(note), 'a'), await host.openSide(file(note), 'b')]
+    for (const side of [older, current]) await ready(side)
+    const rooms = ({ posted }) => posted.filter((m) => m.command === 'other-gutter').map(({ isShown }) => isShown)
+    assert.deepEqual(all(older), [])
+    assert.deepEqual(all(current), [files, data(host.html, 'b')])
+    assert.deepEqual([older, current].map(rooms), [[true], []])
+    await ready(older)
+    assert.deepEqual(rooms(older), [true, true], 'its page was loaded again')
+    host.html = ''
+    await settle()
+    assert.deepEqual(rooms(older), [true, true, false])
+    host.html = '<div></div>'
+    await settle()
+    current.dispose()
+    assert.deepEqual(rooms(older), [true, true, false, true, false], 'the diff is closed')
   })
 
   test('the editor works without the markdown extension of VS Code', async () => {

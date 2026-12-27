@@ -247,7 +247,8 @@ body.vmd-in-diff .vmd-outline-close {
 
 /* What the preview scripts of other extensions show, see preview-page.ts. They put their icons between
    the line numbers and the marks of the blocks ("H2", "</>"...) */
-.vmd-has-preview-page {
+.vmd-has-preview-page,
+.vmd-other-gutter {
   --vmd-page-gutter: 40px;
 }
 /* The words of the comments of Sidemark, in the color of their icon, see sidemark-words.ts. Without a

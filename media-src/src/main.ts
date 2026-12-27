@@ -544,6 +544,11 @@ window.addEventListener('message', (e) => {
       showChange(msg.line)
       break
     }
+    // What is next to the text in the other side of a diff takes the same room here
+    case 'other-gutter': {
+      document.body.classList.toggle('vmd-other-gutter', msg.isShown)
+      break
+    }
     case 'set-mode': {
       followMode(msg.mode)
       break
@@ -593,7 +598,7 @@ window.addEventListener('message', (e) => {
     case 'get-selection': {
       sendTyped()
       const content = getFileMarkdown()
-      const found = isCommentable() ? selectedPlace(content) : 'diff'
+      const found = isCommentable() ? selectedPlace(content) : 'older'
       vscode.postMessage({
         command: 'add-comment', content, ...(typeof found === 'string' ? { problem: found } : { place: found }),
       })
@@ -630,7 +635,10 @@ window.addEventListener('message', (e) => {
 fixLinkClick()
 fixCut()
 handleUndoKeys()
-const isCommentable = () => !document.body.classList.contains('vmd-in-diff')
+/** The comments are those of the file, not of its older versions */
+const isCommentable = () => !document.body.classList.contains('vmd-read-only')
+// For the side of a diff where the text is selected
+window.addEventListener('focus', () => vscode.postMessage({ command: 'used' }))
 tellSelection(isCommentable)
 keepCommentKeys()
 /** Without waiting for Vditor to tell it */

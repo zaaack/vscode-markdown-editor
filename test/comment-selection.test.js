@@ -52,6 +52,26 @@ describe('extension', () => {
     })
   }
 
+  test('in a diff, it asks the side that the user used last, or the file', async () => {
+    const host = startExtension({ extensions })
+    const sides = [await host.openSide(gitFile(note), 'a'), await host.openSide(file(note), 'b')]
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const asked = () => {
+      host.commands['markdown-editor.addComment']()
+      return sides.map(({ posted }) => posted.splice(0).filter(({ command }) => command === 'get-selection').length)
+    }
+    sides.forEach((side) => (side.active = false))
+    assert.deepEqual(asked(), [0, 1])
+    // VS Code may tell that none is active, or the wrong one
+    for (const active of [undefined, ...sides]) {
+      sides.forEach((side) => (side.active = side === active))
+      await sides[1].send({ command: 'used' })
+      assert.deepEqual(asked(), [0, 1])
+      await sides[0].send({ command: 'used' })
+      assert.deepEqual(asked(), [1, 0])
+    }
+  })
+
   test('Sidemark is given the place in the file', async () => {
     const { calls, panel } = await start('side')
     await panel.send({ command: 'add-comment', content: 'one two\nthree', place })
@@ -72,7 +92,7 @@ describe('extension', () => {
   test('nothing is added if the file is another one, or without a place', async () => {
     const { host, calls, panel } = await start('side')
     await panel.send({ command: 'add-comment', content: 'other', place })
-    for (const problem of ['empty', 'unknown', 'diff']) await panel.send({ command: 'add-comment', content: '', problem })
+    for (const problem of ['empty', 'unknown', 'older']) await panel.send({ command: 'add-comment', content: '', problem })
     assert.deepEqual(calls, [])
     assert.equal(new Set(host.warnings).size, 4)
   })
@@ -182,22 +202,29 @@ describe('webview', options, () => {
     assert.equal((await ask(editor)).problem, 'unknown')
   }))
 
-  test('not in a diff', inEditor(text, async (editor) => {
-    await editor.page.evaluate(() => window.postMessage({ command: 'diff', side: 'modified', ranges: [] }, '*'))
+  test('in a diff', inAll(text, async (editor) => {
+    const ranges = [{ start: 8, end: 9, kind: 'modified' }]
+    await editor.page.evaluate((ranges) => window.postMessage({ command: 'diff', side: 'modified', ranges }, '*'), ranges)
     await select(editor, 'two')
-    assert.equal((await ask(editor)).problem, 'diff')
+    assert.equal(textAt(await ask(editor)), 'two')
   }))
 
-  test('the menu knows whether something is selected', inAll(text, async (editor) => {
-    const told = () => editor.page.evaluate(() => {
-      const { currentMode, [currentMode]: { element } } = window.vditor.vditor
-      element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))
-      return JSON.parse(document.body.dataset.vscodeContext).vmdCanComment
-    })
-    await editor.placeCaretAfter('two')
-    assert.equal(await told(), false)
+  test('not in an older version', inEditor(text, async (editor) => {
     await select(editor, 'two')
-    assert.equal(await told(), true)
+    assert.equal((await ask(editor)).problem, 'older')
+    assert.equal(await isInMenu(editor), false)
+  }, { readOnly: true }))
+
+  const isInMenu = (editor) => editor.page.evaluate(() => {
+    const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+    element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))
+    return JSON.parse(document.body.dataset.vscodeContext).vmdCanComment
+  })
+  test('the menu knows whether something is selected', inAll(text, async (editor) => {
+    await editor.placeCaretAfter('two')
+    assert.equal(await isInMenu(editor), false)
+    await select(editor, 'two')
+    assert.equal(await isInMenu(editor), true)
   }))
 })
 

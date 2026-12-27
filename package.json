@@ -72,7 +72,7 @@
       "commandPalette": [
         {
           "command": "markdown-editor.addComment",
-          "when": "markdown-editor.hasSidemark && activeCustomEditorId == 'markdown-editor.customEditor' || markdown-editor.hasSidemark && activeWebviewPanelId == 'markdown-editor'"
+          "when": "markdown-editor.hasSidemark && activeCustomEditorId == 'markdown-editor.customEditor' || markdown-editor.hasSidemark && markdown-editor.isDiffActive || markdown-editor.hasSidemark && activeWebviewPanelId == 'markdown-editor'"
         }
       ],
       "webview/context": [
@@ -208,7 +208,7 @@
         "command": "markdown-editor.addComment",
         "key": "ctrl+alt+m ctrl+i",
         "mac": "cmd+alt+m cmd+i",
-        "when": "markdown-editor.hasSidemark && activeCustomEditorId == 'markdown-editor.customEditor' || markdown-editor.hasSidemark && activeWebviewPanelId == 'markdown-editor'"
+        "when": "markdown-editor.hasSidemark && activeCustomEditorId == 'markdown-editor.customEditor' || markdown-editor.hasSidemark && markdown-editor.isDiffActive || markdown-editor.hasSidemark && activeWebviewPanelId == 'markdown-editor'"
       }
     ]
   },

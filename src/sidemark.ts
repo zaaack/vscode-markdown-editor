@@ -34,15 +34,20 @@ export function allowComments(document: vscode.TextDocument, panel: vscode.Webvi
 }
 
 /** The command that adds a comment on the selection. It is only shown when Sidemark is installed. */
-export function registerCommentCommand(subscriptions: vscode.Disposable[]) {
+export function registerCommentCommand(
+  subscriptions: vscode.Disposable[],
+  /** In a diff, VS Code may tell that neither of the two sides is active: see `usedSide` */
+  usedSide: (active?: vscode.WebviewPanel) => vscode.WebviewPanel | undefined
+) {
   const tell = () => vscode.commands.executeCommand(
     'setContext', 'markdown-editor.hasSidemark', !!vscode.extensions.getExtension(sidemarkId))
   tell()
   subscriptions.push(
     vscode.extensions.onDidChange(tell),
     vscode.commands.registerCommand('markdown-editor.addComment', () => {
-      const editor = [...editors].find(({ panel }) => panel.active)
-      editor?.panel.webview.postMessage({ command: 'get-selection' })
+      const active = [...editors].find(({ panel }) => panel.active)?.panel
+      const panel = usedSide(active) || active
+      panel?.webview.postMessage({ command: 'get-selection' })
     })
   )
 }
@@ -52,12 +57,12 @@ interface Selection {
   /** The text where the places are */
   content: string
   place?: Record<'start' | 'end', { line: number; column: number }>
-  problem?: 'empty' | 'unknown' | 'diff'
+  problem?: 'empty' | 'unknown' | 'older'
 }
 const problems = {
   empty: 'Select some text to add a comment on it.',
   unknown: 'This selection cannot be found in the file for sure. Select the words around it too, or use the source mode.',
-  diff: 'Comments cannot be added in a diff view yet.',
+  older: 'Comments can only be added to the current version of the file.',
 }
 
 const withoutReturns = (text: string) => text.replace(/\r\n?/g, '\n')
