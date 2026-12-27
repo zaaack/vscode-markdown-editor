@@ -1,9 +1,11 @@
 /**
  * Shows what changed when the editor is one of the two sides of a diff. Out of a diff, bars on the
  * left show what changed since the last commit. The marks are drawn over the editor, as
- * line-numbers.ts does: its content, which Vditor reads back, is left as it is.
+ * line-numbers.ts does: its content, which Vditor reads back, is left as it is. In both cases,
+ * the scrollbar shows where the changes are, see change-overview.ts.
  */
 
+import { ChangeOverview, OverviewMark } from './change-overview'
 import { showDiagrams } from './diagrams'
 import {
   followBlocks, followStep, listenToOther, nextStep, sendLayout, setSpaces, spaceInside, spacePlaces, tellOther,
@@ -99,12 +101,17 @@ const settleTime = 3000
 /** Longer than the time between a key and the changes that the extension finds */
 const typedDelay = 3000
 
-/** `lineCount` is how many lines the text had when it was compared */
-let diff: { side: string; ranges: LineRange[]; lineCount?: number } | undefined
+/**
+ * `lineCount` is how many lines the text had when it was compared. `removed` tells, for each change,
+ * whether the older version has some text there: only known in the new one.
+ */
+let diff: { side: string; ranges: LineRange[]; lineCount?: number; removed?: boolean[] } | undefined
 /** The changes were received, but not shown yet */
 let isNew = false
 /** Only shown out of a diff */
 let bars: FileChange[] | undefined
+/** Where the user wants them, out of a diff: on the left of the text, on the scrollbar */
+let barsShown: 'all' | 'gutter' | 'overview' = 'all'
 /** The change to go to, once the text is loaded. `until` is known once it was shown. */
 let target: { line: number; until?: number } | undefined
 /** Blocks typed in since the last changes were received. `words` is what they had before. */
@@ -266,16 +273,17 @@ function changesOfBlocks(blocks: BlockMatch[], changes: FileChange[]): FileChang
 }
 
 /** `changes` is undefined when they are not known: the file is not in git, or was never committed. */
-export function setChangeBars(changes?: FileChange[]) {
+export function setChangeBars(changes?: FileChange[], shown: typeof barsShown = 'all') {
   bars = changes
+  barsShown = shown
   if (diff) return
   typed = []
   refreshNow()
 }
 
 /** `ranges` is undefined when the editor is not in a diff any more. */
-export function setDiff(side: string, ranges?: LineRange[], lineCount?: number) {
-  diff = ranges && { side, ranges, lineCount }
+export function setDiff(side: string, ranges?: LineRange[], lineCount?: number, removed?: boolean[]) {
+  diff = ranges && { side, ranges, lineCount, removed }
   isNew = true
   if (!diff) {
     typed = []
@@ -332,6 +340,9 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
   const { ir, wysiwyg, sv } = window.vditor.vditor
   const views: HTMLElement[] = [ir.element, wysiwyg.element, sv.element]
   const layer = new ScrollLayer('vmd-diff-marks', 'vmd-diff-clip')
+  const overview = new ChangeOverview()
+  /** Whether the changes may have moved in the text since the overview was drawn */
+  let isMoved = true
   let marks: Mark[] = []
   /** The editor where the marks are, once they were placed on the lines that were compared */
   let placed: HTMLElement | undefined
@@ -368,11 +379,13 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
     const view = views.find((element) => element.getClientRects().length)
     if (!view || !(diff || bars)) {
       layer.hide()
+      overview.hide()
       return
     }
     if (view !== shown) {
       shown = view
       refresh()
+      isMoved = true
     }
     const { left } = view.getBoundingClientRect()
     const { from, to, origin } = layer.begin(view, view.clientWidth)
@@ -403,12 +416,14 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
         if (at) places.push({ at, kind: 'modified', line: known?.blocks.find(({ element }) => element === mark.block.element)?.line })
       }
       for (const { at, kind, line } of places) {
-        if (!isNear(at)) continue
+        if (barsShown === 'overview' || !isNear(at)) continue
         const bar = add(`bar vmd-diff-${kind}`, at)
         bar.title = t('openChange')
         if (line !== undefined) bar.dataset.line = String(line)
       }
       layer.content.replaceChildren(...elements)
+      if (barsShown === 'gutter') overview.hide()
+      else drawOverview()
       return
     }
     // Several changes may be in the same paragraph: its color is only drawn once
@@ -442,11 +457,43 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
       if (!isWhole) for (const place of words.places) if (isNear(place)) add('word', place)
     }
     for (const at of spaces) if (isNear(at)) add('space', at)
-    if (hasLeft()) current = undefined
+    if (hasLeft()) {
+      current = undefined
+      isMoved = true
+    }
     const at = current && changePlaces().get(current.change)
     if (at) add('current', at)
     layer.content.replaceChildren(...elements)
+    drawOverview()
     if (target) goToTarget()
+  }
+  const drawOverview = () => {
+    // The other side of the diff shows them all
+    if (diff?.side === 'original') overview.hide()
+    else overview.draw(shown, diff ? diff.side : 'file', isMoved, listOverview)
+    isMoved = false
+  }
+  const listOverview = (): OverviewMark[] => {
+    const origin = originOf()
+    const inText = ({ top, bottom }: Place) => ({ top: top - origin, bottom: bottom - origin })
+    const withBlock = new Set(marks.filter(({ type }) => type === 'block').map(({ change }) => change))
+    const all = [...changePlaces()].flatMap(([change, at]): OverviewMark[] => {
+      const place = inText(at)
+      if (!diff) return [{ ...place, kind: kinds[change] }]
+      const range = diff.ranges[change]
+      const isMissing = range?.start === range?.end && !withBlock.has(change)
+      const found: OverviewMark[] = []
+      if (isMissing || diff.removed?.[change]) found.push({ ...place, kind: 'deleted' })
+      if (!isMissing) found.push({ ...place, kind: 'added' })
+      if (current?.change === change) found.push({ ...place, kind: 'current' })
+      return found
+    })
+    // Where one types, until the changes are known
+    for (const mark of marks) {
+      const at = mark.change === undefined && mark.place()
+      if (at) all.push({ ...inText(at), kind: diff ? 'added' : 'modified' })
+    }
+    return all
   }
   /** Where each change is on the screen, but those that are not shown at all */
   const changePlaces = () => {
@@ -675,8 +722,12 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
     }
     measureSoon()
   }
-  const drawLater = () => {
+  const drawSoon = () => {
     frame ||= requestAnimationFrame(draw)
+  }
+  const drawLater = () => {
+    isMoved = true
+    drawSoon()
   }
   const blockMark = (block: typeof typed[0]): Mark =>
     ({ type: 'block', block, words: block.words, place: () => ownPlace(block.element) })
@@ -857,7 +908,7 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
   for (const view of views) sizes.observe(view)
   sv.element.addEventListener('input', refreshLater)
   const onScroll = ({ target }: Event) => {
-    if (layer.scrolled(target) || hasLeft()) drawLater()
+    if (layer.scrolled(target) || hasLeft()) drawSoon()
   }
   document.addEventListener('scroll', onScroll, true)
   // The caret stays where it is
@@ -901,5 +952,6 @@ export function initDiffMarks(getMarkdown: () => string, openChange: (line?: num
     document.removeEventListener('toggle', drawLater, true)
     window.removeEventListener('resize', drawLater)
     layer.remove()
+    overview.remove()
   }
 }

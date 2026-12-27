@@ -522,11 +522,11 @@ window.addEventListener('message', (e) => {
       break
     }
     case 'diff': {
-      setDiff(msg.side, msg.ranges, msg.lineCount)
+      setDiff(msg.side, msg.ranges, msg.lineCount, msg.removed)
       break
     }
     case 'file-changes': {
-      setChangeBars(msg.changes)
+      setChangeBars(msg.changes, msg.shown)
       break
     }
     // The user clicked on a bar in the editor of the file

@@ -793,12 +793,30 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
   width: 4px;
   background: repeating-linear-gradient(var(--vscode-editorWarning-foreground, #cca700) 0 6px, transparent 6px 10px);
 }
+/* The ones of some themes are hard to tell apart, or to see over the scrollbar */
+body {
+  --vmd-added: #1a9e3b;
+  --vmd-modified: #0a6cff;
+  --vmd-deleted: #e5261f;
+  /* The ones of VS Code can hardly be seen over the marks */
+  --vmd-thumb: rgba(60, 60, 60, .5);
+  --vmd-thumb-hover: rgba(60, 60, 60, .65);
+  --vmd-thumb-border: rgba(0, 0, 0, .75);
+}
+body:has(.vditor--dark) {
+  --vmd-added: #3fb950;
+  --vmd-modified: #4aa3ff;
+  --vmd-deleted: #ff6257;
+  --vmd-thumb: rgba(215, 215, 215, .5);
+  --vmd-thumb-hover: rgba(215, 215, 215, .65);
+  --vmd-thumb-border: rgba(255, 255, 255, .9);
+}
 /* Out of a diff, only bars on the left, as in the text editor: between the line numbers and the text */
 .vmd-diff-marks[data-side="file"] > .vmd-diff-bar {
   left: 3px;
   right: auto;
   width: 3px;
-  color: var(--vscode-editorGutter-modifiedBackground, #1b81a8);
+  color: var(--vmd-modified);
   background: currentColor;
   pointer-events: auto;
   cursor: pointer;
@@ -816,14 +834,14 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
   left: calc(var(--vmd-line-digits, 4) * 7px + 1px);
 }
 .vmd-diff-marks[data-side="file"] > .vmd-diff-added {
-  color: var(--vscode-editorGutter-addedBackground, #487e02);
+  color: var(--vmd-added);
 }
 /* Something was here */
 .vmd-diff-marks[data-side="file"] > .vmd-diff-deleted {
   width: 5px;
   min-height: 9px;
   translate: 0 -50%;
-  color: var(--vscode-editorGutter-deletedBackground, #f14c4c);
+  color: var(--vmd-deleted);
   background: none;
 }
 .vmd-diff-marks[data-side="file"] > .vmd-diff-deleted::after {
@@ -842,6 +860,71 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
   background: none;
   outline: 2px solid var(--vscode-focusBorder, #007fd4);
   outline-offset: -1px;
+}
+/* Where the changes are in the whole text, over the scrollbar, see change-overview.ts */
+.vmd-overview {
+  position: fixed;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.vmd-overview > div {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--vmd-modified);
+  /* Keeps its color apart from the one of the scrollbar */
+  box-shadow: 0 0 0 1px var(--vmd-background);
+}
+.vmd-overview > .vmd-overview-added {
+  background: var(--vmd-added);
+}
+.vmd-overview > .vmd-overview-deleted {
+  background: var(--vmd-deleted);
+}
+/* What was there, and beside it what is there now */
+.vmd-overview[data-side="modified"] > .vmd-overview-added {
+  left: 50%;
+}
+.vmd-overview[data-side="modified"] > .vmd-overview-deleted {
+  right: 50%;
+}
+.vmd-overview > .vmd-overview-current {
+  box-sizing: border-box;
+  background: none;
+  box-shadow: none;
+  border: 1px solid var(--vscode-focusBorder, #007fd4);
+}
+/* The scrollbar is behind it: the marks are seen through */
+.vmd-overview > .vmd-overview-thumb {
+  background: var(--vmd-thumb);
+  box-shadow: inset 0 0 0 1px var(--vmd-thumb-border);
+}
+/* VS Code asks for the scrollbar of the system, which may have arrows: the marks would not be at its scale */
+:is(.vditor-ir > .vditor-reset, .vditor-wysiwyg > .vditor-reset, .vditor-sv) {
+  scrollbar-color: auto;
+}
+:is(.vditor-ir > .vditor-reset, .vditor-wysiwyg > .vditor-reset, .vditor-sv) * {
+  scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
+}
+:is(.vditor-ir > .vditor-reset, .vditor-wysiwyg > .vditor-reset, .vditor-sv)::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+:is(.vditor-ir > .vditor-reset, .vditor-wysiwyg > .vditor-reset, .vditor-sv)::-webkit-scrollbar-thumb {
+  /* The same as in change-overview.ts */
+  min-height: 24px;
+  background: var(--vmd-thumb);
+}
+/* Drawn over the marks */
+.vmd-has-overview :is(.vditor-ir > .vditor-reset, .vditor-wysiwyg > .vditor-reset, .vditor-sv)::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+:is(.vditor-ir > .vditor-reset, .vditor-wysiwyg > .vditor-reset, .vditor-sv)::-webkit-scrollbar-thumb:hover {
+  background: var(--vmd-thumb-hover);
+}
+:is(.vditor-ir > .vditor-reset, .vditor-wysiwyg > .vditor-reset, .vditor-sv)::-webkit-scrollbar-thumb:active {
+  background: var(--vmd-thumb-border);
 }
 body:not(.vmd-in-diff) .vditor-toolbar__item:has(> [data-type='previous-change'], > [data-type='next-change']) {
   display: none;

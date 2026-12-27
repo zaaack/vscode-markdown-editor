@@ -232,6 +232,10 @@ export class DiffEditor {
       side: this._side,
       // For the webview to know whether these lines are still those of its text
       lineCount: this._other && this._comparedLines,
+      // For its scrollbar, which shows the changes of both sides
+      ...(this._other && this._side === 'modified' && {
+        removed: rangesOf(this._changes, 'original').map(({ start, end }) => end > start),
+      }),
       ranges: this._other
         ? rangesOf(this._changes, this._side).map((range, i) => {
           const words = this._words[i]?.[this._side]
