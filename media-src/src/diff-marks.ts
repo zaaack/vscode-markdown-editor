@@ -16,7 +16,7 @@ import { follow, track, Tracked } from './find-again'
 import { foldedTitleIn, foldedTitleOf, foldSection, listenToFolds, listSections } from './html-sections'
 import { t } from './lang'
 import { isLoading } from './load-text'
-import { BlockMatch, isApart, isDrawn, matchBlocks, matchRawBlocks } from './match-blocks'
+import { BlockMatch, extendBlocks, isApart, isDrawn, matchBlocks, matchRawBlocks } from './match-blocks'
 import {
   closeOthers, closeSourcesLeftOpen, isBeingEdited, isInline, listSourceBlocks, openAttributes, openBlockOf, openOnly,
   sourceTextOf,
@@ -148,15 +148,6 @@ const spaceAt = (spaces: Place[], at: Place) =>
 function findBlocks(root: HTMLElement, markdown: string): BlockMatch[] {
   const matches = matchBlocks(markdown, root)
   return [...matches, ...matchRawBlocks(markdown, root, matches)].sort((a, b) => a.line - b.line)
-}
-
-/** The lines that touch a block are a part of it: rest of a list item, line under the header of a table. */
-function extendBlocks(blocks: BlockMatch[], markdown: string) {
-  const lines = markdown.split('\n')
-  blocks.forEach((block, i) => {
-    const limit = blocks[i + 1]?.line ?? lines.length
-    while (block.end < limit && lines[block.end].trim()) block.end++
-  })
 }
 
 function renderedMarks(root: HTMLElement, blocks: BlockMatch[], markdown: string, ranges: LineRange[]): Mark[] {

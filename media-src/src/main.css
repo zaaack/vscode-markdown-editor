@@ -250,6 +250,25 @@ body.vmd-in-diff .vmd-outline-close {
 .vmd-has-preview-page {
   --vmd-page-gutter: 40px;
 }
+/* The words of the comments of Sidemark, in the color of their icon, see sidemark-words.ts. Without a
+   background, which would look like a change in a diff, or like code */
+.vmd-comment-words > div {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #3794ff;
+  border-radius: 2px;
+}
+.vmd-comment-words > .vmd-comment-resolved {
+  border-color: #4fa82e;
+}
+.vmd-comment-words > .vmd-comment-orphaned {
+  border-color: #d9822b;
+}
+/* Then the whole block is not highlighted */
+.vmd-preview-page .vmd-has-words {
+  background: none !important;
+  border-color: transparent !important;
+}
 .vmd-preview-page-clip {
   /* `hidden` would let a script scroll it */
   overflow: clip;

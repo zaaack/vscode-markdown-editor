@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { afterEach, describe, test } = require('node:test')
 const { setTimeout: sleep } = require('node:timers/promises')
 const { file, gitFile, startExtension } = require('./helpers/extension-host')
-const { inEditor, options } = require('./helpers/in-editor')
+const { inBoth, inEditor, options } = require('./helpers/in-editor')
 
 const note = '/project/note.md'
 
@@ -103,6 +103,18 @@ describe('extension', () => {
       assert.deepEqual(all(panel), [])
       assert.deepEqual(asked(host), [])
     }
+  })
+
+  test('Sidemark does not mark the words itself: the editor does, if the user wants it', async () => {
+    const host = start()
+    const [on, off] = ['true', 'false'].map((value) => `<div data-inline-highlights="${value}"></div>`)
+    host.html = on
+    const panel = await host.open.openWith(note)
+    await ready(panel)
+    assert.deepEqual(all(panel).at(-1), data('<div data-inline-highlights="false" data-vmd-words="true"></div>'))
+    host.html = off
+    await settle()
+    assert.deepEqual(all(panel).at(-1), data(off))
   })
 
   test('nothing in a diff', async () => {
@@ -403,6 +415,203 @@ describe('webview', options, () => {
     await badges.nth(0).click()
     assert.deepEqual(await shown(), [false, false])
   }))
+
+  describe('the words of the comments of Sidemark', options, () => {
+    const comment = (markdown, words, more = {}) => {
+      const before = markdown.slice(0, markdown.indexOf(words)).split('\n')
+      const inside = words.split('\n')
+      const start_column = before.at(-1).length
+      return {
+        line: before.length, end_line: before.length + inside.length - 1, start_column,
+        end_column: (inside.length > 1 ? 0 : start_column) + inside.at(-1).length, ...more,
+      }
+    }
+    const dataFor = (comments, attributes = '') => {
+      const json = JSON.stringify(comments).replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+      return `<div id="mrsf-comment-data" data-vmd-words="true" ${attributes} data-comments="${json}"></div>`
+    }
+    /** As Sidemark, which highlights the whole block of each comment. */
+    const highlight = `
+      const observer = new MutationObserver(() => {
+        const lines = [...document.querySelectorAll('[data-line]')]
+        for (const element of lines) element.classList.remove('mrsf-line-highlight')
+        const data = document.getElementById('mrsf-comment-data')
+        for (const { line } of JSON.parse(data?.dataset.comments || '[]')) {
+          lines.filter((element) => element.dataset.line < line).pop()?.classList.add('mrsf-line-highlight')
+        }
+      })
+      observer.observe(document.body, { childList: true, subtree: true })`
+    const start = async (editor, html) => {
+      await post(editor, { command: 'preview-scripts', scripts: [highlight], styles: ['.mrsf-line-highlight { background: rgb(1, 2, 3) }'] })
+      await setData(editor, html)
+    }
+    /** The text under each highlight, then the lines whose whole block is highlighted. */
+    const look = ({ page }) => page.evaluate(() => {
+      const { currentMode, [currentMode]: { element: view } } = window.vditor.vditor
+      const isSource = currentMode === 'sv'
+      // The text of a textarea has no place: it is the same as in the copy where the lines are measured
+      const root = isSource ? document.querySelector('.vmd-line-numbers-copy > div') : view
+      const [own, shown] = [root, view].map((element) => element.getBoundingClientRect())
+      const [x, y] = isSource ? [shown.left - own.left, shown.top - view.scrollTop - own.top] : [0, 0]
+      const marks = [...document.querySelectorAll('.vmd-comment-words > div')].map((mark) => {
+        return { rect: mark.getBoundingClientRect(), text: '' }
+      })
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      const range = document.createRange()
+      while (walker.nextNode()) {
+        const node = walker.currentNode
+        // The source of a code whose preview is shown: its letters still have a place
+        const { width, height } = node.parentElement.closest('pre')?.getBoundingClientRect() || { width: 1, height: 1 }
+        if (!isSource && (width < 1 || height < 1)) continue
+        for (let i = 0; i < node.length; i++) {
+          range.setStart(node, i)
+          range.setEnd(node, i + 1)
+          const { left, right, top, bottom, width } = range.getBoundingClientRect()
+          const [atX, atY] = [(left + right) / 2 + x, (top + bottom) / 2 + y]
+          for (const { rect } of width ? marks.filter(({ rect }) => rect.left < atX && atX < rect.right && rect.top < atY && atY < rect.bottom) : []) {
+            marks.find((mark) => mark.rect === rect).text += node.data[i]
+          }
+        }
+      }
+      const blocks = [...document.querySelectorAll('.vmd-preview-page [data-line]')]
+        .filter((block) => getComputedStyle(block).backgroundColor === 'rgb(1, 2, 3)')
+      return { words: marks.map(({ text }) => text.trim()), blocks: blocks.map((block) => Number(block.dataset.line)) }
+    })
+    const text = '# Title of it\n\none two **three** four five\n\n- item one\n- item two\n\n| cell a | cell b |\n| ------ | ------ |\n| cell c | cell d |\n\nlast one\n'
+
+    const cases = {
+      'one word': ['two', ['two']],
+      'a part of a word': ['hre', ['hre']],
+      'several words, bold ones too': ['two **three** four', ['two three four'], ['two **three** four']],
+      // Its marks are shown in the ir mode, as the caret is there
+      heading: ['# Title of it\n', ['Title of it'], ['# Title of it']],
+      item: ['item two', ['item two']],
+      cell: ['cell d', ['cell d']],
+      'several blocks': ['five\n\n- item', ['five', 'item'], ['five', '- item']],
+    }
+    for (const [name, [words, shown, inSource = shown]] of Object.entries(cases)) {
+      test(name, inAll(text, async (editor, mode) => {
+        await start(editor, dataFor([comment(text, words)]))
+        assert.deepEqual(await look(editor), { words: mode === 'sv' || (mode === 'ir' && name === 'heading') ? inSource : shown, blocks: [] })
+        assert.equal(await editor.markdown(), text)
+        assert.ok(!(await editor.commands()).includes('edit'))
+      }))
+    }
+
+    test('the color of the icon, without the replies and the resolved ones if they are hidden', inAll(text, async (editor) => {
+      const comments = [
+        comment(text, 'one two', { resolved: true }),
+        comment(text, 'item one', { x_reanchor_status: 'orphaned' }),
+        comment(text, 'item two', { reply_to: 'x' }),
+        // The same icon for both
+        comment(text, 'cell c', { resolved: true }),
+        comment(text, 'cell d', { resolved: true }),
+        comment(text, 'last'),
+      ]
+      const colors = () => editor.page.evaluate(() => [...document.querySelectorAll('.vmd-comment-words > div')]
+        .map((mark) => getComputedStyle(mark).borderTopColor))
+      const [blue, green, orange] = ['rgb(55, 148, 255)', 'rgb(79, 168, 46)', 'rgb(217, 130, 43)']
+      await start(editor, dataFor(comments))
+      assert.deepEqual((await look(editor)).words, ['one two', 'item one', 'cell c', 'cell d', 'last'])
+      assert.deepEqual(await colors(), [green, orange, blue, blue, blue])
+      await setData(editor, dataFor(comments, 'data-show-resolved="false"'))
+      assert.deepEqual((await look(editor)).words, ['item one', 'last'])
+      assert.deepEqual(await colors(), [orange, blue])
+    }))
+
+    test('the whole block without words, or if the user does not want them', inAll(text, async (editor) => {
+      await start(editor, dataFor([{ line: 3 }, comment(text, 'last')]))
+      assert.deepEqual(await look(editor), { words: ['last'], blocks: [2] })
+      await setData(editor, dataFor([comment(text, 'last')]).replace('data-vmd-words="true"', ''))
+      assert.deepEqual(await look(editor), { words: [], blocks: [11] })
+      await setData(editor, '')
+      assert.deepEqual((await look(editor)).words, [])
+    }))
+
+    const withBlanks = {
+      'front matter': ['---\ntitle: "One"\n\nauthor: "Two"\ndate: 3\n---\n\nend\n', 'title: "One"\n\nauthor: "Two"'],
+      code: ['```js\none()\n\ntwo()\nthree()\n```\n\nend\n', 'one()\n\ntwo()'],
+      html: ['<div>\n<!-- one\n\ntwo\nthree -->\n</div>\n\nend\n', 'one\n\ntwo'],
+    }
+    for (const [name, [text, words]] of Object.entries(withBlanks)) {
+      test(`on both sides of an empty line: ${name}`, inAll(text, async (editor, mode) => {
+        await start(editor, dataFor([comment(text, words)]))
+        const shown = await look(editor)
+        // A comment of html is not shown
+        if (name === 'html' && mode !== 'sv') assert.deepEqual(shown.words, [])
+        else assert.deepEqual(shown, { words: words.split('\n').filter(Boolean), blocks: [] })
+        assert.equal(await editor.markdown(), text)
+      }))
+    }
+
+    test('a comment that only has its text', inAll(text, async (editor) => {
+      await start(editor, dataFor([{ line: 3, selected_text: 'four five' }, { line: 12, selected_text: 'gone' }]))
+      assert.deepEqual(await look(editor), { words: ['four five'], blocks: [11] })
+    }))
+
+    test('they follow what is typed at once, without the new data', inAll(text, async (editor, mode) => {
+      if (mode === 'sv') return
+      await start(editor, dataFor([comment(text, 'four'), comment(text, 'last one')]))
+      const shown = async () => {
+        await editor.page.waitForTimeout(60)
+        return (await look(editor)).words
+      }
+      await editor.placeCaretAfter('one ')
+      for (const key of 'abc') {
+        await editor.page.keyboard.press(key)
+        assert.deepEqual(await shown(), ['four', 'last one'])
+      }
+      await editor.placeCaretAfter('fo')
+      await editor.page.keyboard.press('x')
+      assert.deepEqual(await shown(), ['foxur', 'last one'])
+      await editor.placeCaretAfter('five')
+      for (let i = 0; i < 3; i++) await editor.page.keyboard.press('Enter')
+      assert.deepEqual(await shown(), ['foxur', 'last one'])
+      await settle(editor)
+      assert.deepEqual(await shown(), ['foxur', 'last one'])
+    }))
+
+    test('they do not blink, whatever the pause between two keys', inBoth(text, async (editor) => {
+      await start(editor, dataFor([comment(text, 'four')]))
+      await editor.placeCaretAfter('fo')
+      await editor.page.evaluate(() => {
+        window.counts = new Set()
+        const count = (selector) => document.querySelectorAll(selector).length
+        const channel = new MessageChannel()
+        // Once everything is drawn for this image
+        channel.port1.onmessage = () => {
+          window.counts.add(`${count('.vmd-comment-words > div')} ${count('.vmd-line-numbers-gutter > div')}`)
+          requestAnimationFrame(() => channel.port2.postMessage(0))
+        }
+        channel.port2.postMessage(0)
+      })
+      const { length } = await editor.page.locator('.vmd-line-numbers-gutter > div').all()
+      // The lines are searched about 150 ms after a key, then drawn
+      await editor.page.evaluate(async () => {
+        for (let wait = 146; wait < 172; wait++) {
+          document.execCommand('insertText', false, 'x')
+          const start = performance.now()
+          await new Promise((done) => setTimeout(done, wait - 10))
+          while (performance.now() - start < wait) await new Promise((done) => setTimeout(done))
+          document.execCommand('insertText', false, 'y')
+          await new Promise((done) => setTimeout(done, 60))
+        }
+      })
+      assert.deepEqual(await editor.page.evaluate(() => [...window.counts]), [`1 ${length}`])
+    }))
+
+    const long = Array.from({ length: 300 }, (_, i) => `text${i} word${i}\n`).join('\n')
+    test('in a long text that is scrolled', inAll(long, async (editor) => {
+      await start(editor, dataFor([comment(long, 'word2\n'), comment(long, 'word250')]))
+      assert.deepEqual((await look(editor)).words, ['word2'])
+      await editor.page.evaluate(() => {
+        const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+        element.scrollTop = element.scrollHeight
+      })
+      await settle(editor)
+      assert.deepEqual((await look(editor)).words, ['word250'])
+    }))
+  })
 
   test('a script that fails does not stop the others', inEditor(text, async (editor) => {
     await post(editor, { command: 'preview-scripts', scripts: ['throw new Error()', 'this is not code', script], styles })

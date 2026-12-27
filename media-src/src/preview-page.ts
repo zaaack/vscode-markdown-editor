@@ -9,6 +9,7 @@ import { Change, compareLines } from '../../src/line-diff'
 import { addLineDrawer, drawLines, LinePlace, removeLineDrawer } from './line-places'
 import { ScrollLayer } from './scroll-layer'
 import { initSidemarkBubbles } from './sidemark-bubbles'
+import { SidemarkWords } from './sidemark-words'
 
 /** Binds the methods, but not the classes. */
 const valueOf = (target: any, key: PropertyKey) => {
@@ -86,6 +87,13 @@ function lineFinder(from: string, to: string): (line: number) => number | undefi
 }
 
 class PreviewPage {
+  /** Before the layer of the page, to be under its icons */
+  private readonly words = new SidemarkWords((markdown) => this.finderFor(markdown), (lines) => {
+    // Rather than the whole block, as for a comment without words
+    for (const element of this.lines.children as HTMLCollectionOf<HTMLElement>) {
+      element.classList.toggle('vmd-has-words', lines.has(Number(element.dataset.line)))
+    }
+  })
   readonly layer = new ScrollLayer('vmd-preview-page', 'vmd-preview-page-clip')
   private readonly lines = document.createElement('div')
   private readonly data = document.createElement('div')
@@ -106,13 +114,18 @@ class PreviewPage {
     return view.clientWidth
   }
 
-  draw(all: LinePlace[], view: HTMLElement, markdown: string) {
+  private finderFor(markdown: string) {
     if (this.found?.from !== markdown || this.found.to !== this.text) {
       this.found = { from: markdown, to: this.text, lineOf: lineFinder(markdown, this.text) }
     }
-    const places = all.flatMap((place) => {
-      const line = this.found.lineOf(place.line)
-      return line === undefined ? [] : { ...place, line }
+    return this.found.lineOf
+  }
+
+  draw(all: LinePlace[], view: HTMLElement, markdown: string) {
+    const lineOf = this.finderFor(markdown)
+    const places = all.flatMap(({ line: own, top, bottom }) => {
+      const line = lineOf(own)
+      return line === undefined ? [] : { line, top, bottom }
     })
     const { left } = view.getBoundingClientRect()
     const { paddingLeft, paddingRight } = getComputedStyle(view)
@@ -150,14 +163,18 @@ class PreviewPage {
       return copy
     })
     this.data.replaceChildren(...elements)
+    this.words.setData(this.data.querySelector('#mrsf-comment-data'), this.text)
     const isShown = !!elements.length
     if (isShown !== this.isShown) {
       this.isShown = isShown
       document.body.classList.toggle('vmd-has-preview-page', isShown)
-      if (isShown) addLineDrawer(this)
-      else {
-        removeLineDrawer(this)
-        this.layer.hide()
+      // The words after the lines, whose elements they change
+      for (const drawer of [this, this.words]) {
+        if (isShown) addLineDrawer(drawer)
+        else {
+          removeLineDrawer(drawer)
+          drawer.layer.hide()
+        }
       }
     }
     // Now, for the scripts to never see the new data with the lines of the other text

@@ -302,7 +302,9 @@ export function matchRawBlocks(markdown: string, root: HTMLElement, matches: Blo
       from = Math.max(from, matches[next++].end)
     }
     if (element.dataset.type === 'yaml-front-matter') {
-      if (lines[0].trim() === '---') result.push({ element, line: 0, end: 1 })
+      // It may have empty lines
+      const last = lines.findIndex((text, i) => i > 0 && text.trim() === '---')
+      if (lines[0].trim() === '---') result.push({ element, line: 0, end: Math.max(last, 0) + 1 })
       continue
     }
     const raw = (element.querySelector('pre > code') || element).textContent.replace(/\u200b/g, '').trim().split('\n')
@@ -318,4 +320,13 @@ export function matchRawBlocks(markdown: string, root: HTMLElement, matches: Blo
     result.push({ element, line, end: from })
   }
   return result
+}
+
+/** The lines that touch a block are a part of it: rest of a list item, line under the header of a table. */
+export function extendBlocks(blocks: BlockMatch[], markdown: string) {
+  const lines = markdown.split('\n')
+  blocks.forEach((block, i) => {
+    const limit = blocks[i + 1]?.line ?? lines.length
+    while (block.end < limit && lines[block.end].trim()) block.end++
+  })
 }

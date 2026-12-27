@@ -111,7 +111,8 @@ export class PreviewScripts {
     // Without a version, VS Code does not keep this empty text for the real preview
     const empty = { uri, version: -1, getText: () => '' }
     const html = await vscode.commands.executeCommand<string>('markdown.api.render', empty)
-    // Sidemark cannot mark the words, as it does not have them: it must always show its icon
-    return (html || '').replace('data-inline-highlights="true"', 'data-inline-highlights="false"')
+    // Sidemark cannot mark the words, as it does not have them: it must always show its icon. See
+    // sidemark-words.ts, which marks them if the user wants it
+    return (html || '').replace('data-inline-highlights="true"', 'data-inline-highlights="false" data-vmd-words="true"')
   }
 }

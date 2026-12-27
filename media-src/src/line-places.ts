@@ -6,7 +6,7 @@
  */
 
 import { hasAlertTitle } from './alerts'
-import { isApart, matchBlocks, matchRawBlocks } from './match-blocks'
+import { BlockMatch, extendBlocks, isApart, matchBlocks, matchRawBlocks } from './match-blocks'
 import { pauseAfterKey } from './pace'
 import { Drawn, listenToMoves, ScrollLayer } from './scroll-layer'
 import { copyTextStyle } from './split-scroll'
@@ -19,6 +19,10 @@ export interface LinePlace {
   /** Where the line or the block starts and ends, without the list inside it */
   top: number
   bottom: number
+  /** The first line after it */
+  end: number
+  /** The block, which may be out of the page once it was changed. For a source, the line in a copy of it */
+  element: HTMLElement
 }
 
 export interface LineDrawer {
@@ -40,20 +44,25 @@ function firstLineMiddle(element: HTMLElement): number {
   return parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop) - title + lineHeight / 2
 }
 
-function placeOf(element: HTMLElement, line: number, y: number, origin: number): LinePlace {
+function placeOf({ element, line, end }: Block, y: number, origin: number): LinePlace {
   const { top, bottom } = element.getBoundingClientRect()
   const nested = element.tagName === 'LI' && element.querySelector(':scope > ul, :scope > ol')
-  return { line, y, top: top - origin, bottom: (nested ? nested.getBoundingClientRect().top : bottom) - origin }
+  return { element, line, end, y, top: top - origin, bottom: (nested ? nested.getBoundingClientRect().top : bottom) - origin }
+}
+
+interface Block extends BlockMatch {
+  place?: LinePlace
 }
 
 /** The places of the blocks shown in `root`, the editor of the "ir" or "wysiwyg" mode. */
 function blockPlaces(root: HTMLElement, getMarkdown: () => string) {
-  let blocks: { element: HTMLElement; line: number; place?: LinePlace }[] = []
+  let blocks: Block[] = []
   return {
     refresh(): string {
       const markdown = getMarkdown()
       const matches = matchBlocks(markdown, root)
       blocks = [...matches, ...matchRawBlocks(markdown, root, matches)].sort((a, b) => a.line - b.line)
+      extendBlocks(blocks, markdown)
       return markdown
     },
     between(from: number, to: number, origin: number): LinePlace[] {
@@ -65,7 +74,7 @@ function blockPlaces(root: HTMLElement, getMarkdown: () => string) {
         if (element.isConnected) {
           const rect = element.getBoundingClientRect()
           const isNear = rect.height && rect.bottom - origin > from && rect.top - origin < to
-          block.place = isNear ? placeOf(block.element, block.line, rect.top - origin + firstLineMiddle(element), origin) : undefined
+          block.place = isNear ? placeOf(block, rect.top - origin + firstLineMiddle(element), origin) : undefined
         }
         if (block.place) places.push(block.place)
       }
@@ -125,7 +134,7 @@ function sourcePlaces(textarea: HTMLTextAreaElement, copy: HTMLElement) {
       for (let line = low; line < all.length; line++) {
         const { offsetTop: top, offsetHeight } = all[line]
         if (top > to) break
-        places.push({ line, y: top + half, top, bottom: top + offsetHeight })
+        places.push({ element: all[line], line, end: line + 1, y: top + half, top, bottom: top + offsetHeight })
       }
       return places
     },
@@ -216,7 +225,8 @@ function start(): () => void {
     clearTimeout(timer)
     timer = window.setTimeout(() => {
       if (changed.has(shown)) refresh(shown)
-      drawLater()
+      // At once: with a key before the next image, Vditor would replace a block that has no place yet
+      drawNow()
     }, pauseAfterKey(matchDelay))
     drawLater()
   }

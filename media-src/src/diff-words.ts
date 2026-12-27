@@ -15,7 +15,7 @@ export interface FoundWords {
   /** What was typed since the sources were compared */
   added: Range[]
 }
-interface Place {
+export interface Place {
   top: number
   bottom: number
   left: number
@@ -23,8 +23,8 @@ interface Place {
 }
 interface RenderedWord {
   text: string
-  /** One for each text node that has a part of the word */
-  ranges: () => Range[]
+  /** One for each text node that has a part of the word, without its first and last characters if asked */
+  ranges: (skipStart?: number, skipEnd?: number) => Range[]
 }
 
 /** Texts that are not in the source */
@@ -59,13 +59,15 @@ function readRendered(block: HTMLElement, isSkipped = (_: Element) => false): Re
     const end = start + word.length
     while (nodes[first + 1]?.start <= start) first++
     const from = first
-    const ranges = () => {
+    const ranges = (skipStart = 0, skipEnd = 0) => {
       const result: Range[] = []
-      for (let i = from; i < nodes.length && nodes[i].start < end; i++) {
+      const [wordStart, wordEnd] = [start + skipStart, end - skipEnd]
+      for (let i = from; i < nodes.length && nodes[i].start < wordEnd; i++) {
         const { node, start: at } = nodes[i]
         const range = document.createRange()
-        range.setStart(node, Math.max(0, start - at))
-        range.setEnd(node, Math.min(node.length, end - at))
+        if (at + node.length <= wordStart) continue
+        range.setStart(node, Math.max(0, wordStart - at))
+        range.setEnd(node, Math.min(node.length, wordEnd - at))
         if (!range.collapsed) result.push(range)
       }
       return result
@@ -95,6 +97,42 @@ function isRewritten(words: Word[]): boolean {
     !isKept(real.slice(0, minKept)) && !isKept(real.slice(-minKept))
 }
 
+/** Code has a source and a preview: only one of them is shown. */
+function readParts(block: HTMLElement): RenderedWord[][] {
+  const preview = [...block.children].find((child) => child.matches(previewSelector)) as HTMLElement
+  return preview
+    ? [readRendered(block, (element) => element === preview), readRendered(preview)]
+    : [readRendered(block)]
+}
+
+/** The words of the source of a block, where those from `first` to `last` are to be found. */
+interface Selected {
+  words: string[]
+  first: number
+  last: number
+  /** Characters to leave out in the first word and in the last one */
+  skipStart: number
+  skipEnd: number
+}
+
+/**
+ * Where the selected words of `block` are, with all that is between them: what was just typed may
+ * not be in `words` yet.
+ */
+export function rangesBetween(block: HTMLElement, { words, first, last, skipStart, skipEnd }: Selected): Range[] {
+  return readParts(block).flatMap((rendered) => {
+    const pairs = samePairs(words, rendered.map(({ text }) => text), maxDistance)
+    if (!pairs?.length) return []
+    const start = pairs.find(([from]) => from >= first)
+    const end = pairs.findLast(([from]) => from <= last)
+    // None of them is there, but one may be changing: it is between those around it
+    const from = start?.[0] === first ? start[1] : (pairs.findLast(([at]) => at < first)?.[1] ?? -1) + 1
+    const to = end?.[0] === last ? end[1] : (pairs.find(([at]) => at > last)?.[1] ?? rendered.length) - 1
+    return rendered.slice(from, to + 1).flatMap(({ ranges }, i) =>
+      ranges(i || start?.[0] !== first ? 0 : skipStart, from + i < to || end?.[0] !== last ? 0 : skipEnd))
+  })
+}
+
 /**
  * Finds `words`, those of the source of `block`: only the lines of a change, in a paragraph that has
  * others. `before` is all that the block had before one typed in it: what is not there was added
@@ -102,11 +140,7 @@ function isRewritten(words: Word[]): boolean {
  */
 export function findWords(block: HTMLElement, words: Word[], before?: Word[]): FoundWords | undefined {
   if (!words.length || isRewritten(words)) return
-  // Code has a source and a preview: only one of them is shown
-  const preview = [...block.children].find((child) => child.matches(previewSelector)) as HTMLElement
-  const parts = preview
-    ? [readRendered(block, (element) => element === preview), readRendered(preview)]
-    : [readRendered(block)]
+  const parts = readParts(block)
   const ranges: Range[][] = words.map(() => [])
   const added: Range[] = []
   let isFound = false
@@ -185,14 +219,23 @@ function placesOf(range: Range): Place[] {
 /** Where the words are on the screen. `isHidden`: a change is not shown there. */
 export function drawnWords({ changed, added }: FoundWords): { places: Place[]; isHidden: boolean } {
   const found = changed.map((words) => words.map((ranges) => ranges.flatMap(placesOf)))
+  const places = joinPlaces([...found.flat(2), ...added.flatMap(placesOf)])
+  return { places, isHidden: found.some((words) => words.every((word) => !word.length)) }
+}
+
+/** Where a text that goes on from the first of `ranges` to the last one is on the screen. */
+export const drawnRanges = (ranges: Range[]) => joinPlaces(ranges.flatMap(placesOf), 1)
+
+/** `maxGap`: the space between two words that are shown together, compared to their height */
+function joinPlaces(found: Place[], maxGap = 0.4): Place[] {
   const places: Place[] = []
-  const all = [...found.flat(2), ...added.flatMap(placesOf)].sort((a, b) => a.top - b.top || a.left - b.left)
+  const all = found.sort((a, b) => a.top - b.top || a.left - b.left)
   for (const { top, bottom, left, right } of all) {
     const last = places[places.length - 1]
     // Words that follow each other are a single change
-    const isNext = last && Math.abs(last.top - top) < 2 && left - last.right < (bottom - top) * 0.4
+    const isNext = last && Math.abs(last.top - top) < 2 && left - last.right < (bottom - top) * maxGap
     if (isNext) Object.assign(last, { bottom: Math.max(last.bottom, bottom), right: Math.max(last.right, right) })
     else places.push({ top, bottom, left, right })
   }
-  return { places, isHidden: found.some((words) => words.every((word) => !word.length)) }
+  return places
 }
