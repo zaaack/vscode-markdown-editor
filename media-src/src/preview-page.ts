@@ -6,7 +6,7 @@
  */
 
 import { Change, compareLines } from '../../src/line-diff'
-import { markLost, placeInOlder } from '../../src/older-comments'
+import { hideLostStatus, markLost, placeInOlder } from '../../src/older-comments'
 import { addLineDrawer, drawLines, LinePlace, removeLineDrawer } from './line-places'
 import { ScrollLayer } from './scroll-layer'
 import { initSidemarkBubbles } from './sidemark-bubbles'
@@ -89,7 +89,7 @@ function lineFinder(from: string, to: string): (line: number) => number | undefi
 
 /**
  * The comments of Sidemark are about the text `current`: tells which ones are lost there, and gives them
- * their place in `older`, if this is what is shown.
+ * their place in `older`, if this is what is shown. The resolved ones are only shown as resolved.
  */
 function prepareComments(data: Element | null, current: string, older?: string) {
   if (!data) return
@@ -97,6 +97,7 @@ function prepareComments(data: Element | null, current: string, older?: string) 
   try {
     comments = markLost(JSON.parse(data.getAttribute('data-comments') || '[]'), current)
     if (older !== undefined) comments = placeInOlder(comments, current, older)
+    comments = hideLostStatus(comments)
   } catch (error) {
     console.warn('The comments of Sidemark cannot be read', error)
   }

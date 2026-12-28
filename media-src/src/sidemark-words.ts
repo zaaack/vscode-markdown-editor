@@ -20,6 +20,8 @@ interface SidemarkComment {
   end_column?: number
   selected_text?: string
   x_reanchor_status?: string
+  /** See `hideLostStatus` */
+  vmd_lost?: boolean
 }
 type Kind = 'open' | 'resolved' | 'orphaned'
 interface Position {
@@ -67,9 +69,10 @@ function readComments(data: Element | null, lines: string[]): Words[] {
     return shown.flatMap((comment) => {
       // As the icon, the same one for all the comments of a line
       const isAlone = shown.filter(({ line }) => line === comment.line).length === 1
-      const kind = !isAlone ? 'open' : comment.x_reanchor_status === 'orphaned' ? 'orphaned' : comment.resolved ? 'resolved' : 'open'
+      const isOrphaned = comment.x_reanchor_status === 'orphaned'
+      const kind = !isAlone ? 'open' : comment.resolved ? 'resolved' : isOrphaned ? 'orphaned' : 'open'
       const words = wordsOf(comment, kind, lines)
-      return words ? { ...words, isLost: comment.x_reanchor_status === 'orphaned' || isMisplaced(comment, lines) } : []
+      return words ? { ...words, isLost: isOrphaned || comment.vmd_lost || isMisplaced(comment, lines) } : []
     })
   } catch (error) {
     console.warn('The comments of Sidemark cannot be read', error)

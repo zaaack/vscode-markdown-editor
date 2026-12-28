@@ -154,8 +154,8 @@ The commented words are outlined in the color of the icon:
 | Color | What it means |
 | --- | --- |
 | Blue | Open comment, or several comments on the same line |
-| Green | Resolved comment |
-| Orange | The commented words are no longer in the file: only the icon is left |
+| Green | Resolved comment. If its words are no longer in the file, only the icon is left |
+| Orange | Open comment whose words are no longer in the file: only the icon is left |
 
 In a diff view, comments are shown and added next to the current version. The older version shows them too, if their words were there. This is where to find what a comment was about when its text was rewritten.
 
