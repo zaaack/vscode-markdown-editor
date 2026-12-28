@@ -5,7 +5,7 @@
  * The place is also kept when the mode changes.
  */
 
-import { matchBlocks } from './match-blocks'
+import { allBlocks, blockAt, boxOf, isBoxed, matchBlocks } from './match-blocks'
 import { listenToModes } from './modes'
 import { hiddenHeight, scrollTopFor } from './sticky-headings'
 
@@ -225,7 +225,7 @@ export function topLine(mode: string, markdown: string, above?: number): number 
   return lineAt(pointsOf(mode, markdown), element.scrollTop + hiddenHeight(element))
 }
 
-/** Stops what `showLine` does while the height changes. */
+/** Stops what `showLine` and `showBlock` do while the height changes. */
 export let stopShowing = () => {}
 
 /**
@@ -233,21 +233,25 @@ export let stopShowing = () => {}
  * and images above it change the height. `onMove` is called each time. For `above`, see `topLine`.
  */
 export function showLine(mode: string, markdown: string, line: number, onMove?: (element: HTMLElement) => void, above?: number) {
-  stopShowing()
   const element = scrollerOf(mode)
-  let height: number
-  const show = () => {
-    if (element.scrollHeight === height) return
-    height = element.scrollHeight
+  showWhileChanging(element, () => {
     const y = convert(pointsOf(mode, markdown), line, 'line', 'y')
     // Both reach their very top
     const isBeside = above !== undefined && line > 0
     setScrollTop(element, isBeside ? y + belowPreviewTop(element, above) : scrollTopFor(element, y))
     onMove?.(element)
-  }
+  })
+}
+
+/** Calls `show` now, then for a while each time the height of the text changes, until the user does something. */
+function showWhileChanging(element: HTMLElement, show: () => void) {
+  stopShowing()
+  let height: number
   // Before each image, for the text not to be seen elsewhere: sections are folded right after this
   const watch = () => {
     frame = requestAnimationFrame(watch)
+    if (element.scrollHeight === height) return
+    height = element.scrollHeight
     show()
   }
   let frame = 0
@@ -261,6 +265,47 @@ export function showLine(mode: string, markdown: string, line: number, onMove?: 
   const end = setTimeout(stop, 2000)
   stopShowing = stop
   for (const name of userEvents) document.addEventListener(name, stop, true)
+}
+
+/** Where the block that has `line` is, from the top of the text. */
+function placeOfBlock(mode: string, markdown: string, line: number): { top: number; bottom: number } | undefined {
+  const element = scrollerOf(mode)
+  const lineBox = () => {
+    const top = convert(pointsOf(mode, markdown), line, 'line', 'y')
+    return { top, bottom: top + (parseFloat(getComputedStyle(element).lineHeight) || 24) }
+  }
+  if (mode === 'sv') {
+    const { top } = lineBox()
+    return { top, bottom: convert(pointsOf(mode, markdown), line + 1, 'line', 'y') }
+  }
+  const block = blockAt(allBlocks(markdown, element).filter((block) => !isFolded(block.element)), line)?.element
+  if (!block) return undefined
+  const origin = element.getBoundingClientRect().top - element.scrollTop
+  const box = boxOf(block)
+  const place = { top: box.top - origin, bottom: box.bottom - origin }
+  const isTooTall = place.bottom > scrollTopFor(element, place.top) + element.clientHeight
+  // Of a long text, the line itself
+  return isTooTall && !isBoxed(block) ? lineBox() : place
+}
+
+/**
+ * Shows the block that has `line`, and moves as little as possible for this: not at all if it is
+ * seen, else to the closest end of the view. This is a move of the user: the other views follow it.
+ */
+export function showBlock(markdown: string, line: number) {
+  const mode = window.vditor.vditor.currentMode
+  const element = scrollerOf(mode)
+  if (!element.offsetParent) return
+  showWhileChanging(element, () => {
+    const place = placeOfBlock(mode, markdown, line)
+    if (!place) return
+    const isUnderTop = () => place.top >= element.scrollTop + hiddenHeight(element) - 1
+    const lowest = Math.ceil(place.bottom) - element.clientHeight
+    if (isUnderTop() && element.scrollTop >= lowest - 1) return
+    if (isUnderTop()) element.scrollTop = lowest
+    // It was above, or it is too tall
+    if (!isUnderTop()) element.scrollTop = scrollTopFor(element, place.top)
+  })
 }
 
 /** Vditor leaves the caret at the end, where the first key typed would bring the view back. */

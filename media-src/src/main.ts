@@ -592,9 +592,9 @@ window.addEventListener('message', (e) => {
       }, msg.above, msg.below)
       break
     }
-    // After 'show-line', when an extension asks for this line. The scroll sync does not send it
+    // When an extension asks for this line, such as the one of a comment
     case 'go-to-line': {
-      goToLine(msg.line)
+      goToLine(msg.line, getShownMarkdown())
       break
     }
     case 'get-line': {

@@ -6,7 +6,7 @@
  */
 
 import { hasAlertTitle } from './alerts'
-import { BlockMatch, extendBlocks, isApart, matchBlocks, matchRawBlocks } from './match-blocks'
+import { allBlocks, BlockMatch, boxOf, isApart } from './match-blocks'
 import { pauseAfterKey } from './pace'
 import { Drawn, listenToMoves, ScrollLayer } from './scroll-layer'
 import { copyTextStyle } from './split-scroll'
@@ -45,9 +45,8 @@ function firstLineMiddle(element: HTMLElement): number {
 }
 
 function placeOf({ element, line, end }: Block, y: number, origin: number): LinePlace {
-  const { top, bottom } = element.getBoundingClientRect()
-  const nested = element.tagName === 'LI' && element.querySelector(':scope > ul, :scope > ol')
-  return { element, line, end, y, top: top - origin, bottom: (nested ? nested.getBoundingClientRect().top : bottom) - origin }
+  const { top, bottom } = boxOf(element)
+  return { element, line, end, y, top: top - origin, bottom: bottom - origin }
 }
 
 interface Block extends BlockMatch {
@@ -60,9 +59,7 @@ function blockPlaces(root: HTMLElement, getMarkdown: () => string) {
   return {
     refresh(): string {
       const markdown = getMarkdown()
-      const matches = matchBlocks(markdown, root)
-      blocks = [...matches, ...matchRawBlocks(markdown, root, matches)].sort((a, b) => a.line - b.line)
-      extendBlocks(blocks, markdown)
+      blocks = allBlocks(markdown, root)
       return markdown
     },
     between(from: number, to: number, origin: number): LinePlace[] {

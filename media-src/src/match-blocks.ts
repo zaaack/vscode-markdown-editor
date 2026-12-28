@@ -330,3 +330,27 @@ export function extendBlocks(blocks: BlockMatch[], markdown: string) {
     while (block.end < limit && lines[block.end].trim()) block.end++
   })
 }
+
+/** All the blocks of `root` whose lines are known, in order. */
+export function allBlocks(markdown: string, root: HTMLElement): BlockMatch[] {
+  const matches = matchBlocks(markdown, root)
+  const blocks = [...matches, ...matchRawBlocks(markdown, root, matches)].sort((a, b) => a.line - b.line)
+  extendBlocks(blocks, markdown)
+  return blocks
+}
+
+/** The smallest of `blocks` that has this line, or the last one before it. */
+export function blockAt<T extends { line: number; end: number }>(blocks: T[], line: number): T | undefined {
+  const before = blocks.filter((block) => block.line <= line)
+  return before.filter(({ end }) => end > line).pop() || before.pop()
+}
+
+/** Without the list inside an item: it has its own lines. */
+export function boxOf(block: HTMLElement): { top: number; bottom: number } {
+  const { top, bottom } = block.getBoundingClientRect()
+  const nested = block.tagName === 'LI' && block.querySelector(':scope > ul, :scope > ol')
+  return { top, bottom: nested ? nested.getBoundingClientRect().top : bottom }
+}
+
+/** Whether the lines of `block` have no place in the text: diagrams, formulas, and code, which scrolls in its own box. */
+export const isBoxed = (block: HTMLElement) => block.matches('[data-type="code-block"], [data-type="math-block"]')

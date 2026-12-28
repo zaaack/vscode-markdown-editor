@@ -45,11 +45,12 @@ describe('extension', () => {
     const panel = await host.open.openWith(note)
     const other = await host.open.openWith('/project/other.md')
     const reveal = host.commands[revealCommand]
+    const asked = ({ posted }) => posted.filter((m) => m.command === 'go-to-line').map((m) => m.line)
     reveal(file(note), 12)
-    assert.deepEqual([linesShown(panel), linesShown(other)], [[11], []])
+    assert.deepEqual([asked(panel), asked(other)], [[11], []])
     panel.onDidDispose.fire()
     reveal(file(note), 20)
-    assert.deepEqual(linesShown(panel), [11])
+    assert.deepEqual(asked(panel), [11])
   })
 
   test('the text view follows the editor', beside(textView, async ({ panel, textEditors: [view] }) => {

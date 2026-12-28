@@ -52,15 +52,14 @@ const checkMark = async (page, expected, name) => {
 }
 
 /** What the extension sends for a click on a comment. */
-const goTo = (page, line) => page.evaluate((line) => {
-  window.postMessage({ command: 'show-line', line }, '*')
-  window.postMessage({ command: 'go-to-line', line }, '*')
-}, line)
+const goTo = (page, line) => page.evaluate((line) => window.postMessage({ command: 'go-to-line', line }, '*'), line)
 
 const isSeen = (page) => page.evaluate(() => {
   const { top, bottom } = document.querySelector('.vmd-current-line > div').getBoundingClientRect()
   return top >= 0 && bottom <= innerHeight
 })
+
+const paragraphs = Array.from({ length: 60 }, (_, i) => [`Paragraph ${i}`, '']).flat()
 
 describe('current line', options, () => {
   for (const mode of ['ir', 'wysiwyg']) {
@@ -156,6 +155,110 @@ describe('current line', options, () => {
     await page.keyboard.press('Shift+End')
     await checkMark(page, undefined)
   }, { options: { mode: 'sv' } }))
+
+  /** Where the marked block is in the view, under the headings that stay at the top. */
+  const placeOf = (page) => page.evaluate(() => {
+    const { currentMode, [currentMode]: { element: view } } = window.vditor.vditor
+    const mark = document.querySelector('.vmd-current-line > div').getBoundingClientRect()
+    const headings = document.querySelector('.vmd-sticky-headings:not([hidden])')
+    const start = Math.max(view.getBoundingClientRect().top, headings ? headings.getBoundingClientRect().bottom : 0)
+    const end = view.getBoundingClientRect().top + view.clientHeight
+    return { fromTop: mark.top - start, fromBottom: end - mark.bottom, scrollTop: view.scrollTop }
+  })
+  /** Waits until the view and the mark are drawn where they must be. */
+  const checkPlace = async (page, isRight, name) => {
+    let place
+    for (let i = 0; i < 100; i++) {
+      place = await placeOf(page)
+      if (isRight(place)) return place
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)))
+    }
+    assert.fail(`${name}: ${JSON.stringify(place)}`)
+  }
+  const isClose = (value) => Math.abs(value) < 2
+  const isWhole = ({ fromTop, fromBottom }) => fromTop > -2 && fromBottom > -2
+
+  for (const mode of ['ir', 'wysiwyg', 'sv']) {
+    test(`${mode}: the text only moves as much as it must to show the line`, inEditor(text, async ({ page }) => {
+      await goTo(page, lineOf('Paragraph 40'))
+      await checkMark(page, 'Paragraph 40')
+      const below = await checkPlace(page, ({ fromBottom }) => isClose(fromBottom), 'below the view: at its bottom')
+
+      await goTo(page, lineOf('Paragraph 38'))
+      await checkMark(page, 'Paragraph 38')
+      assert.equal((await checkPlace(page, isWhole, 'seen')).scrollTop, below.scrollTop, 'already seen')
+
+      await goTo(page, lineOf('Paragraph 10'))
+      await checkMark(page, 'Paragraph 10')
+      await checkPlace(page, ({ fromTop }) => isClose(fromTop), 'above the view: at its top')
+
+      // Only its first pixels are out of the view
+      await page.evaluate((mode) => (window.vditor.vditor[mode].element.scrollTop += 5), mode)
+      await goTo(page, lineOf('Paragraph 10'))
+      await checkPlace(page, ({ fromTop }) => isClose(fromTop), 'cut: all of it is shown')
+    }, { options: { mode } }))
+
+    // Without code: its block becomes taller a little later, and the view then really moves
+    test(`${mode}: the other views follow, as when the user scrolls`, inEditor(paragraphs.join('\n'), async ({ page }) => {
+      const lineOf = (words) => paragraphs.indexOf(words)
+      /** The line at the top that is told to the other views, if they must follow. */
+      const askLine = () => page.evaluate(() => new Promise((resolve) => {
+        window.sent.length = 0
+        window.addEventListener('message', () => resolve(window.sent.find(({ command }) => command === 'scroll-line')?.line), { once: true })
+        window.postMessage({ command: 'get-line' }, '*')
+      }))
+      await goTo(page, lineOf('Paragraph 40'))
+      await checkMark(page, 'Paragraph 40')
+      const line = await askLine()
+      assert.ok(line > lineOf('Paragraph 5') && line < lineOf('Paragraph 40'), `line ${line}`)
+      await goTo(page, lineOf('Paragraph 39'))
+      await checkMark(page, 'Paragraph 39')
+      assert.equal(await askLine(), undefined, 'nothing moved')
+    }, { options: { mode } }))
+  }
+
+  const long = (count, line) => Array.from({ length: count }, (_, i) => line(i))
+  const fenced = [
+    '# Title', '', ...long(30, (i) => `Before ${i}\n`).join('\n').split('\n'),
+    '```mermaid', 'sequenceDiagram', '  A->>B: first', '```', '', ...long(30, (i) => `Between ${i}\n`).join('\n').split('\n'),
+    '```mermaid', 'sequenceDiagram', ...long(40, (i) => `  A->>B: message ${i}`), '```', '',
+    '```js', ...long(120, (i) => `call(${i})`), '```', '', ...long(120, (i) => `line ${i} of a long paragraph  `), '', 'End', '',
+  ]
+  const at = (words) => fenced.findIndex((line) => line.includes(words))
+  for (const mode of ['ir', 'wysiwyg']) {
+    test(`${mode}: a diagram is shown from its start, whatever the line in it`, inEditor(fenced.join('\n'), async ({ page }) => {
+      await page.waitForFunction((mode) => window.vditor.vditor[mode].element.querySelectorAll('.language-mermaid svg').length === 2, mode)
+      await goTo(page, at('A->>B: first'))
+      await checkPlace(page, (place) => isWhole(place) && isClose(place.fromBottom), 'the whole diagram')
+      await goTo(page, at('message 35'))
+      await checkPlace(page, ({ fromTop, fromBottom }) => isClose(fromTop) && fromBottom < -100, 'the start of one that is taller than the view')
+      await goTo(page, at('call(80)'))
+      await checkPlace(page, ({ fromTop }) => isClose(fromTop), 'code, which scrolls in its own box')
+      await goTo(page, at('sequenceDiagram'))
+      await checkPlace(page, ({ fromTop }) => isClose(fromTop), 'the first one, above')
+    }, { options: { mode } }))
+
+    test(`${mode}: in a paragraph that is taller than the view, the line itself is shown`, inEditor(fenced.join('\n'), async ({ page }) => {
+      const isSeen = (words) => page.waitForFunction(([mode, words]) => {
+        const view = window.vditor.vditor[mode].element
+        const texts = document.createTreeWalker(view, NodeFilter.SHOW_TEXT)
+        while (texts.nextNode()) {
+          const at = texts.currentNode.data.indexOf(words)
+          if (at < 0) continue
+          const range = document.createRange()
+          range.setStart(texts.currentNode, at)
+          range.setEnd(texts.currentNode, at + words.length)
+          const { top, bottom } = range.getBoundingClientRect()
+          const { top: start } = view.getBoundingClientRect()
+          return top > start && bottom <= start + view.clientHeight + 2
+        }
+      }, [mode, words])
+      for (const words of ['line 80 of', 'line 100 of', 'line 50 of']) {
+        await goTo(page, at(words))
+        await isSeen(words)
+      }
+    }, { options: { mode } }))
+  }
 
   for (const mode of ['ir', 'wysiwyg', 'sv']) {
     test(`${mode}: a line that is asked is lit, then has the usual background`, inEditor(text, async (editor) => {
