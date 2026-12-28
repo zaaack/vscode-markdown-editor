@@ -2,19 +2,19 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { inEditor, options } = require('./helpers/in-editor')
+const { watchLute } = require('./helpers/lute')
 
 const conversions = { ir: 'SpinVditorIRDOM', wysiwyg: 'SpinVditorDOM' }
 const table = (rows) => ['before', '', '| Name | Some *text* |', '| :-- | --: |', ...rows, '', 'end', ''].join('\n')
 
-/** Keeps what Vditor converts, with the result and the time. */
+/** Keeps what Vditor converts, with the result. */
 const record = ({ page }, name) => page.evaluate((name) => {
   const { lute } = window.vditor.vditor
   const convert = lute[name]
   window.calls = []
   lute[name] = (html) => {
-    const start = performance.now()
     const result = convert(html)
-    window.calls.push({ html, result, time: performance.now() - start })
+    window.calls.push({ html, result })
     return result
   }
   /** Without what is known of the last table */
@@ -54,7 +54,7 @@ describe('webview', options, () => {
     const inTable = (rows, check, after = '') => inEditor(table(rows) + after, async (editor) => {
       await record(editor, conversions[mode])
       await check(editor)
-    }, { options: { mode } })
+    }, { options: { mode }, beforeLoad: watchLute })
 
     for (const [name, cells] of Object.entries({
       ...cases,
@@ -160,11 +160,21 @@ describe('webview', options, () => {
     test(`${mode}: only the row where one types is converted`, inTable(
       Array.from({ length: 300 }, (_, i) => `| row ${i} | some **text** and <b style="color:red">\`code\`</b> $x$${i % 100 ? '' : '[^1]'} |`), async (editor) => {
         await editor.placeCaretAfter('row 150')
-        await editor.type('abcdef')
-        const [first, ...next] = await editor.page.evaluate(() => window.calls.map(({ time }) => time))
-        const slowest = Math.max(...next)
-        assert.equal(next.length, 5)
-        assert.ok(slowest < first / 2, `${slowest} ms, then ${first} ms for the whole table`)
+        /** The longest text that is converted when typing `text`, and how many times Vditor asks for it */
+        const typing = async (text) => {
+          await editor.page.evaluate(() => {
+            window.refreshed.length = 0
+            window.typed = window.calls.length
+          })
+          await editor.type(text)
+          return editor.page.evaluate(() => [Math.max(...window.refreshed), window.calls.length - window.typed])
+        }
+        const length = await editor.page.evaluate(() => document.querySelector('.vditor-reset[contenteditable] table').outerHTML.length)
+        const [first] = await typing('a')
+        assert.ok(first > length / 2, `${first} of ${length}`)
+        const [longest, calls] = await typing('bcdef')
+        assert.equal(calls, 5)
+        assert.ok(longest < first / 10, `${longest}, then ${first} for the whole table`)
         await checkSame(editor)
         assert.ok((await editor.lastEdit()).includes('| row 150abcdef |'))
       }, definitions))

@@ -28,6 +28,7 @@ The shared code is in `helpers/`:
 | `html.js` | Helpers for the HTML tests |
 | `browser-slots.js` | Limits how many browsers run at the same time |
 | `time.js` | Measures the processor time of a function |
+| `lute.js` | Counts what the editor converts |
 
 ## Number of browsers: `TEST_BROWSERS`
 
@@ -56,7 +57,7 @@ Do not use `page.waitForTimeout`: on a busy computer, the editor may not have fi
 
 ## Time limits
 
-Each test of the editor has 2 minutes, and each wait or action in its page has 1 minute: see `testTime` in `webview.js`. Do not set a `timeout` on a `describe`: it is the limit of the whole group, and Node cancels all the tests that are left when the group is slow. To check that a function is fast enough, use `cpuTime` instead of a clock.
+Each test of the editor has 2 minutes, and each wait or action in its page has 1 minute: see `testTime` in `webview.js`. Do not set a `timeout` on a `describe`: it is the limit of the whole group, and Node cancels all the tests that are left when the group is slow. To check that a function is fast enough, use `cpuTime` instead of a clock. To check that something is not done twice, count it instead of comparing two durations: see `lute.js`.
 
 ## Failures on a busy computer
 
@@ -66,7 +67,6 @@ Each test of the editor has 2 minutes, and each wait or action in its page has 1
 These failures look like this:
 
 - `Timeout ... exceeded`, or `The test did not end in 120 s`
-- a test that measures a time, such as those of `typing-pace.test.js`
 - other tests fail the next time
 
 Before looking for a bug, close the programs that you do not need, such as other VS Code windows, and run the file that failed alone:

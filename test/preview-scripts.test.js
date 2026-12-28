@@ -157,7 +157,8 @@ describe('extension', () => {
     assert.deepEqual(rooms(older), [true, true, false, true, false], 'the diff is closed')
   })
 
-  test('the editor works without the markdown extension of VS Code', async () => {
+  test('the editor works without the markdown extension of VS Code', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {})
     const host = start()
     delete host.commands['markdown.api.render']
     const panel = await host.open.openWith(note)
@@ -165,6 +166,7 @@ describe('extension', () => {
     assert.deepEqual(all(panel), [files])
     await settle()
     assert.equal(asked(host).length, 1)
+    assert.deepEqual(warn.mock.calls.map((call) => call.arguments[0]), ['No preview data'])
   })
 })
 

@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { inEditor, options } = require('./helpers/in-editor')
+const { watchLute } = require('./helpers/lute')
 
 const range = (count, write) => Array.from({ length: count }, (_, i) => write(i)).join('\n')
 /** Something of everything, with what depends on the blocks around. The empty lines are those of Lute, see empty-lines.test.js. */
@@ -54,35 +55,6 @@ End ${i}.
 const sections = (count) => `start\n${Array.from({ length: count }, (_, i) => section(i)).join('')}`
 const longText = sections(60)
 const methods = { ir: 'VditorIRDOM2Md', wysiwyg: 'VditorDOM2Md' }
-
-/** Runs in the page first: notes how much is converted, and how long each part is. */
-const watchLute = () => {
-  let lute
-  window.converted = []
-  window.refreshed = []
-  Object.defineProperty(window, 'Lute', {
-    get: () => lute,
-    set(value) {
-      lute = value
-      const create = value.New
-      value.New = () => {
-        const created = create()
-        const watched = {
-          VditorIRDOM2Md: window.converted, VditorDOM2Md: window.converted,
-          SpinVditorIRDOM: window.refreshed, SpinVditorDOM: window.refreshed,
-        }
-        for (const [name, lengths] of Object.entries(watched)) {
-          const convert = created[name]
-          created[name] = (html) => {
-            lengths.push(html.length)
-            return convert.call(created, html)
-          }
-        }
-        return created
-      }
-    },
-  })
-}
 
 /** What is saved, and what it is when all is converted at once */
 const convertBoth = ({ page }, mode) => page.evaluate(([mode, name]) => {

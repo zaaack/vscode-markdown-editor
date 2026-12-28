@@ -138,10 +138,17 @@ describe('long file', options, () => {
     }, { text })
   }
 
-  /** Counts what is converted in the page, and the workers. */
+  /** Counts what is converted in the page, the workers, and how many times it waits for them. */
   const count = () => {
     window.converted = 0
-    window.convertedAt = []
+    window.conversions = 0
+    window.waits = 0
+    const { setTimeout } = window
+    window.setTimeout = (run, time, ...args) => {
+      // The one of `wait` in convert-apart.ts
+      if (time === 500) window.waits++
+      return setTimeout(run, time, ...args)
+    }
     window.workers = { started: 0, ended: 0 }
     const { Worker, Lute: { New } } = window
     window.Lute.New = () => {
@@ -150,7 +157,7 @@ describe('long file', options, () => {
         const convert = lute[name]
         lute[name] = (text) => {
           window.converted += text.length
-          window.convertedAt.push(performance.now())
+          window.conversions++
           return convert.call(lute, text)
         }
       }
@@ -197,10 +204,10 @@ describe('long file', options, () => {
   ]) {
     whileLoading(`the page converts the text if the worker ${name}`, async ({ page, load }) => {
       await load()
-      const times = await page.evaluate(() => window.convertedAt)
-      const pauses = times.slice(1).map((time, i) => time - times[i]).sort((a, b) => a - b)
-      const usual = pauses[pauses.length >> 1]
-      assert.ok(pauses.length > 3 && usual < 1000, `it waits for each part: ${pauses.map(Math.round)}`)
+      const { conversions, waits } = await page.evaluate(() => ({ conversions: window.conversions, waits: window.waits }))
+      assert.ok(conversions > 4, `${conversions} parts`)
+      // Only for the first part: 4 times at most, as it gives up after 2 seconds
+      assert.ok(waits <= 5, `it waits for each part: ${waits} times for ${conversions} parts`)
       assert.equal((await editorText(page)).match(/t\d+/g).length, 120)
     }, { text: mixedText, prepare: [count, prepare] })
   }

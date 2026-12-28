@@ -44,50 +44,41 @@ describe('webview', options, () => {
   }))
 
   const big = Array.from({ length: 1500 }, (_, i) => `text **${i}** with \`code\`\n`).join('\n')
-  test('the same text is only converted once', inBoth(big, async ({ page }) => {
-    const [first, second, isSame] = await page.evaluate(() => {
-      const { vditor } = window
-      vditor.vditor[vditor.vditor.currentMode].element.querySelector('p').append('new')
-      const time = (run) => {
-        const start = performance.now()
-        const result = run()
-        return [performance.now() - start, result]
-      }
-      const [first, a] = time(() => vditor.getValue())
-      const [second, b] = time(() => vditor.getValue())
-      return [first, second, a === b && a.includes('new')]
-    })
-    assert.ok(isSame)
-    assert.ok(second < first / 2, `${first} ms, then ${second} ms`)
+  // Counted, as the time depends on the computer: the blocks are only read, and their state written
+  // with JSON.stringify, when something has to be converted
+  const convert = ({ page }) => page.evaluate(() => {
+    const { stringify } = JSON
+    let count = 0
+    JSON.stringify = (...args) => {
+      count++
+      return stringify(...args)
+    }
+    try {
+      return [window.vditor.getValue(), count]
+    } finally {
+      JSON.stringify = stringify
+    }
+  })
+  test('the same text is only converted once', inBoth(big, async (editor) => {
+    await editor.page.evaluate(() => window.vditor.vditor[window.vditor.vditor.currentMode].element.querySelector('p').append('new'))
+    const [text, count] = await convert(editor)
+    assert.ok(text.includes('new'))
+    assert.ok(count > 0, 'a change is converted')
+    assert.deepEqual(await convert(editor), [text, 0])
   }))
 
   test('opening a block or folding a section does not convert the text again', inBoth(`<details>\n<summary>title</summary>\n\ninside\n\n</details>\n\n\`\`\`js\ncode\n\`\`\`\n\na $x$ formula\n\n${big}`, async (editor) => {
-    // Counted, as the time depends on the computer: the blocks are only read, and their state written
-    // with JSON.stringify, when something has to be converted
-    const convert = () => editor.page.evaluate(() => {
-      const { stringify } = JSON
-      let count = 0
-      JSON.stringify = (...args) => {
-        count++
-        return stringify(...args)
-      }
-      try {
-        return [window.vditor.getValue(), count]
-      } finally {
-        JSON.stringify = stringify
-      }
-    })
     // In ir mode, the first click adds the buttons of the tables to the page
     await editor.page.locator('p:visible').last().click()
     await editor.pass(100)
     await editor.page.evaluate(() => window.vditor.vditor[window.vditor.vditor.currentMode].element.querySelectorAll('p')[5].append('new'))
-    const [text, count] = await convert()
+    const [text, count] = await convert(editor)
     assert.ok(text.includes('new'))
     assert.ok(count > 0, 'a change is converted')
     for (const target of ['[data-html-part="head"]', '[data-type="code-block"] > pre:last-of-type', 'p .katex']) {
       await editor.page.locator(target).locator('visible=true').first().click()
       await editor.pass(100)
-      assert.deepEqual(await convert(), [text, 0], target)
+      assert.deepEqual(await convert(editor), [text, 0], target)
     }
   }))
 
