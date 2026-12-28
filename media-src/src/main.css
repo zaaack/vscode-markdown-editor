@@ -192,3 +192,21 @@ body.vmd-table-nowrap .vditor-reset table th {
   margin: 0;
   cursor: pointer;
 }
+
+/* A simple line break in the file is only a space, as in any markdown preview. The file
+   keeps it: see markSoftBreaks in fix-markdown.ts. */
+[data-soft-break] {
+  white-space: normal;
+}
+
+/* The hidden table buttons are part of the document (see fix-table-ir.ts). Without this,
+   the line feeds of their html show as empty lines. */
+#fix-table-ir-wrapper {
+  white-space: normal;
+}
+
+/* Vditor leaves no space between the link definitions and the text that follows. */
+[data-type='link-ref-defs-block']
+  + :not([data-type='link-ref-defs-block']):not(#fix-table-ir-wrapper) {
+  margin-top: 16px;
+}
