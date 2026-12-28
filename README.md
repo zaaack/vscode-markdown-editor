@@ -108,7 +108,7 @@ The arrows of the toolbar, or `alt+F5` and `shift+alt+F5`, go to the next and pr
 
 The buttons that change how the text is shown (mode, line numbers, wrapping of the table cells, content theme, code theme, preview beside the source) change both sides, and so does `Reset config`. The preview that replaces the editor, and so the colors, is not available in a diff.
 
-The outline is on the outer side: on the left of the older version, on the right of the newer one. It only opens in the version where you ask for it. The line between the two versions does not move by itself to make room for it: drag it to give both texts the same width, and double-click it to put it back in the middle.
+The outline is on the outer side: on the left of the older version, on the right of the newer one. It only opens in the version where you ask for it. The gray band between the two versions does not move by itself to make room for it: drag it to give both texts the same width, and double-click it to put it back in the middle.
 
 **The split view (SV mode) comes with no guarantee in a diff.** It can be used, but whole lines are colored, there are no hatched areas, and some of the features above are missing or may not work well. Prefer the instant rendering or WYSIWYG mode.
 

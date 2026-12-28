@@ -799,6 +799,24 @@ div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-htm
   cursor: pointer;
 }
 
+/* The band between the two versions of a diff, half in each. It covers what VS Code lets drag: 4px.
+   This gray is visible on light and dark. */
+body[data-diff-side]::after {
+  content: '';
+  position: fixed;
+  z-index: 3;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background-color: rgba(128, 128, 128, 0.45);
+  pointer-events: none;
+}
+body[data-diff-side="original"]::after {
+  right: 0;
+}
+body[data-diff-side="modified"]::after {
+  left: 0;
+}
 /* What changed, in a diff: see diff-marks.ts */
 .vmd-diff-marks > div {
   position: absolute;
