@@ -42,7 +42,9 @@ TEST_BROWSERS=3 pnpm test
 
 In PowerShell: `$env:TEST_BROWSERS = 3; pnpm test`. To keep the setting, add `export TEST_BROWSERS=3` to your `~/.bashrc` or equivalent.
 
-To choose the value, count 1.5 GB of free memory for each browser, and keep some for your other programs. It must be a whole number, 1 or more: anything else stops the tests that need a browser with an error.
+It is a maximum. The first browser always starts, and another one only starts when the computer has at least 1.5 GB of free memory for it, and less than 80 % of its processor in use. Otherwise, the tests wait, and tell it after 10 seconds. On macOS, only the processor is checked. This check is only done when a browser starts: a browser that already runs is not slowed down when the computer becomes busy.
+
+To choose the value, count 1.5 GB of memory for each browser, and keep some for your other programs. It must be a whole number, 1 or more: anything else stops the tests that need a browser with an error.
 
 The limit is for the whole computer, not for one command: tests started from another terminal or another copy of the project count too. If the tests seem stuck, they may be waiting for these to end. The wait does not count in the time limit of the tests.
 
