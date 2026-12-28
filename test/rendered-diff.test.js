@@ -341,21 +341,22 @@ describe('sidebar of Sidemark', () => {
     await settle()
   })
 
-  const sent = ({ posted }) => JSON.parse(JSON.stringify(posted.filter((m) => m.command === 'show-line')))
+  const sent = ({ posted }) => JSON.parse(JSON.stringify(posted.filter((m) => ['go-to-line', 'show-line'].includes(m.command))))
   test('a selected comment is shown in both sides', async () => {
     const host = start()
     const [original, modified] = await openDiff(host)
     host.commands[revealCommand](file(note), 4)
-    assert.deepEqual([original, modified].map(sent), [
-      [{ command: 'show-line', line: 2 }], [{ command: 'show-line', line: 3 }],
-    ])
+    assert.deepEqual([original, modified].map(sent), [[], [{ command: 'go-to-line', line: 3 }]])
+    // The text moved: the original follows
+    await modified.send({ command: 'scroll-line', line: 3 })
+    assert.deepEqual(sent(original), [{ command: 'show-line', line: 2 }])
     for (const panel of [original, modified]) {
       await panel.send({ command: 'diff-layout', layout: { tops: [], end: 0 } })
       panel.posted.length = 0
     }
     host.commands[revealCommand](file(note), 4)
     assert.deepEqual([original, modified].map(sent), [
-      [], [{ command: 'show-line', line: 3 }],
+      [], [{ command: 'go-to-line', line: 3 }],
     ], 'the webview moves the original itself')
   })
 

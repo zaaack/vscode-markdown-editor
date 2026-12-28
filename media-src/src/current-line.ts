@@ -5,8 +5,9 @@
  */
 
 import { addLineDrawer, drawLines, LineDrawer, LinePlace } from './line-places'
+import { blockAt, boxOf } from './match-blocks'
 import { ScrollLayer } from './scroll-layer'
-import { setSourceCaret } from './split-scroll'
+import { setSourceCaret, showBlock } from './split-scroll'
 
 const blocks = 'p, h1, h2, h3, h4, h5, h6, li, tr, [data-block]'
 
@@ -24,13 +25,6 @@ function blockOf(node: Node, view: HTMLElement): HTMLElement | undefined {
   // A cell of a table may have paragraphs
   const block = element?.closest<HTMLElement>('tr') || element?.closest<HTMLElement>(blocks)
   return block && block !== view && view.contains(block) ? block : undefined
-}
-
-/** Without the list inside an item: it has its own lines. */
-function boxOf(block: HTMLElement): Box {
-  const { top, bottom } = block.getBoundingClientRect()
-  const nested = block.tagName === 'LI' && block.querySelector(':scope > ul, :scope > ol')
-  return { top, bottom: nested ? nested.getBoundingClientRect().top : bottom }
 }
 
 /** Puts the caret before the first text that is seen in `block`. Returns whether there is one. */
@@ -92,12 +86,16 @@ class CurrentLine implements LineDrawer {
 
   /** Shows `line` of the file, from 0, and puts the caret in it. */
   ask(line: number) {
-    if (this.view instanceof HTMLTextAreaElement) setSourceCaret(line)
-    // Where the lines are now that the text was scrolled
+    // Where the lines are now that the text was scrolled, in the mode that is shown
     drawLines()
     const { view } = this
     if (!view) return
-    if (view instanceof HTMLTextAreaElement) return this.light()
+    if (view instanceof HTMLTextAreaElement) {
+      setSourceCaret(line)
+      this.show()
+      this.light()
+      return
+    }
     const place = this.placeAt(line)
     if (place) placeCaret(place.element, view)
     const { anchorNode: node, anchorOffset: offset } = getSelection()
@@ -117,10 +115,8 @@ class CurrentLine implements LineDrawer {
     this.flash = this.mark.animate([lit, { ...lit, offset: 0.3 }, {}], flashTime)
   }
 
-  /** The smallest block that has this line. */
   private placeAt(line: number): LinePlace | undefined {
-    const before = this.places.filter((place) => place.line <= line && place.element.isConnected)
-    return before.filter(({ end }) => end > line).pop() || before.pop()
+    return blockAt(this.places.filter(({ element }) => element.isConnected), line)
   }
 
   /** On the screen */
@@ -161,7 +157,8 @@ export function initCurrentLine() {
   addLineDrawer(current)
 }
 
-/** Puts the caret in `line` of the file, counted from 0. The text must be scrolled there first. */
-export function goToLine(line: number) {
+/** Shows `line` of the file, counted from 0, and puts the caret in it. `markdown` is the text of the file. */
+export function goToLine(line: number, markdown: string) {
+  showBlock(markdown, line)
   current?.ask(line)
 }
