@@ -157,6 +157,66 @@ describe('current line', options, () => {
     await checkMark(page, undefined)
   }, { options: { mode: 'sv' } }))
 
+  for (const mode of ['ir', 'wysiwyg', 'sv']) {
+    test(`${mode}: a line that is asked is lit, then has the usual background`, inEditor(text, async (editor) => {
+      const { page } = editor
+      const look = () => page.evaluate(() => {
+        const mark = document.querySelector('.vmd-current-line > div')
+        const { backgroundColor, boxShadow, borderLeftWidth, borderLeftColor } = getComputedStyle(mark)
+        return { backgroundColor, isFramed: boxShadow !== 'none', bar: `${borderLeftWidth} ${borderLeftColor}` }
+      })
+      /** Stops the light at `time`: a slow computer would be too late to see it. */
+      const stopAt = (time) => page.evaluate((time) => {
+        const [flash] = document.querySelector('.vmd-current-line > div').getAnimations()
+        flash.pause()
+        flash.currentTime = time
+      }, time)
+      const isLit = () => page.evaluate(() => document.querySelector('.vmd-current-line > div').getAnimations().length > 0)
+      const usual = { backgroundColor: 'rgba(128, 128, 128, 0.12)', isFramed: false, bar: '3px rgb(0, 127, 212)' }
+
+      await page.evaluate((mode) => window.vditor.vditor[mode].element.focus(), mode)
+      assert.equal(await isLit(), false, 'not for the caret alone')
+      // In the same step: the light only lasts one second
+      await page.evaluate((line) => new Promise((resolve) => {
+        window.addEventListener('message', () => {
+          document.querySelector('.vmd-current-line > div').getAnimations()[0]?.pause()
+          resolve()
+        }, { once: true })
+        window.postMessage({ command: 'go-to-line', line }, '*')
+      }), lineOf('First'))
+      await checkMark(page, 'First words')
+      await stopAt(100)
+      const lit = await look()
+      assert.equal(lit.isFramed, true)
+      assert.notEqual(lit.backgroundColor, usual.backgroundColor)
+      assert.equal(lit.bar, usual.bar)
+
+      if (mode === 'sv') await stopAt(1000)
+      else {
+        await page.keyboard.press('ArrowRight')
+        await page.waitForFunction(() => !document.querySelector('.vmd-current-line > div').getAnimations().length)
+      }
+      assert.deepEqual(await look(), usual)
+    }, { options: { mode } }))
+  }
+
+  test('it is over the colors of a diff, even if the editor is created again', inEditor(text, async ({ page }) => {
+    const isOver = () => page.evaluate(() => {
+      const [mark, colors] = ['.vmd-current-line', '.vmd-diff-marks'].map((name) => document.querySelector(name).parentElement)
+      return getComputedStyle(mark).zIndex === getComputedStyle(colors).zIndex
+        && Boolean(colors.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING)
+    })
+    assert.equal(await isOver(), true)
+    await page.evaluate((content) => {
+      document.querySelector('.vmd-diff-marks').dataset.before = ''
+      window.postMessage({ command: 'update', type: 'init', theme: 'dark', options: {}, content }, '*')
+    }, text)
+    await page.waitForFunction(() => document.querySelector('.vmd-diff-marks:not([data-before])'))
+    await page.waitForFunction(() => document.querySelector('.vmd-current-line').parentElement
+      .compareDocumentPosition(document.querySelector('.vmd-diff-marks').parentElement) & Node.DOCUMENT_POSITION_PRECEDING)
+    assert.equal(await isOver(), true)
+  }))
+
   test('it goes from a mode to the other', inEditor(text, async (editor) => {
     for (const mode of ['ir', 'sv', 'wysiwyg']) {
       await editor.switchTo(mode)
