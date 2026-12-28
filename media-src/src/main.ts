@@ -17,7 +17,12 @@ import 'vditor/dist/index.css'
 import { t, lang } from './lang'
 import { toolbar } from './toolbar'
 import { fixTableIr } from './fix-table-ir'
+import { fixMarkdown, setMarkdown } from './fix-markdown'
+import { fixUndo } from './fix-undo'
+import { editInlineHtml } from './inline-html'
+import { handleColorKeys } from './color-keys'
 import { initSearch } from './search'
+import { placeSourceCaret, syncScroll } from './split-scroll'
 import './main.css'
 
 // Set to true only for local debugging of scroll-position persistence; verbose and
@@ -28,20 +33,10 @@ function scrollLog(...args: any[]) {
   console.log('[vmd-scroll]', ...args)
 }
 
+/** The element that scrolls in the current mode: the other ones are hidden, and stay at 0. */
 function getScrollEl(): HTMLElement | null {
-  // The actual scrollable container isn't always the same node (depends on toolbar
-  // pin state / layout), so pick whichever candidate is really overflowing instead of
-  // hardcoding one selector.
-  const candidates = [
-    '.vditor-ir .vditor-reset',
-    '.vditor-ir',
-    '.vditor-content',
-    '.vditor-reset',
-  ]
-    .map((sel) => document.querySelector<HTMLElement>(sel))
-    .filter(Boolean) as HTMLElement[]
-  const overflowing = candidates.find((el) => el.scrollHeight - el.clientHeight > 10)
-  return overflowing || candidates[0] || null
+  const editor = window.vditor?.vditor
+  return editor?.[editor.currentMode]?.element || null
 }
 
 // Reports the current scroll position to the extension host so it can be restored
@@ -264,7 +259,7 @@ function applyExternalContent(content: string) {
   const caret = root ? saveCaretOffset(root) : null
   const scrollEl = getScrollEl()
   const scrollTop = scrollEl ? scrollEl.scrollTop : 0
-  vditor.setValue(content)
+  setMarkdown(content)
   lastSentContent = content
   const newRoot = getIrEl()
   if (newRoot && caret !== null) {
@@ -286,6 +281,8 @@ function initVditor(msg) {
   let defaultOptions: any = {}
   defaultOptions = merge(defaultOptions, msg.options, {
     preview: {
+      // Otherwise Vditor rewrites `> [!NOTE]` as `> [!NOTE] ✏️ Note` in the file
+      markdown: { callout: false },
       math: {
         inlineDigit: true,
       }
@@ -310,13 +307,20 @@ function initVditor(msg) {
     height: '100%',
     minHeight: '100%',
     lang,
-    value: msg.content,
+    // The document is loaded in after(), once the converter is fixed
+    value: '',
     mode: 'ir',
     cache: { enable: false },
     toolbar,
     toolbarConfig: { pin: true },
     ...defaultOptions,
     after() {
+      fixMarkdown()
+      fixUndo()
+      handleColorKeys()
+      editInlineHtml()
+      syncScroll()
+      setMarkdown(msg.content, true)
       fixDarkTheme()
       handleToolbarClick()
       fixTableIr()
@@ -332,6 +336,7 @@ function initVditor(msg) {
         document.addEventListener('mouseup', fixClickPastLineEnd)
       }
       restoreScrollPosition(msg.scrollTop)
+      placeSourceCaret(msg.scrollTop)
       // Reveal the editor (see main.css) only once Vditor's own DOM/CSS has fully
       // settled and the saved scroll position has already been applied, so the very
       // first thing the user ever sees is the final state - never an intermediate,
