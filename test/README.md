@@ -13,7 +13,7 @@ node --test --test-name-pattern="bold" "test/*.test.js" # the tests with this na
 
 The tests use the [test runner of Node.js](https://nodejs.org/api/test.html). Node runs each `*.test.js` file in its own process, several at the same time.
 
-- **Tests of the editor** build the real code of `media-src` and open it in a headless browser, without VS Code. Each test has its own page, and the tests of a file share one browser.
+- **Tests of the editor** build the real code of `media-src` and open it in a headless browser, without VS Code. Each test has its own page, and the tests of a file share one browser. The pages come from a small local server, in `webview.js`, that also gives the files that Vditor loads from a CDN: the browser reaches nothing else on the network. When the network of the computer changes, Chrome drops some requests, even to this server: `webview.js` then gives the file to the page itself. The browser only starts with the first test that needs it.
 - **Tests of the extension** run the compiled code of `out/` with a fake `vscode` module, without a browser.
 
 The browser is the Chromium of Playwright when it is installed on Linux, or else Chrome or Edge. Without any of them, the tests that need a browser are skipped: check the number of skipped tests at the end.
@@ -23,12 +23,13 @@ The shared code is in `helpers/`:
 | File | Use |
 | --- | --- |
 | `in-editor.js` | Runs a test in its own editor |
-| `webview.js` | Builds the editor and opens it in the browser |
+| `webview.js` | Builds the editor, serves it and opens it in the browser |
 | `extension-host.js` | Runs the extension with a fake `vscode` module |
 | `html.js` | Helpers for the HTML tests |
 | `browser-slots.js` | Limits how many browsers run at the same time |
 | `time.js` | Measures the processor time of a function |
 | `lute.js` | Counts what the editor converts |
+| `failures.js` | Keeps why a test failed |
 
 ## Number of browsers: `TEST_BROWSERS`
 
@@ -58,6 +59,10 @@ Do not use `page.waitForTimeout`: on a busy computer, the editor may not have fi
 ## Time limits
 
 Each test of the editor has 2 minutes, and each wait or action in its page has 1 minute: see `testTime` in `webview.js`. Do not set a `timeout` on a `describe`: it is the limit of the whole group, and Node cancels all the tests that are left when the group is slow. To check that a function is fast enough, use `cpuTime` instead of a clock. To check that something is not done twice, count it instead of comparing two durations: see `lute.js`.
+
+## Why a test failed
+
+When a test of the editor fails, its full name, its error and the state of its pages are added to `markdown-editor-tests-failures.log`, in the temporary folder. The test explorer of VS Code only shows "1 subtest failed" for some tests: read this file to know which one, and why.
 
 ## Failures on a busy computer
 

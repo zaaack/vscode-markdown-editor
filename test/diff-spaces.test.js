@@ -1,9 +1,9 @@
 // The empty spaces that keep the two sides of a diff at the same height.
 const assert = require('node:assert/strict')
-const { before, after, describe, test } = require('node:test')
+const { describe, test } = require('node:test')
 const { createTextEditor, file, gitFile, startExtension } = require('./helpers/extension-host')
-const { launchBrowser, buildWebview, openEditor, testTime } = require('./helpers/webview')
-const { inEditor, options, withLimit } = require('./helpers/in-editor')
+const { testTime } = require('./helpers/webview')
+const { hasBrowser, inEditor, newContext, noBrowser, openPage, options, withLimit, withPages } = require('./helpers/in-editor')
 const { alignSides } = require('../out/diff-align')
 const { diffLines } = require('../out/line-diff')
 
@@ -44,13 +44,6 @@ describe('heights', () => {
   })
 })
 
-let browser
-let files
-before(async () => {
-  ;[browser, files] = await Promise.all([launchBrowser(), buildWebview()])
-})
-after(() => browser?.close())
-
 const modeOf = ({ page }) => page.evaluate(() => window.vditor.vditor.currentMode)
 
 /**
@@ -58,16 +51,18 @@ const modeOf = ({ page }) => page.evaluate(() => window.vditor.vditor.currentMod
  * also talk to each other directly, as in VS Code.
  */
 const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [], isLinked = false, beforeLoad = undefined) => async (t) => {
-  if (!browser) return t.skip('no Chrome, Edge or Playwright browser installed')
+  if (!(await hasBrowser())) return t.skip(noBrowser)
   const host = startExtension({ textEditors })
-  const context = isLinked ? await browser.newContext() : undefined
+  const context = isLinked ? await newContext() : undefined
   const sides = []
-  for (const [uri, text] of [[gitFile(note, 'HEAD'), original], [file(note), modified]]) {
-    const readOnly = uri.scheme === 'git'
-    const panel = await host.openSide(uri, text)
-    const editor = await openEditor(browser, files, text, { context, readOnly, options: readOnly ? {} : modifiedOptions, beforeLoad })
-    await editor.page.setViewportSize({ width: 700, height: 400 })
-    sides.push({ panel, editor, page: editor.page, received: 0, sent: 0 })
+  const openSides = async (onPage) => {
+    for (const [uri, text] of [[gitFile(note, 'HEAD'), original], [file(note), modified]]) {
+      const readOnly = uri.scheme === 'git'
+      const panel = await host.openSide(uri, text)
+      const editor = await openPage(text, { context, readOnly, options: readOnly ? {} : modifiedOptions, beforeLoad, onPage })
+      await editor.page.setViewportSize({ width: 700, height: 400 })
+      sides.push({ panel, editor, page: editor.page, received: 0, sent: 0 })
+    }
   }
   /** Carries the messages until there are none for a while. Returns how many there were. */
   const settle = async () => {
@@ -122,18 +117,14 @@ const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [
       assert.ok(Math.abs(left[word] - right[word]) <= 1.5, `${word}: ${left[word]} / ${right[word]}`)
     }
   }
-  try {
-    await withLimit(async () => {
-      for (const { panel } of sides) await panel.send({ command: 'ready' })
-      await settle()
-      const { mode } = modifiedOptions
-      if (mode) assert.deepEqual(await Promise.all(sides.map(modeOf)), [mode, mode])
-      await check({ host, original: sides[0], modified: sides[1], settle, checkAligned })
-    })
-  } finally {
-    await Promise.all(sides.map(({ editor }) => editor.close()))
-    await context?.close()
-  }
+  await withPages(t, (onPage) => withLimit(async () => {
+    await openSides(onPage)
+    for (const { panel } of sides) await panel.send({ command: 'ready' })
+    await settle()
+    const { mode } = modifiedOptions
+    if (mode) assert.deepEqual(await Promise.all(sides.map(modeOf)), [mode, mode])
+    await check({ host, original: sides[0], modified: sides[1], settle, checkAligned })
+  }))
 }
 
 /** Runs `check` in a new diff for each mode. */

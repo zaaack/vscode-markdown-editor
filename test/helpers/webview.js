@@ -1,12 +1,11 @@
 // Runs the real webview code (media-src) in a headless browser, without VS Code.
-// First, as it may wait for the tests of other files
-require('./browser-slots').takeBrowserSlot()
-
 const fs = require('node:fs')
+const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
 const esbuild = require('esbuild')
 const { chromium } = require('playwright-core')
+const { noteProblem, watchPage } = require('./failures')
 
 const mediaSrc = path.join(__dirname, '..', '..', 'media-src')
 const vditorDist = path.join(mediaSrc, 'node_modules', 'vditor', 'dist')
@@ -24,8 +23,62 @@ const page = `<!doctype html><html><head><meta charset="utf-8">
 </script></head>
 <body><div id="app"></div><script src="/main.js"></script></body></html>`
 
-/** Starts an installed browser, or returns undefined when there is none. */
+const contentTypes = {
+  '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.gif': 'image/gif', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
+}
+/** What the server gives: the files of the page, then those of Vditor once they are read. */
+const served = new Map()
+
+/** The file of Vditor at `pathname`, if there is one: never another file of the computer. */
+function readVditor(pathname) {
+  const [, asset] = pathname.split('/dist/')
+  const file = path.join(vditorDist, asset ?? '')
+  if (!asset || !file.startsWith(vditorDist + path.sep) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return
+  const body = fs.readFileSync(file)
+  served.set(pathname, body)
+  return body
+}
+
+/** The file at `address`, a path that may have a query, with its headers. Undefined if there is none. */
+function findFile(address) {
+  let pathname
+  try {
+    pathname = decodeURIComponent(address.split('?')[0])
+  } catch {
+    return
+  }
+  const isPage = pathname === '/'
+  const body = isPage ? page : served.get(pathname) ?? readVditor(pathname)
+  return body && {
+    body,
+    headers: {
+      'content-type': isPage ? 'text/html' : contentTypes[path.extname(pathname)] ?? 'application/octet-stream',
+      'cache-control': isPage ? 'no-store' : 'max-age=3600',
+    },
+  }
+}
+
+/** Starts the server of the pages, only for this computer. Returns its port. */
+async function startServer() {
+  const server = http.createServer((request, response) => {
+    const file = findFile(request.url)
+    if (!file) return response.writeHead(404).end()
+    response.writeHead(200, file.headers).end(file.body)
+  })
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
+  // It does not keep the process running
+  server.unref()
+  return server.address().port
+}
+
+/**
+ * Starts an installed browser, or returns undefined when there is none. It only reaches the server
+ * of the pages, and nothing else on the network.
+ */
 async function launchBrowser() {
+  const port = await startServer()
+  const args = [`--host-resolver-rules=MAP ${new URL(origin).host} 127.0.0.1:${port}, MAP * ~NOTFOUND`, '--no-proxy-server']
   const cache = path.join(os.homedir(), '.cache', 'ms-playwright')
   const downloaded = (fs.existsSync(cache) ? fs.readdirSync(cache) : [])
     .filter((name) => name.startsWith('chromium_headless_shell-'))
@@ -40,13 +93,41 @@ async function launchBrowser() {
   ]
   for (const options of candidates) {
     try {
-      return await chromium.launch(options)
+      return await chromium.launch({ ...options, args })
     } catch {
       // Not installed: try the next one
     }
   }
 }
 
+/**
+ * Gives to `tab` the files that it could not get from the server. When the network of the computer
+ * changes, even for a moment, Chrome drops the requests that wait for a connection, also those to
+ * this computer: the page would stay empty. To call before the page loads anything.
+ */
+async function answerLostRequests(tab) {
+  const session = await tab.context().newCDPSession(tab)
+  session.on('Fetch.requestPaused', async ({ requestId, request, responseErrorReason: reason }) => {
+    try {
+      const file = reason && request.url.startsWith(origin + '/') && findFile(request.url.slice(origin.length))
+      // Answered by the server, or not one of its files: the page gets what the browser has
+      if (!file) return await session.send('Fetch.continueRequest', { requestId })
+      noteProblem(tab, `the browser lost a request (${reason}), answered without the network: ${request.url}`)
+      await session.send('Fetch.fulfillRequest', {
+        requestId,
+        responseCode: 200,
+        responseHeaders: Object.entries(file.headers).map(([name, value]) => ({ name, value })),
+        body: Buffer.from(file.body).toString('base64'),
+      })
+    } catch (error) {
+      // Usual when the page is closed, or does not want the file any more
+      noteProblem(tab, `${error.message} ${request.url}`)
+    }
+  })
+  await session.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Response' }] })
+}
+
+/** Compiles the page, and gives it to the server. */
 async function buildWebview() {
   const { outputFiles } = await esbuild.build({
     entryPoints: [path.join(mediaSrc, 'src', 'main.ts')],
@@ -55,7 +136,10 @@ async function buildWebview() {
     outdir: 'dist',
     logLevel: 'error',
   })
-  return new Map(outputFiles.map((file) => ['/' + path.basename(file.path), file.text]))
+  for (const file of outputFiles) {
+    // Vditor loads its own files from a CDN: they come from the server instead
+    served.set('/' + path.basename(file.path), file.text.replaceAll('https://unpkg.com/', origin + '/'))
+  }
 }
 
 /**
@@ -63,9 +147,9 @@ async function buildWebview() {
  * message that opens the file, such as its `scrollTop` or the saved `options`. `locale` is the
  * language of VS Code. Only the editors of the same `context` can be linked to each other.
  * `beforeLoad` runs in the page before anything else. With `clock`, the time of the page is simulated,
- * for `pass` to be immediate.
+ * for `pass` to be immediate. `onPage` gets the page as soon as it exists.
  */
-async function openEditor(browser, files, markdown, { locale = 'en-US', context, beforeLoad, clock = false, ...init } = {}) {
+async function openEditor(browser, markdown, { locale = 'en-US', context, beforeLoad, clock = false, onPage, ...init } = {}) {
   // Without a `context`, the page has its own: the clock is the one of all the pages of a context
   const own = context ? undefined : await browser.newContext({ locale })
   if (clock) {
@@ -74,23 +158,11 @@ async function openEditor(browser, files, markdown, { locale = 'en-US', context,
     await own.clock.install()
   }
   const tab = await (own ?? context).newPage()
+  watchPage(tab)
+  onPage?.(tab)
   // Less than the test, for its error to tell what was waited for
   tab.setDefaultTimeout(testTime / 2)
-  await tab.route('**/*', (route) => {
-    const { href, pathname } = new URL(route.request().url())
-    if (href === origin + '/') {
-      return route.fulfill({ contentType: 'text/html', body: page })
-    }
-    if (href.startsWith(origin)) {
-      const body = files.get(pathname)
-      const contentType = pathname.endsWith('.css') ? 'text/css' : 'text/javascript'
-      return body ? route.fulfill({ contentType, body }) : route.fulfill({ status: 404 })
-    }
-    // Vditor loads its own files from a CDN
-    const [, asset] = pathname.split('/dist/')
-    const file = asset && path.join(vditorDist, asset)
-    return file && fs.existsSync(file) ? route.fulfill({ path: file }) : route.abort()
-  })
+  await answerLostRequests(tab)
   if (beforeLoad) await tab.addInitScript(beforeLoad)
   await tab.goto(origin)
   // Playwright does not promise the order of the scripts
