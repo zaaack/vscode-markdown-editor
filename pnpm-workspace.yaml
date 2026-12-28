@@ -3,3 +3,6 @@ allowBuilds:
   core-js-pure: false
 packages:
   - "./media-src"
+overrides:
+  # foy 0.2 pulls in a vulnerable cross-spawn; foy 1 does not start
+  cross-spawn: ^7.1.2
