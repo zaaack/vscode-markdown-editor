@@ -291,6 +291,9 @@ export function setDiff(side: string, ranges?: LineRange[], lineCount?: number, 
   }
   // Shows the buttons
   document.body.classList.toggle('vmd-in-diff', !!diff)
+  // For the band between the two versions
+  if (diff) document.body.dataset.diffSide = diff.side
+  else delete document.body.dataset.diffSide
   setOutlineVersion(diff?.side)
   refreshNow()
 }
