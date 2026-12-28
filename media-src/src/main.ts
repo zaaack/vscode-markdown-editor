@@ -17,6 +17,7 @@ import 'vditor/dist/index.css'
 import { t, lang } from './lang'
 import { previewActions } from './vditor-texts'
 import { toolbar } from './toolbar'
+import { goToLine, initCurrentLine } from './current-line'
 import { handleThemeMenus, initContentTheme } from './content-theme'
 import { forgetOutline, initOutline } from './outline'
 import { showTableWrap } from './table-wrap'
@@ -366,6 +367,7 @@ function initVditor(msg) {
       ;(window as any).__vmdSearch = initSearch()
     }
     initLineNumbers(showLineNumbers, getShownMarkdown)
+    initCurrentLine()
     initStickyHeadings(stickyHeadings)
     for (const mode of ['ir', 'wysiwyg'] as const) keepPlace((vditor.vditor as any)[mode].element)
     initDiffMarks(getShownMarkdown, (line) => vscode.postMessage({ command: 'open-changes', line }))
@@ -588,6 +590,11 @@ window.addEventListener('message', (e) => {
         scrollOther(element.scrollTop)
         vscode.postMessage({ command: 'scroll', top: element.scrollTop, isLeader: !isDirect() })
       }, msg.above, msg.below)
+      break
+    }
+    // After 'show-line', when an extension asks for this line. The scroll sync does not send it
+    case 'go-to-line': {
+      goToLine(msg.line)
       break
     }
     case 'get-line': {
