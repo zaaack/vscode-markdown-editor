@@ -367,10 +367,10 @@ function initVditor(msg) {
       ;(window as any).__vmdSearch = initSearch()
     }
     initLineNumbers(showLineNumbers, getShownMarkdown)
-    initCurrentLine()
     initStickyHeadings(stickyHeadings)
     for (const mode of ['ir', 'wysiwyg'] as const) keepPlace((vditor.vditor as any)[mode].element)
     initDiffMarks(getShownMarkdown, (line) => vscode.postMessage({ command: 'open-changes', line }))
+    initCurrentLine()
     showTableWrap()
     trackScrollPosition()
   }

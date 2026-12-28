@@ -28,7 +28,7 @@
 - Scrolls together with the text and diff views of the same file, and with the markdown previews, see [below](#7-scroll-with-a-markdown-preview)
 - Diff view: shows the changes in the rendered text, side by side, see [below](#6-diff-view)
 - Line numbers in all modes
-- The block where the caret is has a light background, as the current line of the text editor
+- The block where the caret is has a light background and a bar on its left, as the current line of the text editor
 - Bars on the left show what changed since the last commit, as in the text editor: green for added, blue for modified, a red triangle where something was deleted. A block with one changed line has a bar along its whole height. Click on a bar to open the diff view on this change. Marks of the same colors on the scrollbar show where the changes are in the whole file. Both follow the `scm.diffDecorations` setting of VS Code
 - Extensions of the markdown preview can show something next to the text, such as the review comments of [Sidemark](https://marketplace.visualstudio.com/items?itemName=wictor.mrsf-vscode), see [below](#8-extensions-of-the-markdown-preview)
 - Outline of the headings (menu `…` of the toolbar), on the left or on the right: the buttons in its title move it to the other side and close it

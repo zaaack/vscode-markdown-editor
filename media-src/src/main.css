@@ -290,7 +290,15 @@ body:not(.vmd-older-comments) .vmd-comment-lost {
   position: absolute;
   left: 0;
   width: 100%;
+  box-sizing: border-box;
+  --vmd-accent: var(--vscode-focusBorder, #007fd4);
   background-color: rgba(128, 128, 128, 0.12);
+  border-left: 3px solid var(--vmd-accent);
+}
+/* Beside the band between the two versions of a diff */
+body[data-diff-side="modified"] .vmd-current-line > div {
+  left: 2px;
+  width: calc(100% - 2px);
 }
 
 /* Headings that stay at the top, see sticky-headings.ts: over the text and the line numbers, and

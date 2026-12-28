@@ -52,6 +52,11 @@ export class ScrollLayer {
     document.body.append(this.clip)
   }
 
+  /** Over the layers that were made since. */
+  toFront() {
+    document.body.append(this.clip)
+  }
+
   hide() {
     this.clip.hidden = this.content.hidden = true
     this.drawn = undefined

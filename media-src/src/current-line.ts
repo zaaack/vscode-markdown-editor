@@ -10,6 +10,9 @@ import { setSourceCaret } from './split-scroll'
 
 const blocks = 'p, h1, h2, h3, h4, h5, h6, li, tr, [data-block]'
 
+/** How long a line that was asked is lit, in milliseconds */
+const flashTime = 1000
+
 interface Box {
   top: number
   bottom: number
@@ -59,13 +62,17 @@ class CurrentLine implements LineDrawer {
   /** A line that was asked, until the caret moves */
   private asked?: { line: number; node: Node; offset: number }
   private frame = 0
+  private flash?: Animation
 
   constructor() {
     this.layer.content.append(this.mark)
     document.addEventListener('selectionchange', () => {
       const { anchorNode, anchorOffset, isCollapsed } = getSelection()
       const { asked } = this
-      if (asked && !(isCollapsed && anchorNode === asked.node && anchorOffset === asked.offset)) this.asked = undefined
+      if (asked && !(isCollapsed && anchorNode === asked.node && anchorOffset === asked.offset)) {
+        this.asked = undefined
+        this.flash?.cancel()
+      }
       this.frame ||= requestAnimationFrame(() => {
         this.frame = 0
         this.show()
@@ -89,12 +96,25 @@ class CurrentLine implements LineDrawer {
     // Where the lines are now that the text was scrolled
     drawLines()
     const { view } = this
-    if (!view || view instanceof HTMLTextAreaElement) return
+    if (!view) return
+    if (view instanceof HTMLTextAreaElement) return this.light()
     const place = this.placeAt(line)
     if (place) placeCaret(place.element, view)
     const { anchorNode: node, anchorOffset: offset } = getSelection()
     this.asked = { line, node, offset }
     this.show()
+    this.light()
+  }
+
+  /** The text may have jumped far away: tells where to look. It ends with the usual background. */
+  private light() {
+    this.flash?.cancel()
+    // The frame is seen on any background, such as the green of a diff
+    const lit = {
+      backgroundColor: 'color-mix(in srgb, var(--vmd-accent) 40%, transparent)',
+      boxShadow: 'inset 0 0 0 3px var(--vmd-accent)',
+    }
+    this.flash = this.mark.animate([lit, { ...lit, offset: 0.3 }, {}], flashTime)
   }
 
   /** The smallest block that has this line. */
@@ -134,9 +154,9 @@ class CurrentLine implements LineDrawer {
 
 let current: CurrentLine | undefined
 
-/** To call each time Vditor is created. */
+/** To call each time Vditor is created, after the colors of a diff: they would change the ones of the mark. */
 export function initCurrentLine() {
-  if (current) return
+  if (current) return current.layer.toFront()
   current = new CurrentLine()
   addLineDrawer(current)
 }
