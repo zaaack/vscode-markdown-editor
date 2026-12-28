@@ -79,14 +79,14 @@ describe('webview', options, () => {
     })
     // In ir mode, the first click adds the buttons of the tables to the page
     await editor.page.locator('p:visible').last().click()
-    await editor.page.waitForTimeout(100)
+    await editor.pass(100)
     await editor.page.evaluate(() => window.vditor.vditor[window.vditor.vditor.currentMode].element.querySelectorAll('p')[5].append('new'))
     const [text, count] = await convert()
     assert.ok(text.includes('new'))
     assert.ok(count > 0, 'a change is converted')
     for (const target of ['[data-html-part="head"]', '[data-type="code-block"] > pre:last-of-type', 'p .katex']) {
       await editor.page.locator(target).locator('visible=true').first().click()
-      await editor.page.waitForTimeout(100)
+      await editor.pass(100)
       assert.deepEqual(await convert(), [text, 0], target)
     }
   }))
@@ -115,7 +115,7 @@ describe('webview', options, () => {
     const load = (content) => editor.page.evaluate((content) => window.postMessage({ command: 'update', content }, '*'), content)
     for (const text of ['> one\n>\n>> two\n', '> one\n>\n> > two\n']) {
       await load(text)
-      await editor.page.waitForTimeout(100)
+      await editor.pass(100)
       assert.equal(await editor.markdown(), text)
     }
   }))

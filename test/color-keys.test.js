@@ -1,7 +1,7 @@
 // Editing a colored text, whose tags are never shown (issue #135), in a real browser.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inBoth, inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inBoth, inEditor } } = require('./helpers/in-editor')
 const { shown, styleOf, press, select, pick } = require('./helpers/html')
 
 const red = '#e03131'
@@ -113,7 +113,7 @@ describe('keys around a colored text', options, () => {
     await editor.placeCaretAfter('C')
     await press(editor, 'Enter')
     assert.equal(await editor.lastEdit(), `AB ${span('C')}\n\n${span('D')} EF\n`)
-    await editor.page.waitForTimeout(1000) // Vditor waits before it records a change
+    await editor.pass(1000) // Vditor waits before it records a change
     await press(editor, 'Control+z')
     assert.equal(await editor.markdown(), word)
     assert.equal(await shown(editor), 'AB CD EF')

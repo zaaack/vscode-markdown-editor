@@ -72,10 +72,15 @@ const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [
   /** Carries the messages until there are none for a while. Returns how many there were. */
   const settle = async () => {
     let count = 0
-    let last = Date.now()
-    const start = last
-    while (Date.now() - last < 700) {
-      assert.ok(Date.now() - start < testTime / 2, 'the messages never stop')
+    let quiet = 0
+    const start = Date.now()
+    let last = start
+    while (quiet < 700) {
+      const now = Date.now()
+      assert.ok(now - start < testTime / 2, 'the messages never stop')
+      // A page that is late to answer has not been quiet all this time
+      quiet += Math.min(now - last, 50)
+      last = now
       for (const side of sides) {
         const out = await side.page.evaluate((from) => window.sent.slice(from), side.received)
         side.received += out.length
@@ -89,7 +94,7 @@ const inDiff = (original, modified, check, modifiedOptions = {}, textEditors = [
         const messages = all.slice(side.sent).filter(({ command }) => command !== 'update')
         side.sent = all.length
         for (const message of messages) await side.page.evaluate((m) => window.postMessage(m, '*'), message)
-        if (out.length + messages.length) last = Date.now()
+        if (out.length + messages.length) quiet = 0
         count += out.length + messages.length
       }
       await new Promise((resolve) => setTimeout(resolve, 20))
@@ -261,7 +266,7 @@ describe('webview', options, () => {
     async ({ original, modified, settle, checkAligned }) => {
       await modified.editor.placeCaretAfter('g1')
       await modified.editor.type('A')
-      await modified.page.waitForTimeout(1000)
+      await modified.editor.pass(1000)
       await settle()
       // Most of the space above it is not on the screen
       await modified.page.evaluate(() => {
@@ -360,9 +365,9 @@ describe('webview', options, () => {
       await modified.editor.placeCaretAfter(at)
       for (let i = 0; i < count; i++) {
         await modified.page.keyboard.press('Enter')
-        await modified.page.waitForTimeout(100)
+        await modified.editor.pass(100)
       }
-      await modified.page.waitForTimeout(1000)
+      await modified.editor.pass(1000)
       await settle()
       assert.deepEqual([await marksIn(original), await marksIn(modified)], [inOriginal, inModified])
       await checkAligned(['one', 'x', 'two', 'end'])
@@ -688,8 +693,8 @@ for (const mode of ['ir', 'wysiwyg', 'sv']) {
 describe('spaces received while the text changes of height', options, () => {
   const text = Array.from({ length: 8 }, (_, i) => `word${i}\n`).join('\n')
   for (const mode of ['ir', 'wysiwyg']) {
-    test(`${mode}: what is measured then is right`, inEditor(text, async ({ page }) => {
-      const wait = () => page.waitForTimeout(400)
+    test(`${mode}: what is measured then is right`, inEditor(text, async ({ page, pass }) => {
+      const wait = () => pass(400)
       const send = (message) => page.evaluate((message) => window.postMessage(message, '*'), message)
       const spaces = (...before) => ({ command: 'diff-spaces', spaces: { before, end: 0 }, channel: 'test-spaces' })
       await send({ command: 'diff', side: 'modified', ranges: [] })
@@ -939,12 +944,12 @@ describe('blocks whose source is shown', options, () => {
       await modified.editor.placeCaretAfter('middle')
       await modified.editor.type('Z')
       await settle()
-      await modified.page.waitForTimeout(1000)
+      await modified.editor.pass(1000)
       await click(original, 'first')
       await settle()
       assert.deepEqual(await openOf(modified), ['first'])
       await modified.page.keyboard.press('Control+z')
-      await modified.page.waitForTimeout(300)
+      await modified.editor.pass(300)
       assert.equal(await modified.editor.markdown(), newer)
     }, { mode }))
   }
@@ -1015,7 +1020,7 @@ describe('buttons that change how the text is shown', options, () => {
     test(`${name}: from the file`, inBothModes(older, newer, async ({ original, modified, settle, checkAligned }) => {
       assert.deepEqual([await stateOf(original), await stateOf(modified)], [start, start])
       // Once the modes that changed at the start are saved
-      await original.page.waitForTimeout(600)
+      await original.editor.pass(600)
       const from = (await original.editor.commands()).length
       await press(modified, ...button)
       await settle()
@@ -1394,14 +1399,14 @@ describe('wheel', options, () => {
 })
 
 describe('many spaces', options, () => {
-  test('small changes do not add up', inBothModes(filler, filler, async ({ modified: { page } }) => {
+  test('small changes do not add up', inBothModes(filler, filler, async ({ modified: { page, editor } }) => {
     /** How far the last block goes from the first one with a space of `height` before each of the others */
     const lengthWith = async (height) => {
       await page.evaluate((height) => {
         const before = Array.from({ length: 11 }, (_, i) => [2 * i + 2, height])
         window.postMessage({ command: 'diff-spaces', spaces: { before, end: 0 } }, '*')
       }, height)
-      await page.waitForTimeout(300)
+      await editor.pass(300)
       return page.evaluate(() => {
         const { currentMode, [currentMode]: { element } } = window.vditor.vditor
         const [first, last] = [element.firstElementChild, element.lastElementChild].map((block) => block.getBoundingClientRect().top)

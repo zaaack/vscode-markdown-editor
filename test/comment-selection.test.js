@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { file, gitFile, startExtension } = require('./helpers/extension-host')
-const { inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inEditor } } = require('./helpers/in-editor')
 
 const note = '/project/note.md'
 
@@ -248,14 +248,14 @@ describe('keys', options, () => {
       await select()
       await page.keyboard.press('Control+Alt+m')
       await page.keyboard.press('Control+i')
-      await page.waitForTimeout(300)
+      await editor.pass(300)
       assert.equal(await editor.markdown(), 'one two three\n')
       // VS Code listens there
       assert.ok((await page.evaluate(() => window.keysOfCode)).includes('KeyI'))
       // Alone, it still does
       await select()
       await page.keyboard.press('Control+i')
-      await page.waitForTimeout(300)
+      await editor.pass(300)
       assert.equal(await editor.markdown(), 'one *two* three\n')
     }, { options: { mode } }))
   }

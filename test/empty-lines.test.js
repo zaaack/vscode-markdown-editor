@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { keepEmptyLines } = require('../out/empty-lines')
-const { inEditor, options } = require('./helpers/in-editor')
+const { inEditor: inRealTime, options, withClock: { inEditor } } = require('./helpers/in-editor')
 
 const texts = {
   'a list under a text, in an item that has an empty line further on': '- one:\n  - a\n  - b\n\n  text\n- two\n',
@@ -24,9 +24,9 @@ const texts = {
 const words = (text) => text.replace(/^[\s>]+/gm, '')
 const emptyLines = (text) => text.split('\n').map((line) => /^[\s>]*$/.test(line) ? line.trimEnd() : 'text')
 
-const inBothModes = (name, markdown, check) => {
+const inBothModes = (name, markdown, check, open = inEditor) => {
   for (const mode of ['ir', 'wysiwyg']) {
-    test(`${mode}: ${name}`, inEditor(markdown, (editor) => check(editor, mode), { options: { mode } }))
+    test(`${mode}: ${name}`, open(markdown, (editor) => check(editor, mode), { options: { mode } }))
   }
 }
 
@@ -73,10 +73,10 @@ describe('empty lines of the file', options, () => {
     await editor.placeCaretAfter('two')
     for (const key of ['Enter', 'a', 'Enter', 'Enter', 'b']) await page.keyboard.press(key)
     await editor.lastEdit()
-    await page.waitForTimeout(1000)
+    await editor.pass(1000)
     for (let i = 0; i < 10 && (await editor.markdown()) !== text; i++) {
       await page.keyboard.press('Control+z')
-      await page.waitForTimeout(100)
+      await editor.pass(100)
     }
     assert.equal(await editor.markdown(), text)
   })
@@ -112,11 +112,12 @@ describe('empty lines of the file', options, () => {
 
   const sections = Array.from({ length: 150 }, (_, i) =>
     `\n## Section ${i}\n- item ${i}:\n  - first ${i}\n  - second ${i}\n\n  text ${i} with **bold** and \`code\`\n- last ${i}\n\n\nEnd ${i}.\n`).join('')
+  // It is done when the browser has nothing to do, which the simulated clock never says
   inBothModes('stay in a long text, whose conversion is done beforehand', `start\n${sections}`, async (editor) => {
     const { page } = editor
     await page.waitForFunction(() => !document.querySelector('.vmd-loading'))
     await page.locator('.vditor-reset:visible h2').first().click()
-    await page.waitForTimeout(2500)
+    await editor.pass(2500)
     let expected = `start\n${sections}`
     for (const word of ['first 70', 'End 71', 'item 2:']) {
       await editor.placeCaretAfter(word)
@@ -124,7 +125,7 @@ describe('empty lines of the file', options, () => {
       expected = expected.replace(word, `${word}Z`)
       assert.equal(await editor.lastEdit(), expected)
     }
-  })
+  }, inRealTime)
 })
 
 describe('empty lines around a change', () => {

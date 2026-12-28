@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { file, gitFile, startExtension } = require('./helpers/extension-host')
-const { inBoth, inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inBoth, inEditor } } = require('./helpers/in-editor')
 const { diffLines, translateLine } = require('../out/line-diff')
 
 const note = '/project/note.md'
@@ -378,9 +378,9 @@ describe('webview', options, () => {
     '| a | b |', '| - | - |', '| c | d |', '', 'Last words', ''
   )
   /** The marks, with the text of the blocks at the same place. */
-  const marksOf = async ({ page }, side, ranges) => {
+  const marksOf = async ({ page, pass }, side, ranges) => {
     await page.evaluate(([side, ranges]) => window.postMessage({ command: 'diff', side, ranges }, '*'), [side, ranges])
-    await page.waitForTimeout(400)
+    await pass(400)
     return page.evaluate(() => {
       const layer = document.querySelector('.vmd-diff-marks')
       if (layer.hidden) return []
@@ -439,7 +439,7 @@ describe('webview', options, () => {
       test(`${mode}: the block is marked as soon as one types in it: ${word}`, inEditor(text, async (editor) => {
         await editor.switchTo(mode)
         const look = async (wait) => {
-          await editor.page.waitForTimeout(wait)
+          await editor.pass(wait)
           return editor.page.evaluate(() => {
             const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
             return [...document.querySelectorAll('.vmd-diff-marks:not([hidden]) > .vmd-diff-block')].map((mark) => {
@@ -470,7 +470,7 @@ describe('webview', options, () => {
       await editor.switchTo(mode)
       await editor.placeCaretAfter('First')
       await editor.type('Z')
-      await editor.page.waitForTimeout(100)
+      await editor.pass(100)
       assert.equal(await editor.page.evaluate(() => document.querySelectorAll('.vmd-diff-block').length), 0)
     }))
   }
@@ -523,7 +523,7 @@ describe('webview', options, () => {
       const seen = []
       for (let i = 0; i < 4; i++) {
         await page.locator('button[data-type="next-change"]').click()
-        await page.waitForTimeout(150)
+        await editor.pass(150)
         seen.push(await page.evaluate(() => {
           const { top } = document.querySelector('.vmd-diff-current').getBoundingClientRect()
           const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
@@ -534,7 +534,7 @@ describe('webview', options, () => {
       assert.deepEqual(seen, ['first', 'Title', 'last', 'first'])
       // On the arrow of the title
       await page.locator('[data-html-part="head"]:visible').first().click({ position: { x: 4, y: 10 } })
-      await page.waitForTimeout(500)
+      await editor.pass(500)
       assert.deepEqual((await types()).filter((type) => !type.includes('current')), Array(4).fill('vmd-diff-block'))
       assert.equal(await editor.markdown(), text)
     }, { options: { mode } }))
@@ -556,9 +556,9 @@ describe('webview', options, () => {
   const long = lines('# Title', '', '## Part', '', ...Array.from({ length: 60 }, (_, i) => `text ${i}\n`))
   for (const readOnly of [false, true]) {
     for (const mode of ['ir', 'wysiwyg']) {
-      test(`${mode}: the line is shown under the headings${readOnly ? ' in the older version' : ''}`, inEditor(long, async ({ page }) => {
+      test(`${mode}: the line is shown under the headings${readOnly ? ' in the older version' : ''}`, inEditor(long, async ({ page, pass }) => {
         await page.evaluate(() => window.postMessage({ command: 'show-line', line: 44 }, '*'))
-        await page.waitForTimeout(400)
+        await pass(400)
         const { rows, gap } = await page.evaluate(() => {
           const list = document.querySelector('.vmd-sticky-headings')
           const view = window.vditor.vditor[window.vditor.vditor.currentMode].element
@@ -591,7 +591,7 @@ describe('webview', options, () => {
     const { page } = editor
     for (const mode of ['wysiwyg', 'sv', 'ir', 'ir', 'wysiwyg']) {
       await page.evaluate((mode) => window.postMessage({ command: 'set-mode', mode }, '*'), mode)
-      await page.waitForTimeout(700)
+      await editor.pass(700)
       const seen = await page.evaluate(() => {
         const { currentMode, [currentMode]: { element } } = window.vditor.vditor
         return [currentMode, element.disabled || element.getAttribute('contenteditable') === 'false']
@@ -615,8 +615,8 @@ describe('webview', options, () => {
   const changes = [[4, 5], [44, 45], [80, 80], [120, 121], [122, 123]].map(([start, end]) => ({ start, end }))
   const click = ({ page }, name) => page.locator(`button[data-type="${name}-change"]`).click()
   /** The text of the change that is outlined, if it is on the screen under the headings. */
-  const currentOf = async ({ page }) => {
-    await page.waitForTimeout(150)
+  const currentOf = async ({ page, pass }) => {
+    await pass(150)
     return page.evaluate(() => {
       const outlines = document.querySelectorAll('.vmd-diff-current')
       if (outlines.length !== 1) return `${outlines.length} outlines`

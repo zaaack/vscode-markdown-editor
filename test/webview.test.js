@@ -1,7 +1,7 @@
 // Editor features that depend on Vditor, jQuery and user-event, checked in a real browser.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inBoth, inEditor, keepsAll, modes, options } = require('./helpers/in-editor')
+const { modes, options, withClock: { inBoth, inEditor, keepsAll } } = require('./helpers/in-editor')
 
 // The names are written out in full: VS Code's Testing view reads them from the source.
 
@@ -27,6 +27,8 @@ describe('marks that are hidden around a text', options, () => {
     const { page } = editor
     const heights = () => page.evaluate(() =>
       [...window.vditor.vditor.ir.element.children].map((block) => block.getBoundingClientRect().height))
+    // The blocks of code change of height when they are colored, one after the other
+    await page.waitForFunction(() => document.querySelectorAll('.vditor-ir code.hljs').length === 5)
     const before = await heights()
     // As in Vditor
     const style = await page.addStyleTag({
@@ -48,7 +50,7 @@ describe('marks that are hidden around a text', options, () => {
     await page.waitForSelector('.vditor-ir__node--expand[data-type="strong"]')
     const width = await widthOf()
     assert.ok(width > 5, `${width} px`)
-    await page.waitForTimeout(200)
+    await editor.pass(200)
     assert.equal(await widthOf(), width)
   }))
 })
@@ -78,19 +80,17 @@ describe('button for the cells of the tables', options, () => {
 describe('side of the outline', options, () => {
   const markdown = '# One\n\ntext\n\n## Two\n\nend\n'
   /** Which side the outline is on, and whether what is drawn over the text is where the text is */
-  const stateOf = ({ page }) => page.evaluate(() => {
+  const readState = () => {
     const { currentMode, [currentMode]: { element }, outline } = window.vditor.vditor
     const leftOf = (it) => it.getBoundingClientRect().left
     if (!outline.element.offsetWidth) return 'hidden'
     if (leftOf(document.querySelector('.vmd-line-numbers-gutter')) !== leftOf(element)) return 'line numbers not moved'
     return leftOf(outline.element) < leftOf(element) ? 'left' : 'right'
-  })
-  /** What is drawn over the text follows it a little later. */
-  const checkState = async (editor, expected) => {
-    const start = Date.now()
-    while (await stateOf(editor) !== expected && Date.now() - start < 3000) await editor.page.waitForTimeout(30)
-    assert.equal(await stateOf(editor), expected)
   }
+  /** What is drawn over the text follows it a little later. */
+  const checkState = ({ page }, expected) =>
+    page.waitForFunction(`(${readState})() === ${JSON.stringify(expected)}`)
+      .catch(async () => assert.equal(await page.evaluate(readState), expected))
   const savedSides = ({ page }) => page.evaluate(() =>
     window.sent.filter(({ command }) => command === 'save-options').map(({ options }) => options.outlinePosition))
   const open = ({ page }) => page.evaluate(() => document.querySelector('button[data-type="outline"]').click())
@@ -101,7 +101,7 @@ describe('side of the outline', options, () => {
     await open(editor)
     await checkState(editor, 'left')
     await editor.placeCaretAfter('text')
-    await page.waitForTimeout(600)
+    await editor.pass(600)
     const before = (await savedSides(editor)).length
     await page.click('.vmd-outline-side')
     await checkState(editor, 'right')
@@ -245,7 +245,7 @@ describe('hard line breaks are kept', options, () => {
       await editor.placeCaretAfter('end')
       await editor.type('X')
       assert.equal(await editor.lastEdit(), 'a\\\nendX\n')
-      await editor.page.waitForTimeout(1000) // Vditor waits before it records a change
+      await editor.pass(1000) // Vditor waits before it records a change
       await editor.page.keyboard.press('Control+z')
       assert.equal(await editor.markdown(), 'a\\\nend\n')
     })
@@ -446,7 +446,7 @@ describe('undo', options, () => {
     'only the last change',
     inEveryMode(async (editor, mode) => {
       await editor.type('Y')
-      await editor.page.waitForTimeout(1000)
+      await editor.pass(1000)
       await editor.type('Z')
       await undo(editor)
       assert.equal(await editor.markdown(), 'abcdY\n\nx\n', mode)
@@ -459,7 +459,7 @@ describe('undo', options, () => {
     inEditor('abcd\n\nx\n', async (editor) => {
       await editor.placeCaretAfter('abcd')
       await editor.type('Y')
-      await editor.page.waitForTimeout(1000)
+      await editor.pass(1000)
       await editor.switchTo('wysiwyg')
       await editor.placeCaretAfter('abcdY')
       await editor.type('Z')
@@ -474,7 +474,7 @@ describe('undo', options, () => {
     'moving the caret is not a change',
     inEveryMode(async (editor, mode) => {
       await editor.type('Z')
-      await editor.page.waitForTimeout(1000)
+      await editor.pass(1000)
       await editor.page.keyboard.press('ArrowLeft')
       await editor.page.keyboard.press('ArrowLeft')
       await undo(editor)

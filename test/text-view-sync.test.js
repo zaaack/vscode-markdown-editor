@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { createTextEditor, file, startExtension } = require('./helpers/extension-host')
-const { inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inEditor } } = require('./helpers/in-editor')
 
 const note = '/project/note.md'
 const text = Array.from({ length: 100 }, (_, i) => `line ${i}`).join('\n')
@@ -217,7 +217,7 @@ const markdown = Array.from({ length: 24 }, (_, i) => `## Section ${i + 1}\n\n${
 const lineOf = (name) => markdown.split('\n').indexOf(`## ${name}`)
 
 describe('webview', options, () => {
-  const settle = ({ page }) => page.waitForTimeout(250)
+  const settle = (editor) => editor.pass(250)
   const post = async (editor, message) => {
     await editor.page.evaluate((message) => window.postMessage(message, '*'), message)
     await settle(editor)
@@ -247,7 +247,7 @@ describe('webview', options, () => {
     let distance = await distanceOf(editor, name)
     // The editor corrects its place while the blocks above change of height, for 2 seconds
     for (let i = 0; i < 20 && Math.abs(distance) >= 3; i++) {
-      await editor.page.waitForTimeout(100)
+      await editor.pass(100)
       distance = await distanceOf(editor, name)
     }
     assert.ok(Math.abs(distance) < 3, `${message}: ${distance}px from the top`)
@@ -307,7 +307,7 @@ describe('webview', options, () => {
       assert.equal(lines.length, 1)
       assert.ok(Math.abs(lines[0] - lineOf('Section 14')) < 0.5, `${lines[0]}, not ${lineOf('Section 14')}`)
       await post(editor, { command: 'show-line', line: lineOf('Section 5'), above: 22 })
-      await editor.page.waitForTimeout(600)
+      await editor.pass(600)
       const distance = await distanceOf(editor, 'Section 5')
       assert.ok(Math.abs(distance + top + 22) < 3, `${distance}px, not ${-top - 22}px`)
       await post(editor, { command: 'show-line', line: 0, above: 22 })

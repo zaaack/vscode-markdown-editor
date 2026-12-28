@@ -1,7 +1,7 @@
 // Html tags written inside the text (issue #106), checked in a real browser.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inBoth, keepsAll, options } = require('./helpers/in-editor')
+const { options, withClock: { inBoth, keepsAll } } = require('./helpers/in-editor')
 const { shown, styleOf, press } = require('./helpers/html')
 
 describe('html in the text is saved as it was written', options, () => {
@@ -251,7 +251,7 @@ describe('the tags are shown around the caret', options, () => {
       await editor.page.locator('[data-html-href]:visible').click()
       assert.equal(await opened(), 1)
       assert.equal(await shown(editor), 'a <a href="u">link</a> b')
-      await editor.page.waitForTimeout(600) // Two quick clicks only open a link once
+      await editor.pass(600) // Two quick clicks only open a link once
       await editor.page.locator('[data-html-href]:visible').click()
       assert.equal(await opened(), 1)
     })
@@ -327,7 +327,7 @@ describe('deleting html tags', options, () => {
       await shown(editor)
       await press(editor, 'Delete')
       assert.equal(await editor.lastEdit(), 'abcd\n')
-      await editor.page.waitForTimeout(1000) // Vditor waits before it records a change
+      await editor.pass(1000) // Vditor waits before it records a change
       await press(editor, 'Control+z')
       assert.equal(await editor.markdown(), pair)
       assert.equal(await styleOf(editor, 'bc', 'verticalAlign'), 'super')
@@ -338,7 +338,7 @@ describe('deleting html tags', options, () => {
     inBoth('ab<sup>cd</sup> e\n', async (editor) => {
       await editor.placeCaretAfter('a')
       await editor.type('X')
-      await editor.page.waitForTimeout(1000)
+      await editor.pass(1000)
       await editor.placeCaretAfter('c')
       await shown(editor)
       await press(editor, 'Control+z')

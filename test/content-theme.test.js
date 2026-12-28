@@ -1,7 +1,7 @@
 // The content themes are readable whatever the theme of VS Code, and the choice is kept.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inEditor } } = require('./helpers/in-editor')
 const { startExtension } = require('./helpers/extension-host')
 
 const markdown = '# Title\n\ntext **bold** [link](https://example.com) `code`\n\n> quote\n\n```js\nconst x = 1\n```\n'
@@ -261,7 +261,7 @@ describe('the content theme follows VS Code by default', options, () => {
       await waitForStyle(editor, 'light')
       await choose(editor, 'Auto (VS Code)')
       await checkReadable(editor, 'dark', vscodeColors.dark)
-      await editor.page.waitForTimeout(700)
+      await editor.pass(700)
       assert.equal((await savedOptions(editor)).contentTheme, undefined)
     }, init('dark'))
   )

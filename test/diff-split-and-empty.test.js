@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { file, gitFile, startExtension } = require('./helpers/extension-host')
-const { inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inEditor } } = require('./helpers/in-editor')
 const { cpuTime } = require('./helpers/time')
 const { emptyLinesOf } = require('../out/empty-changes')
 const { diffLines, linesOf, rangesOf } = require('../out/line-diff')
@@ -111,10 +111,10 @@ describe('empty lines', () => {
 })
 
 describe('webview', options, () => {
-  const send = async ({ page }, original, modified, side) => {
+  const send = async ({ page, pass }, original, modified, side) => {
     await page.evaluate(([side, ranges]) => window.postMessage({ command: 'diff', side, ranges }, '*'),
       [side, rangesFor(original, modified, side)])
-    await page.waitForTimeout(400)
+    await pass(400)
   }
   /** Each mark, in order: the first word of its block, or for empty lines the blocks around and the height. */
   const look = ({ page }) => page.evaluate(() => {
@@ -190,7 +190,7 @@ describe('webview', options, () => {
       await send(editor, 'one\n\ntwo\n', 'one\n\ntwo\n\n\n', 'modified')
       assert.deepEqual(await look(editor), ['empty two-undefined 4'])
       await editor.page.locator('button[data-type="next-change"]').click()
-      await editor.page.waitForTimeout(150)
+      await editor.pass(150)
       assert.equal(await editor.page.locator('.vmd-diff-current').count(), 1)
     }))
   }
@@ -222,7 +222,7 @@ describe('webview', options, () => {
       const send = (text) => editor.page.evaluate(([ranges, lineCount]) =>
         window.postMessage({ command: 'diff', side: 'modified', ranges, lineCount }, '*'), [rangesFor(older, text, 'modified'), text.split('\n').length])
       await send(newer)
-      await editor.page.waitForTimeout(400)
+      await editor.pass(400)
       assert.deepEqual(await look(editor), [marked, 'word'])
       await check(editor, send)
     })
@@ -232,15 +232,15 @@ describe('webview', options, () => {
       await editor.page.keyboard.press('Enter')
       const expected = ['block partial The', 'block partial and', marked, 'word']
       const sorted = async () => (await look(editor)).sort()
-      await editor.page.waitForTimeout(60)
+      await editor.pass(60)
       assert.deepEqual(await sorted(), [...expected].sort(), 'at once')
-      await editor.page.waitForTimeout(1000)
+      await editor.pass(1000)
       assert.deepEqual(await sorted(), [...expected].sort(), 'after the pause')
       // Longer than what is typed is kept
-      await editor.page.waitForTimeout(3200)
+      await editor.pass(3200)
       assert.deepEqual(await sorted(), [...expected].sort(), 'much later')
       await send(await editor.markdown())
-      await editor.page.waitForTimeout(400)
+      await editor.pass(400)
       assert.deepEqual(await look(editor), expected, 'once compared')
     }))
 
@@ -248,7 +248,7 @@ describe('webview', options, () => {
       await editor.placeCaretAfter(A)
       await editor.type(' eeee')
       await editor.page.keyboard.press('Enter')
-      await editor.page.waitForTimeout(1000)
+      await editor.pass(1000)
       assert.deepEqual((await look(editor)).sort(), ['block partial The', 'block partial and', marked, 'word', 'word'].sort())
     }))
 
@@ -256,14 +256,14 @@ describe('webview', options, () => {
       await editor.placeCaretAfter('one')
       for (let i = 0; i < 3; i++) await editor.page.keyboard.press('Enter')
       await editor.type('more')
-      await editor.page.waitForTimeout(1000)
+      await editor.pass(1000)
       const names = (await look(editor)).filter((mark) => /^block/.test(mark))
       assert.ok(names.includes(marked), names.join())
       // And on the paragraphs that were just added, empty or not
       for (const name of names) assert.match(name, /^block partial new$|^block (partial )?(more)?$/)
       // The answer to what was typed before: its lines are not those of the text either
       await send(newer)
-      await editor.page.waitForTimeout(400)
+      await editor.pass(400)
       assert.deepEqual((await look(editor)).filter((mark) => /^block/.test(mark)), names)
     }))
 
@@ -277,7 +277,7 @@ describe('webview', options, () => {
           window.postMessage({ command: 'diff', side: 'modified', ranges, lineCount }, '*'), [rangesFor(text(0), now, 'modified'), now.split('\n').length])
         /** The words under each dark mark. */
         const dark = async () => {
-          await page.waitForTimeout(400)
+          await editor.pass(400)
           return page.evaluate(() => {
             const { currentMode, [currentMode]: { element } } = window.vditor.vditor
             const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
@@ -311,7 +311,7 @@ describe('webview', options, () => {
     test(`${mode}: Enter at the end of a paragraph does not mark it`, whileWaiting(async (editor) => {
       await editor.placeCaretAfter('two')
       await editor.page.keyboard.press('Enter')
-      await editor.page.waitForTimeout(1000)
+      await editor.pass(1000)
       const marks = await look(editor)
       assert.ok(marks.includes(marked) && !marks.some((mark) => / two$/.test(mark)), marks.join())
     }))

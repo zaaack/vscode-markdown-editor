@@ -37,6 +37,11 @@ const scrollTo = (page, text) => page.evaluate((text) => {
   element.scrollTop += block.getBoundingClientRect().top - element.getBoundingClientRect().top
 }, text)
 
+const waitForOtherHeight = (page, height) => page.waitForFunction((height) => {
+  const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+  return element.scrollHeight !== height
+}, height)
+
 /** Notes where the paragraph `text` is each time the screen is drawn. */
 const watchPlace = (page, text) => page.evaluate((text) => {
   const { currentMode, [currentMode]: { element } } = window.vditor.vditor
@@ -79,9 +84,9 @@ describe('diagrams', options, () => {
     },
   })
 
-  inBothModes('those on the screen are drawn first', long, async ({ page }) => {
+  inBothModes('those on the screen are drawn first', long, async ({ page, pass }) => {
     await waitForDrawn(page, [true, false, false])
-    await page.waitForTimeout(700)
+    await pass(700)
     assert.deepEqual(await page.evaluate(drawn), [true, false, false])
     await scrollTo(page, 'two 38')
     await page.waitForFunction(`(${drawn})()[2]`)
@@ -89,7 +94,7 @@ describe('diagrams', options, () => {
     await waitForDrawn(page, [true, true, true])
   }, { beforeLoad: keepUsing })
 
-  inBothModes('what is on the screen stays there when one is drawn above', long, async ({ page }) => {
+  inBothModes('what is on the screen stays there when one is drawn above', long, async ({ page, pass }) => {
     await waitForDrawn(page, [true, false, false])
     await scrollTo(page, 'two 20')
     const height = () => page.evaluate(() => window.vditor.vditor[window.vditor.vditor.currentMode].element.scrollHeight)
@@ -97,23 +102,24 @@ describe('diagrams', options, () => {
     await watchPlace(page, 'two 20')
     await stopUsing(page)
     await waitForDrawn(page, [true, true, true])
-    await page.waitForTimeout(100)
-    assert.notEqual(await height(), before)
+    await waitForOtherHeight(page, before)
+    await pass(100)
     const places = await page.evaluate(() => [...window.places])
     assert.ok(Math.max(...places) - Math.min(...places) <= 1, String(places))
   }, { beforeLoad: keepUsing })
 
-  inBothModes('what is on the screen stays there when one is closed above', long, async ({ page }) => {
+  inBothModes('what is on the screen stays there when one is closed above', long, async ({ page, pass }) => {
     await waitForDrawn(page, [true, true, true])
     await page.locator('.vditor-reset:visible .language-mermaid svg').first().click()
     const height = () => page.evaluate(() => window.vditor.vditor[window.vditor.vditor.currentMode].element.scrollHeight)
     const opened = await height()
     await scrollTo(page, 'two 20')
-    await page.waitForTimeout(300)
+    await pass(300)
     await watchPlace(page, 'two 20')
     await page.getByText('two 22', { exact: true }).click()
-    await page.waitForTimeout(500)
-    assert.notEqual(await height(), opened, 'the diagram is closed')
+    // The diagram is closed
+    await waitForOtherHeight(page, opened)
+    await pass(500)
     const places = await page.evaluate(() => [...window.places])
     assert.ok(Math.max(...places) - Math.min(...places) <= 1, String(places))
   })
@@ -188,7 +194,7 @@ describe('diagrams', options, () => {
     for (const [key, text] of [['Control+z', 'start'], ['Control+y', 'startZ']]) {
       await page.keyboard.press(key)
       await watch()
-      await page.waitForTimeout(500)
+      await editor.pass(500)
       assert.deepEqual(await page.evaluate(() => [...window.states]), ['true,true,true'], key)
       assert.equal(await page.locator('.vditor-reset:visible > p').first().innerText(), text)
       const ids = await page.evaluate(() =>

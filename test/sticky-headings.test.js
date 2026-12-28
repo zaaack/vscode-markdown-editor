@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { startExtension } = require('./helpers/extension-host')
-const { inEditor, options } = require('./helpers/in-editor')
+const { inEditor: inRealTime, options, withClock: { inEditor } } = require('./helpers/in-editor')
 
 const text = Array.from({ length: 12 }, (_, i) => `text ${i}\n`).join('\n')
 const markdown = [
@@ -13,7 +13,7 @@ const lineOf = (line) => markdown.split('\n').indexOf(line)
 const A1 = ['Title', 'Part A', 'Sub A1']
 const A2 = ['Title', 'Part A', 'Sub A2']
 
-const settle = ({ page }) => page.waitForTimeout(250)
+const settle = (editor) => editor.pass(250)
 /** Runs `action` with the editor of the current mode and its heading `name`, in the page. */
 const withHeading = async (editor, name, action) => {
   const result = await editor.page.evaluate(([name, action]) => {
@@ -51,9 +51,9 @@ const isCaretVisible = ({ page }) => page.evaluate(() => {
   return !list || caret.top >= list.getBoundingClientRect().bottom - 3
 })
 
-const inBoth = (check, init = {}) => async (t) => {
+const inBoth = (check, init = {}, open = inEditor) => async (t) => {
   for (const mode of ['ir', 'wysiwyg']) {
-    await t.test(mode, inEditor(markdown, async (editor) => {
+    await t.test(mode, open(markdown, async (editor) => {
       await editor.page.setViewportSize({ width: 1000, height: 500 })
       await settle(editor)
       await check(editor)
@@ -102,7 +102,7 @@ describe('sticky headings', options, () => {
       return steps
     })
     steps.forEach((y, i) => assert.ok(!i || y >= steps[i - 1] - 1, `step ${i}: ${steps[i - 1]}, then ${y}`))
-  }))
+  }, {}, inRealTime))
 
   test('a click goes to the heading, and the caret stays', inBoth(async (editor) => {
     await editor.placeCaretAfter('text 3')
@@ -122,7 +122,12 @@ describe('sticky headings', options, () => {
     await goInto(editor, 'A2')
     const before = await distanceOf(editor, 'A2')
     await editor.page.locator('.vmd-sticky-headings > div').first().hover()
+    const scrollTop = await withHeading(editor, 'A2', 'element.scrollTop')
     await editor.page.mouse.wheel(0, 60)
+    await editor.page.waitForFunction((top) => {
+      const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+      return element.scrollTop === top
+    }, scrollTop + 60)
     await settle(editor)
     assert.equal(await distanceOf(editor, 'A2'), before - 60)
   }))
@@ -174,7 +179,14 @@ describe('sticky headings', options, () => {
     await isUnderHeadings(editor, 'A2', ['Title', 'Part A'], 'outline')
     await withHeading(editor, 'Last', 'void (element.scrollTop = 1e6)')
     await editor.page.locator('.vditor-reset:visible').getByText('to A2').first().click({ modifiers: ['Control'] })
-    await editor.page.waitForTimeout(1000)
+    // The browser scrolls there little by little, whatever the simulated clock
+    await editor.page.waitForFunction(() => {
+      const { currentMode, [currentMode]: { element } } = window.vditor.vditor
+      const heading = [...element.children].find((h) => /^H/.test(h.tagName) && h.textContent.includes('A2'))
+      const list = document.querySelector('.vmd-sticky-headings:not([hidden])')
+      return list && Math.abs(heading.getBoundingClientRect().top - list.getBoundingClientRect().bottom) < 3
+    })
+    await settle(editor)
     await isUnderHeadings(editor, 'A2', ['Title', 'Part A'], 'link')
   }))
 
@@ -185,7 +197,7 @@ describe('sticky headings', options, () => {
     })()`)
     for (let i = 0; i < 70; i++) {
       await editor.page.keyboard.press('ArrowUp')
-      await editor.page.waitForTimeout(40)
+      await editor.pass(40)
       assert.ok(await isCaretVisible(editor), `after ${i + 1} times: ${await shownIn(editor)}`)
     }
   }))

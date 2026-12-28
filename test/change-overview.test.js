@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { file, gitFile, startExtension } = require('./helpers/extension-host')
-const { inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inEditor } } = require('./helpers/in-editor')
 
 const count = 80
 /** One paragraph every two lines: `p10` is on the line 20 */
@@ -24,9 +24,9 @@ test('the extension tells the right side where the older version has some text',
 })
 
 describe('marks on the scrollbar', options, () => {
-  const send = async ({ page }, message) => {
+  const send = async ({ page, pass }, message) => {
     await page.evaluate((message) => window.postMessage(message, '*'), message)
-    await page.waitForTimeout(400)
+    await pass(400)
   }
   const sendDiff = (editor, side, ranges, removed) => send(editor, { command: 'diff', side, ranges, removed })
   const sendChanges = (editor, changes, shown) => send(editor, { command: 'file-changes', changes, shown })
@@ -149,7 +149,7 @@ describe('marks on the scrollbar', options, () => {
         const { currentMode, [currentMode]: { element } } = window.vditor.vditor
         element.scrollTop = part * element.scrollHeight
       }, part)
-      await page.waitForTimeout(100)
+      await editor.pass(100)
       const found = await check(editor, ['added p10', 'added p70'])
       assert.deepEqual(found.map(({ y }) => Math.round(y)), before.map(({ y }) => Math.round(y)))
     }
@@ -161,7 +161,7 @@ describe('marks on the scrollbar', options, () => {
     await sendDiff(editor, 'modified', [at(20), at(50)])
     const next = async () => {
       await page.keyboard.press('Alt+F5')
-      await page.waitForTimeout(150)
+      await editor.pass(150)
     }
     const checkFrame = async (name) => {
       const found = await look(editor)
@@ -180,7 +180,7 @@ describe('marks on the scrollbar', options, () => {
       const { currentMode, [currentMode]: { element } } = window.vditor.vditor
       element.scrollTop = 0
     })
-    await page.waitForTimeout(150)
+    await editor.pass(150)
     await check(editor, ['added p20', 'added p50'])
   })
 
@@ -191,7 +191,7 @@ describe('marks on the scrollbar', options, () => {
       const { currentMode, [currentMode]: { element } } = window.vditor.vditor
       element.querySelector('p').style.height = '900px'
     })
-    await editor.page.waitForTimeout(500)
+    await editor.pass(500)
     const [after] = await check(editor, ['added p40'])
     assert.ok(after.y > before.y + 10, `${before.y} -> ${after.y}`)
   }, text, ['ir', 'wysiwyg'])
@@ -200,7 +200,7 @@ describe('marks on the scrollbar', options, () => {
     const typeAfter = async (words) => {
       await editor.placeCaretAfter(words)
       await editor.type('!')
-      await editor.page.waitForTimeout(100)
+      await editor.pass(100)
     }
     await sendChanges(editor, [])
     await typeAfter('p30 text')
@@ -259,7 +259,7 @@ describe('marks on the scrollbar', options, () => {
         const { currentMode, [currentMode]: { element } } = window.vditor.vditor
         element.scrollTop = part * element.scrollHeight
       }, part)
-      await page.waitForTimeout(100)
+      await editor.pass(100)
       const { isLast, distance, alpha, isNativeHidden } = await thumb()
       assert.ok(isLast && isNativeHidden && distance < 0.01 && alpha < 0.8, JSON.stringify([part, isLast, distance, alpha]))
     }

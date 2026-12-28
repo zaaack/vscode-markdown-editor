@@ -1,7 +1,7 @@
 // Collapsible sections (`<details>`), checked in a real browser.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inBoth, inEditor, keepsAll, options } = require('./helpers/in-editor')
+const { options, withClock: { inBoth, inEditor, keepsAll } } = require('./helpers/in-editor')
 const { shown: shownText, styleOf, press } = require('./helpers/html')
 
 const section = (title, content, open = '') =>
@@ -149,7 +149,7 @@ describe('sections are folded', options, () => {
     'line numbers stay right',
     inBoth(`before\n\n${closed}\nafter\n`, async (editor) => {
       const numbers = async () => {
-        await editor.page.waitForTimeout(400)
+        await editor.pass(400)
         return editor.page.$$eval('.vmd-line-numbers-gutter > div', (lines) => lines.map((line) => line.textContent))
       }
       await editor.placeCaretAfter('before')
@@ -177,7 +177,7 @@ describe('sections are folded', options, () => {
     inBoth(`before\n\n${closed}\nafter\n`, async (editor) => {
       await press(editor, 'Control+f')
       await editor.type('text')
-      await editor.page.waitForTimeout(100)
+      await editor.pass(100)
       assert.equal(await shown(editor), 'before\nTitle\ntext bold\nafter')
     })
   )
@@ -282,7 +282,7 @@ describe('sections are edited', options, () => {
       await shown(editor)
       await press(editor, 'Backspace')
       assert.equal(await editor.lastEdit(), 'a\n\nTitle\n\ntext **bold**\n\nafter\n')
-      await editor.page.waitForTimeout(1000) // Vditor waits before it records a change
+      await editor.pass(1000) // Vditor waits before it records a change
       await press(editor, 'Control+z')
       assert.equal(await editor.markdown(), `a\n\n${opened}\nafter\n`)
       await editor.placeCaretAfter('after')
@@ -294,7 +294,7 @@ describe('sections are edited', options, () => {
     inBoth(`end\n\n${closed}`, async (editor) => {
       await editor.placeCaretAfter('end')
       await editor.type('X')
-      await editor.page.waitForTimeout(1000)
+      await editor.pass(1000)
       await toggle(editor, 'Title')
       await press(editor, 'Control+z')
       assert.equal(await editor.markdown(), `end\n\n${closed}`)

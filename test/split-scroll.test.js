@@ -1,7 +1,7 @@
 // The two sides of the split view show the same text, and the place is kept between modes.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inEditor } } = require('./helpers/in-editor')
 
 const repeat = (count, text) => Array.from({ length: count }, (_, i) => text(i)).join('\n')
 /** Blocks that do not have the same height on both sides. No line is wrapped. */
@@ -27,15 +27,15 @@ const inSplit = (content, check) =>
     await previewShows(editor, 'h2')
     await check(editor)
   })
-const previewShows = async ({ page }, selector) => {
-  await page.waitForFunction(
+const previewShows = async (editor, selector) => {
+  await editor.page.waitForFunction(
     (selector) => window.vditor.vditor.preview.previewElement.querySelector(selector),
     selector
   )
-  await settle({ page })
+  await settle(editor)
 }
 /** Long enough for the scroll events and what they start. */
-const settle = ({ page }) => page.waitForTimeout(250)
+const settle = (editor) => editor.pass(250)
 
 const scrollTo = async (editor, side, top) => {
   await editor.page.evaluate(

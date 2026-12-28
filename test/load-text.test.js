@@ -205,14 +205,14 @@ describe('long file', options, () => {
     }, { text: mixedText, prepare: [count, prepare] })
   }
 
-  whileLoading('the mode changes while it is converted', async ({ page, open, load }) => {
+  whileLoading('the mode changes while it is converted', async ({ page, pass, open, load }) => {
     const mode = await page.evaluate(() => window.vditor.vditor.currentMode)
     const other = mode === 'ir' ? 'wysiwyg' : 'ir'
     await load()
     // Once more, to change it when the worker has given some parts
     await open(mixedText)
     await page.waitForSelector(loading)
-    await page.waitForTimeout(400)
+    await pass(400)
     await open(mixedText, { options: { mode: other } })
     await page.waitForFunction((mode) => window.vditor?.vditor?.currentMode === mode, other)
     await page.waitForSelector(loading)
@@ -245,7 +245,7 @@ describe('long file', options, () => {
     await page.evaluate(() => window.dispatchEvent(new Event('blur')))
     assert.deepEqual(await start(), before)
     await load()
-    await page.waitForTimeout(1200)
+    await editor.pass(1200)
     assert.deepEqual(await edits(editor), [])
     assert.doesNotMatch(await editorText(page), /typed/)
     assert.match(await editorText(page), /t899/)
@@ -255,7 +255,7 @@ describe('long file', options, () => {
     assert.match(await editor.lastEdit(), /^# title\n[^]*\nt899Z word/)
   }, { prepare: waitForOther })
 
-  whileLoading('can be scrolled, and stays at the place that was reached', async ({ page, load }) => {
+  whileLoading('can be scrolled, and stays at the place that was reached', async ({ page, pass, load }) => {
     // There is a block of code above
     await page.waitForSelector('code.hljs', { state: 'attached' })
     await page.mouse.move(400, 300)
@@ -264,11 +264,11 @@ describe('long file', options, () => {
       const { currentMode, [currentMode]: { element } } = window.vditor.vditor
       return element.scrollTop === 900
     })
-    await page.waitForTimeout(100)
+    await pass(100)
     const before = await blocksOf(page)
     await load()
     assert.deepEqual(await blocksOf(page), before)
-    await page.waitForTimeout(500)
+    await pass(500)
     assert.deepEqual(await blocksOf(page), before)
   })
 
@@ -289,7 +289,7 @@ describe('long file', options, () => {
   whileLoading('a change of the file is taken', async (editor) => {
     const { page, send, load } = editor
     await send({ command: 'update', content: longText.replace('t899', 'new') })
-    await page.waitForTimeout(50)
+    await editor.pass(50)
     assert.doesNotMatch(await editorText(page), /t899|new word/)
     await load()
     assert.match(await editorText(page), /new word/)
@@ -297,7 +297,7 @@ describe('long file', options, () => {
     assert.deepEqual(await edits(editor), [])
   })
 
-  whileLoading('the editor is created again in the meantime', async ({ page, open, load }) => {
+  whileLoading('the editor is created again in the meantime', async ({ page, pass, open, load }) => {
     await open(longText.replace('# title', '# other'), { theme: 'dark' })
     await page.waitForFunction(() => {
       const { currentMode, [currentMode]: { element } } = window.vditor?.vditor || {}
@@ -307,7 +307,7 @@ describe('long file', options, () => {
     await load()
     assert.match(await editorText(page), /other/)
     // The first one was to be loaded too
-    await page.waitForTimeout(2200)
+    await pass(2200)
     assert.match(await editorText(page), /other/)
     assert.equal(await page.locator('.vmd-loading').count(), 0)
   })

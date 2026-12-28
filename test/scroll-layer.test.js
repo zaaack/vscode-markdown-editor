@@ -86,8 +86,8 @@ describe('what is drawn over the text', options, () => {
       element.scrollTop = 2000
       element.querySelector('p').style.paddingBottom = '37px'
     })
-    await page.waitForTimeout(300)
-    assert.equal(await page.evaluate(() => window.findWrong()), '')
+    await page.waitForFunction(() => window.findWrong() === '')
+      .catch(async () => assert.equal(await page.evaluate(() => window.findWrong()), ''))
   })
 })
 

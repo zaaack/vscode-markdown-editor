@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { setTimeout: sleep } = require('node:timers/promises')
 const { createGit, file, gitFile, startExtension } = require('./helpers/extension-host')
-const { inBoth, inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inBoth, inEditor } } = require('./helpers/in-editor')
 const { diffLines } = require('../out/line-diff')
 
 const note = '/project/note.md'
@@ -196,7 +196,7 @@ describe('extension', () => {
 
 describe('webview', options, () => {
   /** The bars, with the text of the blocks that they go along. */
-  const bars = ({ page }) => page.evaluate(() => {
+  const readBars = () => {
     const view = [...document.querySelectorAll('.vditor-reset[contenteditable]')].find((e) => e.offsetParent)
     const blocks = [...view.querySelectorAll('h1, p, li, tr, pre')].filter((e) => e.getClientRects().length && !e.querySelector('p'))
     const shown = [...document.querySelectorAll('.vmd-diff-bar')].filter((e) => e.getClientRects().length)
@@ -215,25 +215,17 @@ describe('webview', options, () => {
       })
       return `${kind}: ${along.map((e) => e.textContent.replace(/[\s\u200b]+/g, ' ').trim()).join(', ')}`
     })
-  })
+  }
+  const bars = ({ page }) => page.evaluate(readBars)
   const sendChanges = (editor, changes) =>
     editor.page.evaluate((changes) => {
       window.postMessage({ command: 'file-changes', changes }, '*')
       // Until they are drawn
       return new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => setTimeout(resolve))))
     }, changes)
-  const waitFor = async (editor, expected) => {
-    let found
-    for (let i = 0; i < 40; i++) {
-      found = await bars(editor)
-      try {
-        return assert.deepEqual(found, expected)
-      } catch {
-        await editor.page.waitForTimeout(50)
-      }
-    }
-    assert.deepEqual(found, expected)
-  }
+  const waitFor = ({ page }, expected) =>
+    page.waitForFunction(`JSON.stringify((${readBars})()) === ${JSON.stringify(JSON.stringify(expected))}`)
+      .catch(async () => assert.deepEqual(await page.evaluate(readBars), expected))
 
   const text = lines(
     'One', '', 'Two', '', 'Three', '', '- item a', '- item b', '', '| a | b |', '| - | - |', '| c | d |', '| e | f |', '',
@@ -367,7 +359,7 @@ describe('webview', options, () => {
   test('no bar where one types when the file is not in git', inBoth(text, async (editor) => {
     await editor.placeCaretAfter('Three')
     await editor.type('!')
-    await editor.page.waitForTimeout(400)
+    await editor.pass(400)
     assert.deepEqual(await bars(editor), [])
   }))
 

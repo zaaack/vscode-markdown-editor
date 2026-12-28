@@ -1,7 +1,7 @@
 // The editor is only turned into markdown, which is slow in a long file, once the text has changed.
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
-const { inEditor, options } = require('./helpers/in-editor')
+const { options, withClock: { inEditor } } = require('./helpers/in-editor')
 
 /** Vditor writes the table in another way, and would also write other empty lines: see empty-lines.test.js. */
 const text = [
@@ -43,7 +43,7 @@ const inBothModes = (name, check, markdown = text) => {
 
 const conversions = (page) => page.evaluate(() => window.conversions)
 /** The number shown beside each block, by its first word */
-const numbers = (page) => page.evaluate(() => {
+const readNumbers = () => {
   const { currentMode, [currentMode]: { element } } = window.vditor.vditor
   const shown = [...document.querySelectorAll('.vmd-line-numbers-gutter > div')].map((number) => {
     const { top, height } = number.getBoundingClientRect()
@@ -54,29 +54,25 @@ const numbers = (page) => page.evaluate(() => {
     const found = shown.find(({ y }) => y >= top && y <= bottom)
     return found ? [[block.textContent.replace(/[#\s\u200b]+/g, ' ').trim().split(' ')[0], found.number]] : []
   }))
-})
-const waitForNumber = async (page, word, number) => {
-  for (let i = 0; i < 100; i++) {
-    if ((await numbers(page))[word] === number) return
-    await page.waitForTimeout(30)
-  }
-  assert.equal((await numbers(page))[word], number)
 }
+const waitForNumber = (page, word, number) =>
+  page.waitForFunction(`(${readNumbers})()[${JSON.stringify(word)}] === ${number}`)
+    .catch(async () => assert.equal((await page.evaluate(readNumbers))[word], number))
 
 describe('text of the file', options, () => {
   inBothModes('nothing is converted until the first edit', async (editor) => {
     const { page } = editor
     await waitForNumber(page, 'last', 29)
     // Vditor does it after 0.8 s
-    await page.waitForTimeout(1200)
+    await editor.pass(1200)
     for (const selector of ['strong', '[data-type="math-inline"]', '[data-type="code-block"] pre:last-child', 'summary', 'td']) {
       const place = page.locator(`.vditor-reset[contenteditable] ${selector}`).locator('visible=true').first()
       if (await place.count()) await place.click({ force: true })
       await page.keyboard.press('ArrowRight')
-      await page.waitForTimeout(100)
+      await editor.pass(100)
     }
     await page.evaluate(() => window.dispatchEvent(new Event('blur')))
-    await page.waitForTimeout(700)
+    await editor.pass(700)
     assert.equal(await conversions(page), 0)
     assert.deepEqual((await editor.commands()).filter((name) => name === 'edit'), [])
 
@@ -108,7 +104,7 @@ describe('text of the file', options, () => {
     await waitForNumber(page, 'middle', 10)
   })
 
-  inBothModes('a change of mode is not an edit', async ({ page, commands, switchTo }) => {
+  inBothModes('a change of mode is not an edit', async ({ page, pass, commands, switchTo }) => {
     await waitForNumber(page, 'middle', 9)
     for (const mode of ['wysiwyg', 'ir', 'sv', 'ir', 'wysiwyg']) {
       if (await page.evaluate(() => window.vditor.vditor.currentMode) === mode) continue
@@ -116,7 +112,7 @@ describe('text of the file', options, () => {
       if (mode !== 'sv') await waitForNumber(page, 'middle', 9)
     }
     // The text is already known
-    await page.waitForTimeout(1200)
+    await pass(1200)
     assert.equal(await conversions(page), 0)
     assert.equal((await commands()).includes('edit'), false)
   })
