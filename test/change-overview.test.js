@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const { describe, test } = require('node:test')
 const { file, gitFile, startExtension } = require('./helpers/extension-host')
-const { options, withClock: { inEditor } } = require('./helpers/in-editor')
+const { inEditor: inRealTime, options, withClock: { inEditor } } = require('./helpers/in-editor')
 
 const count = 80
 /** One paragraph every two lines: `p10` is on the line 20 */
@@ -30,9 +30,9 @@ describe('marks on the scrollbar', options, () => {
   }
   const sendDiff = (editor, side, ranges, removed) => send(editor, { command: 'diff', side, ranges, removed })
   const sendChanges = (editor, changes, shown) => send(editor, { command: 'file-changes', changes, shown })
-  const inModes = (name, check, markdown = text, modes = ['ir', 'wysiwyg', 'sv']) => {
+  const inModes = (name, check, markdown = text, modes = ['ir', 'wysiwyg', 'sv'], run = inEditor) => {
     for (const mode of modes) {
-      test(`${name}: ${mode}`, inEditor(markdown, async (editor) => {
+      test(`${name}: ${mode}`, run(markdown, async (editor) => {
         await editor.switchTo(mode)
         await check(editor, mode)
       }))
@@ -238,6 +238,10 @@ describe('marks on the scrollbar', options, () => {
     assert.ok(found[0].height > found[1].height, JSON.stringify(found))
   })
 
+  // With the real clock. When the marks are drawn again, what one drags is at the top until the browser
+  // makes the next image. With the real clock, the marks are drawn while an image is made: it is never
+  // shown there. With the simulated one, they can be drawn between two images, and the test would
+  // sometimes find it at the top although nobody can see it.
   inModes('what one drags in the scrollbar is seen over the marks, and follows the text', async (editor) => {
     const { page } = editor
     const thumb = () => page.evaluate(() => {
@@ -266,7 +270,7 @@ describe('marks on the scrollbar', options, () => {
     // Without marks, the scrollbar is the usual one
     await sendDiff(editor, 'original', [at(0)])
     assert.equal((await thumb()).isNativeHidden, false)
-  })
+  }, text, undefined, inRealTime)
 
   inModes('the colors can be told apart, also from the scrollbar', async (editor) => {
     await sendChanges(editor, [{ ...at(10), kind: 'added' }, { ...at(40), kind: 'modified' }, { ...gone(60), kind: 'deleted' }])
