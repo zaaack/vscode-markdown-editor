@@ -192,3 +192,245 @@ body.vmd-table-nowrap .vditor-reset table th {
   margin: 0;
   cursor: pointer;
 }
+
+/* A simple line break in the file is only a space, as in any markdown preview. The file
+   keeps it: see markSoftBreaks in fix-markdown.ts. */
+[data-soft-break] {
+  white-space: normal;
+}
+
+/* The hidden table buttons are part of the document (see fix-table-ir.ts). Without this,
+   the line feeds of their html show as empty lines. */
+#fix-table-ir-wrapper {
+  white-space: normal;
+}
+
+/* Vditor leaves no space between the link definitions and the text that follows. */
+[data-type='link-ref-defs-block']
+  + :not([data-type='link-ref-defs-block']):not(#fix-table-ir-wrapper) {
+  margin-top: 16px;
+}
+
+/* ── Html tags in the text, see inline-html.ts ──────────────────────────── */
+/* Same as the markers of Vditor: with `display: none`, the caret would jump over the tags */
+.vditor .vditor-wysiwyg code[data-html-tag='rendered']:not([data-html-shown]),
+.vditor .vditor-ir [data-html-tag='rendered']:not([data-html-shown]) > code.vditor-ir__marker {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  padding: 0 !important;
+  overflow: hidden;
+}
+.vditor .vditor-wysiwyg code[data-html-shown],
+.vditor .vditor-ir [data-html-shown] > code.vditor-ir__marker,
+.vditor .vditor-ir [data-html-tag='raw'] > code.vditor-ir__marker {
+  display: inline;
+  width: auto;
+  height: auto;
+  padding: 0 !important;
+  visibility: visible;
+  background: none !important;
+  color: var(--second-color);
+}
+[data-html-content='sup'],
+[data-html-content='sub'] {
+  font-size: 75%;
+  line-height: 0;
+}
+[data-html-content='sup'] {
+  vertical-align: super;
+}
+[data-html-content='sub'] {
+  vertical-align: sub;
+}
+[data-html-content='small'] {
+  font-size: smaller;
+}
+[data-html-content='b'] {
+  font-weight: bolder;
+}
+[data-html-content='i'] {
+  font-style: italic;
+}
+[data-html-content='u'],
+[data-html-content='ins'] {
+  text-decoration: underline;
+}
+[data-html-content='del'] {
+  text-decoration: line-through;
+}
+[data-html-content='mark'] {
+  background-color: #ff0;
+  color: #000;
+}
+/* Same as the <kbd> of Vditor's preview */
+[data-html-content='kbd'] {
+  padding: 3px 5px;
+  font: 11px Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+  line-height: 10px;
+  color: #24292e;
+  vertical-align: middle;
+  background-color: #fafbfc;
+  border: solid 1px #d1d5da;
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 0 #d1d5da;
+}
+[data-html-href] {
+  color: var(--ir-bracket-color, #4285f4);
+  text-decoration: underline;
+  cursor: pointer;
+}
+[data-html-result] {
+  max-width: 100%;
+  cursor: pointer;
+}
+progress[data-html-result],
+meter[data-html-result] {
+  vertical-align: middle;
+}
+/* The text of a bar is only for the browsers that cannot show it */
+[data-html-tag]:not([data-html-shown]) + [data-html-content='progress'],
+[data-html-tag]:not([data-html-shown]) + [data-html-content='meter'] {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+/* In the source of an html block that is not shown as a section */
+div[data-type='html-block']:not([data-html-section]) > pre:first-child [data-html-result] {
+  display: none;
+}
+[data-html-content='strong'] {
+  font-weight: bolder;
+}
+[data-html-content='em'] {
+  font-style: italic;
+}
+[data-html-content='s'] {
+  text-decoration: line-through;
+}
+[data-html-content='code'] {
+  font-family: var(--vscode-editor-font-family, monospace);
+  background-color: rgba(27, 31, 35, 0.05);
+  border-radius: 3px;
+  padding: 0.1em 0.3em;
+}
+[data-html-content='h1'],
+[data-html-content='h2'],
+[data-html-content='h3'],
+[data-html-content='h4'],
+[data-html-content='h5'],
+[data-html-content='h6'] {
+  font-weight: 600;
+}
+[data-html-content='h1'] {
+  font-size: 1.75em;
+}
+[data-html-content='h2'] {
+  font-size: 1.55em;
+}
+[data-html-content='h3'] {
+  font-size: 1.38em;
+}
+[data-html-content='h4'] {
+  font-size: 1.25em;
+}
+
+/* ── Collapsible sections, see html-sections.ts ─────────────────────────── */
+.vditor .vditor-reset [data-html-section] {
+  margin: 0 0 8px;
+}
+.vditor .vditor-reset [data-html-section]::before {
+  content: none;
+}
+/* The source of the block, which holds the title */
+.vditor .vditor-reset [data-html-section] > pre:first-child,
+.vditor .vditor-reset [data-html-section] > pre:first-child > code {
+  display: block !important;
+  width: auto;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: 0 !important;
+  overflow: visible;
+  visibility: visible;
+  background: none !important;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: pre-wrap;
+}
+.vditor .vditor-reset [data-html-section]:not([data-html-complex]) > pre:last-child,
+.vditor .vditor-reset [data-html-section][data-html-edited] > pre:last-child,
+.vditor .vditor-reset [data-html-section][data-html-complex]:not([data-html-edited]) [data-html-part='body'],
+.vditor .vditor-reset [data-html-section] > pre:last-child > details > summary,
+.vditor .vditor-reset [data-html-folded] {
+  display: none !important;
+}
+.vditor .vditor-reset [data-html-section][data-html-complex] > pre:last-child {
+  margin-top: 0;
+  margin-bottom: 0;
+  font: inherit;
+}
+.vditor .vditor-reset [data-html-section='end']:not(:has([data-html-shown])) {
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+[data-html-section] [data-html-part='head'],
+[data-html-section] [data-html-part='body'] {
+  display: block;
+}
+[data-html-section] [data-html-part='head'] {
+  position: relative;
+  padding-left: 1.2em;
+}
+[data-html-section] [data-html-part='head']::before {
+  content: '▶';
+  position: absolute;
+  left: 0;
+  font-size: 0.75em;
+  line-height: 2;
+  cursor: pointer;
+}
+[data-html-section] [data-html-part='head'][data-html-open]::before {
+  content: '▼';
+}
+[data-html-section] [data-html-source] {
+  color: var(--second-color);
+  white-space: normal;
+}
+[data-html-section] [data-html-source]:not([data-html-shown]) {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* It has its own line */
+[data-html-section] [data-html-source='/details'],
+[data-html-section] [data-html-source='/details']:not([data-html-shown]) {
+  display: block;
+}
+.vditor .vditor-reset [data-html-depth] {
+  margin-left: 1.2em;
+}
+.vditor .vditor-reset [data-html-depth='2'] {
+  margin-left: 2.4em;
+}
+.vditor .vditor-reset [data-html-depth='3'] {
+  margin-left: 3.6em;
+}
+.vditor .vditor-reset [data-html-depth='4'],
+.vditor .vditor-reset [data-html-depth='5'],
+.vditor .vditor-reset [data-html-depth='6'] {
+  margin-left: 4.8em;
+}
+.vditor .vditor-reset table[data-html-depth] {
+  width: auto;
+  max-width: calc(100% - 4.8em);
+}
+/* They would move or delete the first block of a section without the others */
+.vditor-wysiwyg[data-html-in-section] > .vditor-panel {
+  display: none !important;
+}
