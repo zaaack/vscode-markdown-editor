@@ -286,6 +286,8 @@ function initVditor(msg) {
   let defaultOptions: any = {}
   defaultOptions = merge(defaultOptions, msg.options, {
     preview: {
+      // Otherwise Vditor rewrites `> [!NOTE]` as `> [!NOTE] ✏️ Note` in the file
+      markdown: { callout: false },
       math: {
         inlineDigit: true,
       }
