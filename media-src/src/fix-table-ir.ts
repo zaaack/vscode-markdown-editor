@@ -9,13 +9,13 @@ import { lang } from './lang'
 
 const tablePanelId = 'fix-table-ir-wrapper'
 let disableVscodeHotkeys = false
-const i18n: any = window.VditorI18n || {}
 export function fixTableIr() {
   const eventRoot = vditor.vditor.ir.element
 
   function insertTablePanel() {
     let tablePanel = eventRoot.querySelector<HTMLDivElement>(`#${tablePanelId}`)
     if (!tablePanel) {
+      const i18n: any = window.VditorI18n || {}
       tablePanel = document.createElement('div')
       tablePanel.id = tablePanelId
       eventRoot.appendChild(tablePanel)
@@ -28,28 +28,28 @@ export function fixTableIr() {
       type="button"
       aria-label="${i18n.alignLeft}<${updateHotkeyTip('⇧⌘L')}>"
       data-type="left"
-      class="vditor-icon vditor-tooltipped vditor-tooltipped__n vditor-icon--current"
+      class="vditor-icon vditor-tooltipped vditor-tooltipped__ne vditor-icon--current"
     >
       <svg><use xlink:href="#vditor-icon-align-left"></use></svg></button
     ><button
       type="button"
       aria-label="${i18n.alignCenter}<${updateHotkeyTip('⇧⌘C')}>"
       data-type="center"
-      class="vditor-icon vditor-tooltipped vditor-tooltipped__n"
+      class="vditor-icon vditor-tooltipped vditor-tooltipped__ne"
     >
       <svg><use xlink:href="#vditor-icon-align-center"></use></svg></button
     ><button
       type="button"
       aria-label="${i18n.alignRight}<${updateHotkeyTip('⇧⌘R')}>"
       data-type="right"
-      class="vditor-icon vditor-tooltipped vditor-tooltipped__n"
+      class="vditor-icon vditor-tooltipped vditor-tooltipped__ne"
     >
       <svg><use xlink:href="#vditor-icon-align-right"></use></svg></button
     ><button
       type="button"
       aria-label="${i18n.insertRowAbove}<${updateHotkeyTip('⇧⌘F')}>"
       data-type="insertRowA"
-      class="vditor-icon vditor-tooltipped vditor-tooltipped__n"
+      class="vditor-icon vditor-tooltipped vditor-tooltipped__ne"
     >
       <svg><use xlink:href="#vditor-icon-insert-rowb"></use></svg></button
     ><button
@@ -153,12 +153,34 @@ export function fixTableIr() {
       if (tablePanel.style.display !== 'block') {
         tablePanel.style.display = 'block'
       }
-      tablePanel.style.top =
-        clickEl.getBoundingClientRect().top -
-        eventRoot.getBoundingClientRect().top +
-        eventRoot.scrollTop -
-        25 +
-        'px'
+      const tableEl = clickEl.closest('table') || clickEl
+      const tableRect = tableEl.getBoundingClientRect()
+      const rootRect = eventRoot.getBoundingClientRect()
+      const aboveTop = tableRect.top - rootRect.top - 25
+      let topOffset = aboveTop
+      if (aboveTop < 4) {
+        const firstRow = tableEl.querySelector('tr')
+        const firstRowBottom = firstRow
+          ? firstRow.getBoundingClientRect().bottom - rootRect.top + 4
+          : tableRect.bottom - rootRect.top + 4
+        // Keep the panel in one consistent spot per table (below row 1 when
+        // at the top edge, or pinned inside the viewport if scrolled past row 1).
+        topOffset = firstRowBottom >= 4 ? firstRowBottom : 4
+      }
+      tablePanel.style.top = topOffset + eventRoot.scrollTop + 'px'
+      // Keep tooltips inside the viewport: left buttons extend right (__ne/__se)
+      // and flip downward (__s/__se) when the panel sits near the top edge.
+      const flipSouth = topOffset < 35
+      tablePanel.querySelectorAll('.vditor-tooltipped').forEach((btn, idx) => {
+        const dir = `${flipSouth ? 's' : 'n'}${idx < 4 ? 'e' : ''}`
+        btn.classList.remove(
+          'vditor-tooltipped__n',
+          'vditor-tooltipped__ne',
+          'vditor-tooltipped__s',
+          'vditor-tooltipped__se'
+        )
+        btn.classList.add(`vditor-tooltipped__${dir}`)
+      })
     } else {
       if (tablePanel.style.display !== 'none') {
         tablePanel.style.display = 'none'
