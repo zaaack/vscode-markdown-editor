@@ -4,6 +4,7 @@ const assert = require('node:assert/strict')
 const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 const { test } = require('node:test')
+const { inEditor } = require('./helpers/in-editor')
 
 /**
  * A test file whose page does not compile. It is not a file of its own: the test explorer of
@@ -46,3 +47,15 @@ test('the tests stop with the error when the page does not compile', () => {
   assert.match(stdout, /the page does not compile/)
   assert.match(stdout, /browser closed/)
 })
+
+test('the last edit is not an unfinished one, even if the text was already the same before', inEditor('text', async ({ lastEdit, page }) => {
+  const text = await page.evaluate(() => {
+    const text = window.vditor.getValue()
+    const send = (content) => window.sent.push({ command: 'edit', content })
+    send(text)
+    send('unfinished')
+    setTimeout(send, 300, text)
+    return text
+  })
+  assert.equal(await lastEdit(), text)
+}))

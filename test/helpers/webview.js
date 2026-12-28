@@ -217,8 +217,9 @@ async function openEditor(browser, markdown, { locale = 'en-US', context, before
     markdown: () => tab.evaluate(() => window.vditor.getValue()),
     /** Last content sent to VS Code to be written in the file. */
     lastEdit: async () => {
+      // The last one, and not any of them: the text may be the same as earlier in the test
       await tab.waitForFunction(() =>
-        window.sent.some((m) => m.command === 'edit' && m.content === window.vditor.getValue())
+        window.sent.findLast((m) => m.command === 'edit')?.content === window.vditor.getValue()
       )
       return tab.evaluate(() => window.sent.filter((m) => m.command === 'edit').pop().content)
     },
