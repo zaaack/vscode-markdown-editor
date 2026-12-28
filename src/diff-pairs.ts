@@ -64,7 +64,7 @@ export function usedSide(active?: vscode.WebviewPanel): vscode.WebviewPanel | un
   return (active ? editors.find((editor) => editor.isIn(active)) : activeDiff)?.usedSide
 }
 
-/** Shows a line of the file, counted from 0, at the top of its editor. */
+/** Shows a line of the file, counted from 0, at the top of its editor, and puts the caret in it. */
 export function showLine(uri: vscode.Uri, line: number) {
   // The last one first: the file may be open in a tab and in a diff
   const open = editors.filter((editor) => editor.uri.toString() === uri.toString()).reverse()
@@ -384,6 +384,7 @@ export class DiffEditor {
   /** Moves to `line`, with the other side of the diff. */
   showLine(line: number) {
     this._panel.webview.postMessage({ command: 'show-line', line })
+    this._panel.webview.postMessage({ command: 'go-to-line', line })
     // When the sides are aligned, the webview moves the other one itself, to the same height
     if (!this.isAligned) this._scrollOther(line, undefined, {})
   }

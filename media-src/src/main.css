@@ -285,6 +285,14 @@ body:not(.vmd-older-comments) .vmd-comment-lost {
   user-select: none;
 }
 
+/* Where the caret is, see current-line.ts */
+.vmd-current-line > div {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  background-color: rgba(128, 128, 128, 0.12);
+}
+
 /* Headings that stay at the top, see sticky-headings.ts: over the text and the line numbers, and
    under the menus of the toolbar */
 .vditor-toolbar.vditor-toolbar--pin {

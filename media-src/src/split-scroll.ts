@@ -264,7 +264,7 @@ export function showLine(mode: string, markdown: string, line: number, onMove?: 
 }
 
 /** Vditor leaves the caret at the end, where the first key typed would bring the view back. */
-function setSourceCaret(line: number) {
+export function setSourceCaret(line: number) {
   const source = scrollerOf('sv') as HTMLTextAreaElement
   const before = source.value.split('\n').slice(0, Math.max(0, Math.ceil(line)))
   const caret = Math.min(source.value.length, before.join('\n').length + (before.length ? 1 : 0))

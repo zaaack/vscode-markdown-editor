@@ -204,7 +204,9 @@ describe('the small text view', () => {
     // At the top of the editor, and not of the preview, which starts higher
     host.run('markdown-editor.revealLine', file(note), 21)
     assert.deepEqual([older, current].map(({ posted }) => JSON.parse(JSON.stringify(posted))), [
-      [{ command: 'show-line', line: 20 }], [{ command: 'show-line', line: 20 }],
+      [{ command: 'show-line', line: 20 }],
+      // The caret only goes there in the file
+      [{ command: 'show-line', line: 20 }, { command: 'go-to-line', line: 20 }],
     ])
   })
 })
