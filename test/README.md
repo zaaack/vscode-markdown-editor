@@ -23,6 +23,7 @@ The shared code is in `helpers/`:
 | File | Use |
 | --- | --- |
 | `in-editor.js` | Runs a test in its own editor |
+| `in-diff.js` | Runs a test in the two sides of a diff |
 | `webview.js` | Builds the editor, serves it and opens it in the browser |
 | `extension-host.js` | Runs the extension with a fake `vscode` module |
 | `html.js` | Helpers for the HTML tests |
