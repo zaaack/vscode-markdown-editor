@@ -18,6 +18,9 @@ export interface PlacedComment {
   /** The words that Sidemark follows now, when they are not `selected_text` anymore */
   anchored_text?: string
   x_reanchor_status?: string
+  resolved?: boolean
+  /** Ours: the words are gone, but its status does not tell it. See `hideLostStatus` */
+  vmd_lost?: boolean
 }
 
 const withoutReturns = (text: string) => text.replace(/\r\n?/g, '\n')
@@ -68,6 +71,17 @@ export function markLost<T extends PlacedComment>(comments: T[], text: string): 
     // They may only have moved: Sidemark will find them
     !comment.reply_to && isMisplaced(comment, lines) && !now.includes(wordsOf(comment.selected_text))
       ? { ...comment, x_reanchor_status: 'orphaned' }
+      : comment)
+}
+
+/**
+ * Sidemark shows a lost comment as such, even if it is resolved. But then, it does not matter that its
+ * words are gone: only the editor needs to know, not to outline what is at their place.
+ */
+export function hideLostStatus<T extends PlacedComment>(comments: T[]): T[] {
+  return comments.map((comment) =>
+    comment.resolved && comment.x_reanchor_status === 'orphaned'
+      ? { ...comment, x_reanchor_status: undefined, vmd_lost: true }
       : comment)
 }
 
