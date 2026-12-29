@@ -23,6 +23,12 @@ test('a name keeps the letters of all languages', () => {
   assert.equal(added.nameOfAdded('报告 1.pdf'), '报告_1.pdf')
 })
 
+test('files added together never get the same name', () => {
+  assert.deepEqual(added.namesOfAdded(['a (1).png', 'a [1].png', 'A (1).png', 'b.png']), ['a_1_.png', 'a_1__2.png', 'A_1__3.png', 'b.png'])
+  // The name that a number gives may be taken too
+  assert.deepEqual(added.namesOfAdded(['a b.png', 'a_b_2.png', 'a#b.png', 'a b', 'a#b']), ['a_b.png', 'a_b_2.png', 'a_b_3.png', 'a_b', 'a_b_2'])
+})
+
 test('a link to a folder with a space works', () => {
   assert.equal(added.targetOf('my images/a.png'), 'my%20images/a.png')
   assert.equal(added.targetOf('images (1)/a.png'), 'images%20%281%29/a.png')

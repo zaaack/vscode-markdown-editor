@@ -20,7 +20,7 @@ import { toolbar } from './toolbar'
 import { fixTableIr } from './fix-table-ir'
 import { initSearch } from './search'
 import { enterText, initLinkHistory } from './link-history'
-import { nameOfAdded, targetOf } from './added-files'
+import { namesOfAdded, targetOf } from './added-files'
 import { fixLinkTargets, readTargets } from './link-targets'
 import './main.css'
 
@@ -356,14 +356,9 @@ function initVditor(msg) {
       url: '/fuzzy', // 没有 url 参数粘贴图片无法上传 see: https://github.com/Vanessa219/vditor/blob/d7628a0a7cfe5d28b055469bf06fb0ba5cfaa1b2/src/ts/util/fixBrowserBehavior.ts#L1409
       async handler(files) {
         // console.log('files', files)
+        const names = namesOfAdded(files.map((f) => `${format(new Date(), 'yyyyMMdd_HHmmss')}_${f.name}`))
         let fileInfos = await Promise.all(
-          files.map(async (f) => {
-            const d = new Date()
-            return {
-              base64: await fileToBase64(f),
-              name: nameOfAdded(`${format(new Date(), 'yyyyMMdd_HHmmss')}_${f.name}`),
-            }
-          })
+          files.map(async (f, i) => ({ base64: await fileToBase64(f), name: names[i] }))
         )
         vscode.postMessage({
           command: 'upload',

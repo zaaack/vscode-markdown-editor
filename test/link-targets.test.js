@@ -57,4 +57,58 @@ for (const [name, mode] of [['ir', 'IR'], ['wysiwyg', '']]) {
       assert.equal(lute[toMarkdown](lute[refresh](html)).trim(), '[x](new%20dir/100%25%20(1).txt)', 'after a refresh')
     }
   })
+
+  test(`${name}: the label of a reference is not a target`, () => {
+    const lute = createLute()
+    showMode(lute)
+    for (const markdown of ['[x][my ref]\n\n[my ref]: a.txt', '![x][my ref]\n\n[my ref]: a.png']) {
+      const html = lute[toDom](markdown)
+      assert.equal(lute[toMarkdown](html).trim(), markdown)
+      assert.equal(lute[toMarkdown](lute[refresh](html)).trim(), markdown, 'after a refresh')
+    }
+  })
+
+  test(`${name}: a non-breaking space of a target is kept`, () => {
+    const lute = createLute()
+    showMode(lute)
+    for (const markdown of ['[x](a\u00a0b.txt)', '[x](<a\u00a0b c.txt>)']) {
+      const html = lute[toDom](markdown)
+      // The browser gives it as an entity
+      for (const given of [html, html.replaceAll('\u00a0', '&nbsp;')]) assert.equal(lute[toMarkdown](given).trim(), markdown)
+    }
+  })
+
+  test(`${name}: the characters for private use are kept`, () => {
+    const lute = createLute()
+    showMode(lute)
+    const markdown = 'a \ue0f0\ue0f1\ue0f2\ue0f3\ue0f4 b\n\n```\n\ue0f0\ue0f2 %EE%83%B2\n```'
+    const html = lute[toDom](markdown)
+    assert.equal(lute[toMarkdown](html).trim(), markdown)
+    assert.equal(lute[toMarkdown](lute[refresh](html)).trim(), markdown, 'after a refresh')
+  })
+
+  test(`${name}: nothing gets past the sanitizer of Lute`, () => {
+    // With a space, the target is protected. The rest are ways to write a character that would be removed.
+    const parts = ['\ue0f0', '&#xE0F0;', '%EE%83%B0', '\ue0f2', '']
+    const texts = parts.flatMap((part) => [
+      `<img src="x" on${part}error="alert(1)">`,
+      `[x](java${part}script:alert(1))`,
+      `[x](<java${part}script:alert(1) //a b>)`,
+      `<a href="java${part}script:alert(1) //a b">x</a>`,
+      `[x][r]\n\n[r]: <java${part}script:alert(1) //a b>`,
+    ])
+    for (const isShown of [true, false]) {
+      const [lute, bare] = [createLute(), globalThis.Lute.New()]
+      // As Vditor does by default
+      ;[lute, bare].forEach((lute) => lute.SetSanitize(true))
+      if (isShown) [lute, bare].forEach(showMode)
+      for (const markdown of texts) {
+        for (const convert of [refresh, `Vditor${mode}DOM2HTML`]) {
+          const isLive = (html) => /<[^>]*\sonerror=|(?:href|src)="\s*javascript:/i.test(html)
+          const [fixed, plain] = [lute, bare].map((lute) => isLive(lute[convert](lute[toDom](markdown))))
+          assert.ok(!fixed || plain, `${convert}: ${markdown}`)
+        }
+      }
+    }
+  })
 }

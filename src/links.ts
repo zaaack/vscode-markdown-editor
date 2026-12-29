@@ -56,6 +56,12 @@ function targetsOf(href: string): { path: string; heading?: string }[] {
   return targets
 }
 
+/** In `file:///my%20file.md#heading`, a `#` or a `%` of the name is always encoded. */
+function targetOfUri(href: string): { path: string; heading?: string }[] {
+  const [address, heading] = href.split(/#(.*)/s)
+  return [{ path: vscode.Uri.parse(address).fsPath, heading }]
+}
+
 /**
  * Opens external URIs directly and resolves local links from the Markdown file.
  */
@@ -71,15 +77,16 @@ export async function openMarkdownLink(markdownFileUri: vscode.Uri, href: string
   if (!href || href.startsWith('#')) return
 
   const isWindowsPath = /^[a-zA-Z]:[\\/]/.test(href)
-  if (!isWindowsPath && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) {
+  const isFileUri = /^file:/i.test(href)
+  if (!isWindowsPath && !isFileUri && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) {
     await vscode.commands.executeCommand('vscode.open', vscode.Uri.parse(href))
     return
   }
 
   const folder = NodePath.dirname(markdownFileUri.fsPath)
   let uri: vscode.Uri
-  for (const { path, heading } of targetsOf(href)) {
-    uri = vscode.Uri.file(isWindowsPath ? path : NodePath.resolve(folder, path))
+  for (const { path, heading } of isFileUri ? targetOfUri(href) : targetsOf(href)) {
+    uri = vscode.Uri.file(isWindowsPath || isFileUri ? path : NodePath.resolve(folder, path))
     let fileStat: vscode.FileStat
     try {
       fileStat = await vscode.workspace.fs.stat(uri)

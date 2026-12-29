@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { beforeEach, test } = require('node:test')
 const Module = require('node:module')
 const path = require('node:path')
+const { fileURLToPath, pathToFileURL } = require('node:url')
 
 const file = (fsPath) => ({ fsPath: path.resolve(fsPath), toString: () => `file://${path.resolve(fsPath)}` })
 const FileType = { File: 1, Directory: 2 }
@@ -17,7 +18,7 @@ let mouseSetting
 let onOpen
 const vscode = {
   FileType,
-  Uri: { file, parse: (text) => ({ toString: () => text }) },
+  Uri: { file, parse: (text) => (text.startsWith('file:') ? file(fileURLToPath(text)) : { toString: () => text }) },
   commands: {
     executeCommand: async (name, uri) => {
       executed.push(uri ? [name, uri.fsPath ?? uri.toString()] : [name])
@@ -116,6 +117,22 @@ test('the links to other places are opened as they are', async () => {
   for (const href of [...links, 'mdc:https:/example.com/x']) await click(href)
   assert.deepEqual(executed, [...links, 'https://example.com/x'].map((href) => ['vscode.open', href]))
   assert.deepEqual(errors, [])
+})
+
+test('a file: link opens its file, at its heading', async () => {
+  const editor = openEditor('docs/my file.md')
+  editor.start()
+  const href = pathToFileURL(inProject('docs/my file.md')).href
+  await click(`${href}#the-steps`)
+  assert.deepEqual([executed, errors], [opened('docs/my file.md'), []])
+  assert.deepEqual(editor.posted, [arrival('the-steps')])
+  await click(href)
+  assert.deepEqual(editor.posted.slice(1), [arrival(undefined)])
+  await click(pathToFileURL(inProject('docs/a#b.md')).href)
+  assert.deepEqual(executed.slice(2), opened('docs/a#b.md'))
+  await click(pathToFileURL(inProject('gone.md')).href)
+  assert.deepEqual(errors, [`File not found: ${inProject('gone.md')}`])
+  editor.dispose()
 })
 
 test('nothing for a heading of the same text, where the webview goes itself', async () => {

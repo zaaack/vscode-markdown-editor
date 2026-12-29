@@ -4,8 +4,12 @@
  * See https://github.com/zaaack/vscode-markdown-editor/issues/146
  */
 
-/** Characters of the private use area, that Lute leaves as they are. The first ones are around a target. */
-const [start, end, space, open, close] = ['\ue0f0', '\ue0f1', '\ue0f2', '\ue0f3', '\ue0f4']
+/**
+ * Marks that Lute leaves as they are. The first two are around a target. They are random: a text that
+ * has one of them could hide a script from the sanitizer of Lute, which runs before they are removed.
+ */
+const key = [...crypto.getRandomValues(new Uint32Array(4))].map((part) => part.toString(36)).join('')
+const [start, end, space, open, close] = ['a', 'b', 'c', 'd', 'e'].map((name) => `vmd${key}${name}z`)
 
 /** The targets that the text writes between `<` and `>`, and that need it */
 const bracketed = new Set<string>()
@@ -17,14 +21,21 @@ export function readTargets(markdown: string) {
   }
 }
 
-/** The target in the source of a link, then in the attribute of a link or an image. `<wbr>` is the caret. */
-const inSource = /(<span class="[^"]*vditor-ir__marker--link[^"]*">)((?:[^<]|<wbr>)*)/g
+/**
+ * The target in the source of a link, then in the attribute of a link or an image. `<wbr>` is the caret.
+ * After a `]`, it is the label of a reference: `[text][my label]`.
+ */
+const inSource = /(?<!\]<\/span>(?:<wbr>)?)(<span class="[^"]*vditor-ir__marker--link[^"]*">)((?:[^<]|<wbr>)*)/g
 const inAttribute = /(<a [^>]*?\bhref="|<img [^>]*?\bsrc=")([^"]*)/g
 /** The definitions of the references, one on each line */
 const definitions = /<div [^>]*data-type="link-ref-defs-block"[^>]*>[^]*?<\/div>/g
 const inDefinition = /((?:^|>)\[[^\]\n]+\]:[ \t]+)((?:[^<\n]|<wbr>)+)/gm
 
-function protectTarget(_: string, before: string, content: string): string {
+/** The spaces that end a target. The others, such as the non-breaking one, are characters of the name. */
+const spaces = /[ \t\r\n\f]/g
+
+/** `isMarked` is only for Markdown: in HTML, the sanitizer must see how the target begins. */
+const protectTarget = (isMarked: boolean) => (_: string, before: string, content: string): string => {
   // A title may be typed after the target
   let [, blank, written, after = ''] = content.match(/^(\s*)([^]*?)(\s+(?:["']|&quot;)[^]*)?$/)!
   // Copied from a text that shows it as code
@@ -36,36 +47,33 @@ function protectTarget(_: string, before: string, content: string): string {
     after = target.slice(length) + after
     target = target.slice(0, length)
   }
-  const isBracketed = bracketed.has(target.replace('<wbr>', '').replace(/&amp;/g, '&'))
-  if (!isBracketed && !/\s/.test(target)) return before + blank + target + after
-  let kept = target.replace(/\s/g, space)
+  const isBracketed = bracketed.has(target.replace('<wbr>', '').replace(/&nbsp;/g, '\u00a0').replace(/&amp;/g, '&'))
+  if (!isBracketed && target.search(spaces) < 0) return before + blank + target + after
+  let kept = target.replace(spaces, space)
   if (isBracketed) kept = kept.replace(/\(/g, open).replace(/\)/g, close)
-  return before + blank + start + kept + end + after
+  return before + blank + (isMarked ? start + kept + end : kept) + after
 }
 
 /** Only what the text writes between `<` and `>`: after a space, there may be a title. */
-function protectDefinition(found: string, before: string, content: string): string {
+const protectDefinition = (isMarked: boolean) => (found: string, before: string, content: string): string => {
   const target = [...bracketed].map((target) => target.replace(/&/g, '&amp;'))
     .find((target) => content.startsWith(target) && /^(\s|<wbr>|$)/.test(content.slice(target.length)))
   if (!target) return found
-  return before + start + target.replace(/\s/g, space) + end + content.slice(target.length)
+  const kept = target.replace(spaces, space)
+  return before + (isMarked ? start + kept + end : kept) + content.slice(target.length)
 }
 
-const protect = (html: string) => html
-  .replace(inSource, protectTarget)
-  .replace(inAttribute, protectTarget)
-  .replace(definitions, (block) => block.replace(inDefinition, protectDefinition))
+const protect = (html: string, isMarked: boolean) => html
+  .replace(inSource, protectTarget(isMarked))
+  .replace(inAttribute, protectTarget(isMarked))
+  .replace(definitions, (block) => block.replace(inDefinition, protectDefinition(isMarked)))
 
-/** Outside its editing modes, Lute encodes the targets: also the characters above. */
-const decodeMarks = (text: string) => text.replace(/%EE%83%B[0-4]/g, decodeURIComponent)
+const restore = (text: string) => text.split(space).join(' ').split(open).join('(').split(close).join(')')
 
-const restore = (text: string) => text
-  .replace(/[\ue0f0\ue0f1]/g, '').replace(/\ue0f2/g, ' ').replace(/\ue0f3/g, '(').replace(/\ue0f4/g, ')')
-
-const write = (markdown: string) => markdown.replace(/\ue0f0([^\ue0f1]*)\ue0f1/g, (_, content) => {
+const write = (markdown: string) => markdown.replace(new RegExp(`${start}([^]*?)${end}`, 'g'), (_, content) => {
   const target = restore(content).trimEnd()
   if (bracketed.has(target)) return `<${target}>`
-  return target.replace(/%(?![\da-f]{2})/gi, '%25').replace(/\s/g, '%20')
+  return target.replace(/%(?![\da-f]{2})/gi, '%25').replace(/ /g, '%20')
 })
 
 /** To call each time Vditor is created: every instance has its own converter. */
@@ -79,6 +87,6 @@ export function fixLinkTargets(lute: any) {
     readTargets(markdown)
     return convert(markdown)
   })
-  wrap(['SpinVditorIRDOM', 'SpinVditorDOM', 'VditorIRDOM2HTML', 'VditorDOM2HTML'], (html, convert) => restore(decodeMarks(convert(protect(html)))))
-  wrap(['VditorIRDOM2Md', 'VditorDOM2Md'], (html, convert) => write(decodeMarks(convert(protect(html)))))
+  wrap(['SpinVditorIRDOM', 'SpinVditorDOM', 'VditorIRDOM2HTML', 'VditorDOM2HTML'], (html, convert) => restore(convert(protect(html, false))))
+  wrap(['VditorIRDOM2Md', 'VditorDOM2Md'], (html, convert) => write(convert(protect(html, true))))
 }
