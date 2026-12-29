@@ -489,7 +489,7 @@ class EditorPanel {
               console.error(error)
               showError(`Invalid image folder: ${assetsFolder}`)
             }
-            const paths = await saveAddedFiles(assetsFolder, message.files)
+            const paths = await saveAddedFiles(assetsFolder, message.files, showError)
             const files = paths.map((path) =>
               NodePath.relative(NodePath.dirname(this._fsPath), path).replace(/\\/g, '/')
             )
@@ -775,7 +775,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             console.error(error)
             showError(`Invalid image folder: ${assetsFolder}`)
           }
-          const paths = await saveAddedFiles(assetsFolder, message.files)
+          const paths = await saveAddedFiles(assetsFolder, message.files, showError)
           const files = paths.map((path) => NodePath.relative(NodePath.dirname(uri.fsPath), path).replace(/\\/g, '/'))
           webviewPanel.webview.postMessage({
             command: 'uploaded',

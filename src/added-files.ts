@@ -10,21 +10,26 @@ export interface AddedFile {
 let lastSave: Promise<unknown> = Promise.resolve()
 
 /**
- * Saves the files that the user adds to a text, and returns their paths. A file that is there already
- * is never replaced: the new one gets a number.
+ * Saves the files that the user adds to a text, and returns the paths of those that are saved. A file
+ * that is there already is never replaced: the new one gets a number.
  */
-export function saveAddedFiles(folder: string, files: AddedFile[]): Promise<string[]> {
+export function saveAddedFiles(folder: string, files: AddedFile[], showError: (message: string) => void): Promise<string[]> {
   const save = lastSave.then(async () => {
     const paths: string[] = []
     for (const { name, base64 } of files) {
-      const path = await findFreePath(folder, name)
-      await vscode.workspace.fs.writeFile(vscode.Uri.file(path), Buffer.from(base64, 'base64'))
-      paths.push(path)
+      try {
+        const path = await findFreePath(folder, name)
+        await vscode.workspace.fs.writeFile(vscode.Uri.file(path), Buffer.from(base64, 'base64'))
+        paths.push(path)
+      } catch (error) {
+        // The other files are saved
+        console.error(error)
+        showError(`Cannot save ${name}: ${error instanceof Error ? error.message : error}`)
+      }
     }
     return paths
   })
-  // A file that cannot be saved does not stop the next ones
-  lastSave = save.catch(() => undefined)
+  lastSave = save
   return save
 }
 
