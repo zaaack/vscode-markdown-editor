@@ -78,14 +78,30 @@ const cases = [
     allowed: ['/home/user/Pictures/note/a.png'],
     blocked: ['/home/user/a.png', '/home/user/Pictures/other/a.png'],
   },
-  // Without their extension, these files are named `.` and `..`
-  ...['..md', '...md'].map((fileName) => ({
+  // Names that `.`, `..`, the `$` patterns of String.replace or a variable could change
+  ...['..md', '...md', '.. .md', "$'.md", "..$'.md", '$&.md', 'a$$b.md', '${dir}.md'].map((fileName) => ({
     name: `an image save folder named after the file ${fileName}`,
     document: `/project/docs/${fileName}`,
     config: { imageSaveFolder: '/home/user/Pictures/${fileBasenameNoExtension}' },
-    allowed: [`/home/user/Pictures/${fileName}/a.png`],
-    blocked: ['/home/user/a.png', '/home/user/Pictures/other/a.png'],
+    // A name with only dots and spaces keeps its extension
+    allowed: [`/home/user/Pictures/${/^[. ]+md$/.test(fileName) ? fileName : fileName.slice(0, -3)}/a.png`],
+    blocked: ['/home/user/a.png', '/home/user/Pictures/a.png', '/home/user/Pictures/other/a.png'],
   })),
+  {
+    name: 'an image save folder next to a folder with a special name',
+    document: '/project/$$/note.md',
+    config: { imageSaveFolder: '${dir}-images' },
+    allowed: ['/project/$$/a.png', '/project/$$-images/a.png'],
+    blocked: ['/project/$-images/a.png'],
+  },
+  {
+    name: 'an image save folder in a workspace with a special name',
+    document: '/work/$$/note.md',
+    workspaceFolders: ['/work/$$'],
+    config: { imageSaveFolder: '${projectRoot}-images' },
+    allowed: ['/work/$$-images/a.png'],
+    blocked: ['/work/$-images/a.png'],
+  },
 ]
 
 for (const { name, allowed, blocked, document = defaultDocument, ...options } of cases) {
