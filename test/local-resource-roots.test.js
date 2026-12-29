@@ -4,7 +4,7 @@ const path = require('node:path')
 const test = require('node:test')
 const { startExtension, isInside } = require('./helpers/extension-host')
 
-const document = '/project/docs/note.md'
+const defaultDocument = '/project/docs/note.md'
 const entryPoints = ['explorerMenu', 'shortcut', 'openWith']
 
 // Never needed by the editor, whatever the settings are.
@@ -72,9 +72,23 @@ const cases = [
     allowed: ['/photos/a.png'],
     blocked: [path.resolve('relative', 'a.png')],
   },
+  {
+    name: 'an image save folder named after the file',
+    config: { imageSaveFolder: '/home/user/Pictures/${fileBasenameNoExtension}' },
+    allowed: ['/home/user/Pictures/note/a.png'],
+    blocked: ['/home/user/a.png', '/home/user/Pictures/other/a.png'],
+  },
+  // Without their extension, these files are named `.` and `..`
+  ...['..md', '...md'].map((fileName) => ({
+    name: `an image save folder named after the file ${fileName}`,
+    document: `/project/docs/${fileName}`,
+    config: { imageSaveFolder: '/home/user/Pictures/${fileBasenameNoExtension}' },
+    allowed: [`/home/user/Pictures/${fileName}/a.png`],
+    blocked: ['/home/user/a.png', '/home/user/Pictures/other/a.png'],
+  })),
 ]
 
-for (const { name, allowed, blocked, ...options } of cases) {
+for (const { name, allowed, blocked, document = defaultDocument, ...options } of cases) {
   for (const entryPoint of entryPoints) {
     test(`${name} (${entryPoint})`, async () => {
       const host = startExtension({ ...options, activeFile: document })

@@ -592,16 +592,17 @@ class EditorPanel {
     uri: vscode.Uri,
     setting = EditorPanel.config.get<string>('imageSaveFolder') || 'assets'
   ) {
+    const fileName = NodePath.basename(uri.fsPath)
+    const nameNoExtension = NodePath.basename(fileName, NodePath.extname(fileName))
+    // `...md` without its extension is `..`, which would lead to the parent folder
+    const safeName = ['.', '..'].includes(nameNoExtension) ? fileName : nameNoExtension
     const imageSaveFolder = setting
       .replace(
         '${projectRoot}',
         vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath || ''
       )
       .replace('${file}', uri.fsPath)
-      .replace(
-        '${fileBasenameNoExtension}',
-        NodePath.basename(uri.fsPath, NodePath.extname(uri.fsPath))
-      )
+      .replace('${fileBasenameNoExtension}', safeName)
       .replace('${dir}', NodePath.dirname(uri.fsPath))
     const assetsFolder = NodePath.resolve(
       NodePath.dirname(uri.fsPath),
