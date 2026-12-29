@@ -92,6 +92,19 @@ describe('comments in the older version', () => {
     assert.deepEqual(markLost(comments, 'added\n\n' + older), comments)
   })
 
+  test('in the file, a comment that is found in the older version keeps the status of Sidemark', () => {
+    const current = older.replace('It uses a queue.', 'All is written again.')
+    const comments = [
+      on(older, 'a queue', { id: 'found', x_reanchor_status: 'anchored' }),
+      on(older, 'a queue', { id: 'told', x_reanchor_status: 'orphaned' }),
+      { id: 'gone', line: 5, selected_text: 'never there' }, { line: 5, selected_text: 'never there' },
+    ]
+    const status = (all) => all.map(({ x_reanchor_status }) => x_reanchor_status)
+    assert.deepEqual(status(markLost(comments, current)), Array(4).fill('orphaned'))
+    assert.deepEqual(status(markLost(comments, current, placeInOlder(comments, current, older))),
+      ['anchored', 'orphaned', 'orphaned', 'orphaned'])
+  })
+
   test('the replies go with their comment', () => {
     const reply = (id, reply_to) => ({ id, reply_to, text: 'yes' })
     const comments = [on(older, 'queue'), reply('b', 'a'), on(older, 'intro', { id: 'c', selected_text: 'gone' }), reply('d', 'c')]

@@ -61,7 +61,20 @@ describe('resolved comments whose words are gone', options, () => {
       const more = { current: text.replace('one two three', 'all was written again') }
       const comment = { id: 'a', ...place, selected_text: 'two' }
       assert.deepEqual(await look(editor, [{ ...comment, resolved: true }], more), { icons: ['resolved'], outlines: ['resolved'] })
-      assert.deepEqual(await look(editor, [comment], more), { icons: ['orphaned'], outlines: ['orphaned'] })
+      assert.deepEqual(await look(editor, [comment], more), { icons: ['open'], outlines: ['open'] }, 'still open')
+    }, { options: { mode } }))
+
+    test(`${mode}: in a diff, the status of Sidemark if the older version has the words`, inEditor(text, async (editor) => {
+      const older = text.replace('two', 'gone')
+      const orphaned = { ...gone, x_reanchor_status: 'orphaned' }
+      assert.deepEqual(await look(editor, [gone], { older }), { icons: ['open'], outlines: ['open, hidden'] })
+      assert.deepEqual(await look(editor, [orphaned], { older }), { icons: ['orphaned'], outlines: ['orphaned, hidden'] })
+      assert.deepEqual(await look(editor, [{ ...gone, resolved: true }], { older }), { icons: ['resolved'], outlines: ['resolved, hidden'] })
+      assert.deepEqual(await look(editor, [gone], { older: text }), { icons: ['orphaned'], outlines: ['orphaned, hidden'] }, 'in neither')
+      assert.deepEqual(await look(editor, [gone]), { icons: ['orphaned'], outlines: ['orphaned, hidden'] }, 'without a diff')
+      // The older version itself
+      const two = { id: 'a', ...place, selected_text: 'two', x_reanchor_status: 'orphaned' }
+      assert.deepEqual(await look(editor, [two], { current: older }), { icons: ['orphaned'], outlines: ['orphaned'] })
     }, { options: { mode } }))
   }
 })

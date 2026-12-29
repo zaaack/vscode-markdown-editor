@@ -117,17 +117,20 @@ describe('extension', () => {
     assert.deepEqual(all(panel).at(-1), data(off))
   })
 
-  test('the older version of a diff gets what is about the file, with the text of the file', async () => {
+  test('in a diff, each side gets what is about the file, with the text of the other side', async () => {
     const host = start()
     const [older, current] = [await host.openSide(gitFile(note), 'a'), await host.openSide(file(note), 'b')]
     for (const side of [older, current]) await ready(side)
     assert.deepEqual(all(older), [files, { ...data(host.html, 'a'), current: 'b' }])
-    assert.deepEqual(all(current), [files, data(host.html, 'b')])
+    assert.deepEqual(all(current), [files, { ...data(host.html, 'b'), older: 'a' }])
     assert.deepEqual(asked(host).map(([, { uri }]) => uri.toString()), Array(2).fill(file(note).toString()))
     current.document.getText = () => 'c'
     host.onDidChangeTextDocument.fire({ document: current.document, contentChanges: [{}] })
     await sleep(250)
     assert.deepEqual(all(older).at(-1), { ...data(host.html, 'a'), current: 'c' })
+    older.dispose()
+    await settle()
+    assert.deepEqual(all(current).at(-1), data(host.html, 'c'), 'not in a diff anymore')
   })
 
   test('nothing next to an older version that is open alone', async () => {

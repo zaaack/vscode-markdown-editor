@@ -662,7 +662,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     const scrollSync = new ScrollSync(webviewPanel, uri, disposables)
     const diff = new DiffEditor(document, webviewPanel, scrollSync, disposables)
     const changeBars = new ChangeBars(document, webviewPanel.webview, disposables)
-    const previewScripts = new PreviewScripts(document, webviewPanel, (isShown) => diff.setGutter(isShown), disposables)
+    const previewScripts = new PreviewScripts(document, webviewPanel, (isShown) => diff.setGutter(isShown), disposables, () => diff.olderText)
     allowComments(document, webviewPanel, disposables)
     const readOnly = isReadOnly(uri)
     let isEditing = false

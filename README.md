@@ -155,9 +155,9 @@ The commented words are outlined in the color of the icon:
 | --- | --- |
 | Blue | Open comment, or several comments on the same line |
 | Green | Resolved comment. If its words are no longer in the file, only the icon is left |
-| Orange | Open comment whose words are no longer in the file: only the icon is left |
+| Orange | Open comment that Sidemark has lost, or whose words are no longer in the file, nor in the older version of a diff: only the icon is left |
 
-In a diff view, comments are shown and added next to the current version. The older version shows them too, if their words were there. This is where to find what a comment was about when its text was rewritten.
+In a diff view, comments are shown and added next to the current version. The older version shows them too, if their words were there. This is where to find what a comment was about when its text was rewritten: its words are then only outlined in the older version.
 
 Known limits:
 

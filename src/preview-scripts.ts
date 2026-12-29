@@ -45,7 +45,7 @@ export class PreviewScripts {
   private _isDisposed = false
   private _isAsking = false
   /** What the webview has */
-  private _sent: { html: string; text: string; current?: string } | undefined
+  private _sent: { html: string; text: string; current?: string; older?: string } | undefined
   private _changeTimer: NodeJS.Timeout | undefined
 
   constructor(
@@ -53,7 +53,9 @@ export class PreviewScripts {
     private readonly _panel: vscode.WebviewPanel,
     /** Told whether something is shown, next to the text */
     private readonly _onShown: (isShown: boolean) => void,
-    disposables: vscode.Disposable[]
+    disposables: vscode.Disposable[],
+    /** The text of the older version, when this is the file in a diff: it may still have what the file lost */
+    private readonly _getOlder: () => string | undefined = () => undefined
   ) {
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
       if (!this._timer || document.uri.toString() !== this._uri.toString()) return
@@ -109,12 +111,16 @@ export class PreviewScripts {
       // With the text whose lines it is about: the one of the webview may already be another one
       const text = this._document.getText()
       const current = this._isOlder ? this._current : undefined
+      const older = this._isOlder ? undefined : this._getOlder()
       // Without the file, such as for a version that is open alone, the places cannot be found
       const html = this._isOlder && current === undefined ? '' : await this._render()
       if (this._isDisposed || this._changeTimer) return
-      if (html === this._sent?.html && text === this._sent.text && current === this._sent.current) return
-      this._sent = { html, text, current }
-      this._panel.webview.postMessage({ command: 'preview-data', html, text, ...(this._isOlder && { current }) })
+      const { _sent: sent } = this
+      if (html === sent?.html && text === sent.text && current === sent.current && older === sent.older) return
+      this._sent = { html, text, current, older }
+      this._panel.webview.postMessage({
+        command: 'preview-data', html, text, ...(this._isOlder && { current }), ...(older !== undefined && { older }),
+      })
       this._onShown(/<\w/.test(html))
     } catch (error) {
       // The markdown extension of VS Code is disabled
