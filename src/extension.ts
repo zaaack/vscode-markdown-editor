@@ -1,5 +1,6 @@
 import * as vscode from 'vscode'
 import * as NodePath from 'path'
+import { saveAddedFiles } from './added-files'
 import { HeadingFollower, navigate, openMarkdownLink } from './links'
 const KeyVditorOptions = 'vditor.options'
 
@@ -488,20 +489,9 @@ class EditorPanel {
               console.error(error)
               showError(`Invalid image folder: ${assetsFolder}`)
             }
-            await Promise.all(
-              message.files.map(async (f: any) => {
-                const content = Buffer.from(f.base64, 'base64')
-                return vscode.workspace.fs.writeFile(
-                  vscode.Uri.file(NodePath.join(assetsFolder, f.name)),
-                  content
-                )
-              })
-            )
-            const files = message.files.map((f: any) =>
-              NodePath.relative(
-                NodePath.dirname(this._fsPath),
-                NodePath.join(assetsFolder, f.name)
-              ).replace(/\\/g, '/')
+            const paths = await saveAddedFiles(assetsFolder, message.files)
+            const files = paths.map((path) =>
+              NodePath.relative(NodePath.dirname(this._fsPath), path).replace(/\\/g, '/')
             )
             this._panel.webview.postMessage({
               command: 'uploaded',
@@ -785,18 +775,8 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             console.error(error)
             showError(`Invalid image folder: ${assetsFolder}`)
           }
-          await Promise.all(
-            message.files.map(async (f: any) => {
-              const content = Buffer.from(f.base64, 'base64')
-              return vscode.workspace.fs.writeFile(
-                vscode.Uri.file(NodePath.join(assetsFolder, f.name)),
-                content
-              )
-            })
-          )
-          const files = message.files.map((f: any) =>
-            NodePath.relative(NodePath.dirname(uri.fsPath), NodePath.join(assetsFolder, f.name)).replace(/\\/g, '/')
-          )
+          const paths = await saveAddedFiles(assetsFolder, message.files)
+          const files = paths.map((path) => NodePath.relative(NodePath.dirname(uri.fsPath), path).replace(/\\/g, '/'))
           webviewPanel.webview.postMessage({
             command: 'uploaded',
             files,

@@ -78,6 +78,20 @@ for (const [name, mode] of [['ir', 'IR'], ['wysiwyg', '']]) {
     }
   })
 
+  test(`${name}: a tab of a target is encoded, and leads to the same file`, () => {
+    const lute = createLute()
+    showMode(lute)
+    for (const [target, written] of [['<a\tb.txt>', '<a%09b.txt>'], ['<a\tb (c d.txt>', '<a%09b (c d.txt>']]) {
+      for (const [before, after] of [['[x](', ')'], ['![x](', ')'], ['[x][r]\n\n[r]: ', '']]) {
+        const html = lute[toDom](before + target + after)
+        assert.equal(lute[toMarkdown](html).trim(), before + written + after)
+        assert.equal(lute[toMarkdown](lute[refresh](html)).trim(), before + written + after, 'after a refresh')
+      }
+    }
+    const typed = lute[toDom]('[x](other.txt)').replaceAll('other.txt', 'c\td.txt')
+    assert.equal(lute[toMarkdown](typed).trim(), '[x](c%09d.txt)')
+  })
+
   test(`${name}: the characters for private use are kept`, () => {
     const lute = createLute()
     showMode(lute)
@@ -89,7 +103,7 @@ for (const [name, mode] of [['ir', 'IR'], ['wysiwyg', '']]) {
 
   test(`${name}: nothing gets past the sanitizer of Lute`, () => {
     // With a space, the target is protected. The rest are ways to write a character that would be removed.
-    const parts = ['\ue0f0', '&#xE0F0;', '%EE%83%B0', '\ue0f2', '']
+    const parts = ['\ue0f0', '&#xE0F0;', '%EE%83%B0', '\ue0f2', '\t', '&#9;', '']
     const texts = parts.flatMap((part) => [
       `<img src="x" on${part}error="alert(1)">`,
       `[x](java${part}script:alert(1))`,
@@ -104,7 +118,9 @@ for (const [name, mode] of [['ir', 'IR'], ['wysiwyg', '']]) {
       if (isShown) [lute, bare].forEach(showMode)
       for (const markdown of texts) {
         for (const convert of [refresh, `Vditor${mode}DOM2HTML`]) {
-          const isLive = (html) => /<[^>]*\sonerror=|(?:href|src)="\s*javascript:/i.test(html)
+          // Browsers ignore the tabs and the ends of lines of an address
+          const isLive = (html) => /<[^>]*\sonerror=/i.test(html)
+            || /(?:href|src)="\s*javascript:/i.test(html.replace(/[\t\r\n]|&#(?:9|x9|10|xa);/gi, ''))
           const [fixed, plain] = [lute, bare].map((lute) => isLive(lute[convert](lute[toDom](markdown))))
           assert.ok(!fixed || plain, `${convert}: ${markdown}`)
         }

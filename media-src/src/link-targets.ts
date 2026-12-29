@@ -14,10 +14,13 @@ const [start, end, space, open, close] = ['a', 'b', 'c', 'd', 'e'].map((name) =>
 /** The targets that the text writes between `<` and `>`, and that need it */
 const bracketed = new Set<string>()
 
+/** Browsers ignore the tabs of an address: kept as it is, one could hide `javascript:` from the sanitizer. */
+const encodeTabs = (target: string) => target.replace(/\t/g, '%09')
+
 /** To call with each text that is loaded, before it is converted. */
 export function readTargets(markdown: string) {
   for (const [, target] of markdown.matchAll(/\](?:\(|:)[ \t]*<([^<>\n]*)>/g)) {
-    if (/[\s()]/.test(target)) bracketed.add(target)
+    if (/[\s()]/.test(target)) bracketed.add(target).add(encodeTabs(target))
   }
 }
 
@@ -31,8 +34,8 @@ const inAttribute = /(<a [^>]*?\bhref="|<img [^>]*?\bsrc=")([^"]*)/g
 const definitions = /<div [^>]*data-type="link-ref-defs-block"[^>]*>[^]*?<\/div>/g
 const inDefinition = /((?:^|>)\[[^\]\n]+\]:[ \t]+)((?:[^<\n]|<wbr>)+)/gm
 
-/** The spaces that end a target. The others, such as the non-breaking one, are characters of the name. */
-const spaces = /[ \t\r\n\f]/g
+/** The spaces that end a target, without the tabs. The others, such as the non-breaking one, are characters of the name. */
+const spaces = /[ \r\n\f]/g
 
 /** `isMarked` is only for Markdown: in HTML, the sanitizer must see how the target begins. */
 const protectTarget = (isMarked: boolean) => (_: string, before: string, content: string): string => {
@@ -48,8 +51,8 @@ const protectTarget = (isMarked: boolean) => (_: string, before: string, content
     target = target.slice(0, length)
   }
   const isBracketed = bracketed.has(target.replace('<wbr>', '').replace(/&nbsp;/g, '\u00a0').replace(/&amp;/g, '&'))
-  if (!isBracketed && target.search(spaces) < 0) return before + blank + target + after
-  let kept = target.replace(spaces, space)
+  if (!isBracketed && !/[ \t\r\n\f]/.test(target)) return before + blank + target + after
+  let kept = encodeTabs(target).replace(spaces, space)
   if (isBracketed) kept = kept.replace(/\(/g, open).replace(/\)/g, close)
   return before + blank + (isMarked ? start + kept + end : kept) + after
 }
@@ -59,7 +62,7 @@ const protectDefinition = (isMarked: boolean) => (found: string, before: string,
   const target = [...bracketed].map((target) => target.replace(/&/g, '&amp;'))
     .find((target) => content.startsWith(target) && /^(\s|<wbr>|$)/.test(content.slice(target.length)))
   if (!target) return found
-  const kept = target.replace(spaces, space)
+  const kept = encodeTabs(target).replace(spaces, space)
   return before + (isMarked ? start + kept + end : kept) + content.slice(target.length)
 }
 
