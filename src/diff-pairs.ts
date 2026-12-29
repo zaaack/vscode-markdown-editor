@@ -213,6 +213,12 @@ export class DiffEditor {
     return !!this._other
   }
 
+  /** The text of the older version that is shown beside the file, if it is one that shows comments. */
+  get olderText(): string | undefined {
+    const older = this._side === 'modified' ? this._other?._document : undefined
+    return older?.uri.scheme === 'git' ? older.getText() : undefined
+  }
+
   /** Whether both sides have the same height everywhere. */
   get isAligned(): boolean {
     return !!this._layout && !!this._other?._layout

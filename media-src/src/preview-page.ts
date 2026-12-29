@@ -87,16 +87,25 @@ function lineFinder(from: string, to: string): (line: number) => number | undefi
   }
 }
 
+/** The text of the other side of a diff: the file for its older version, or the older version for the file */
+interface OtherText {
+  current?: string
+  older?: string
+}
+
 /**
- * The comments of Sidemark are about the text `current`: tells which ones are lost there, and gives them
- * their place in `older`, if this is what is shown. The resolved ones are only shown as resolved.
+ * The comments of Sidemark are about the file: tells which ones are lost there, unless their words are in the
+ * older version of a diff. When `text` is this older version, they get their place in it. The resolved ones
+ * are only shown as resolved.
  */
-function prepareComments(data: Element | null, current: string, older?: string) {
+function prepareComments(data: Element | null, text: string, { current, older }: OtherText) {
   if (!data) return
   let comments = []
   try {
-    comments = markLost(JSON.parse(data.getAttribute('data-comments') || '[]'), current)
-    if (older !== undefined) comments = placeInOlder(comments, current, older)
+    comments = JSON.parse(data.getAttribute('data-comments') || '[]')
+    comments = current !== undefined
+      ? placeInOlder(comments, current, text)
+      : markLost(comments, text, older === undefined ? [] : placeInOlder(comments, text, older))
     comments = hideLostStatus(comments)
   } catch (error) {
     console.warn('The comments of Sidemark cannot be read', error)
@@ -169,9 +178,9 @@ class PreviewPage {
 
   /**
    * Shows what the plugins of the preview gave for `text`, or nothing if `html` is empty. In an older
-   * version of the file, it was given for the text `current`.
+   * version of the file, it was given for the text `other.current`.
    */
-  setData(html: string, text: string, current?: string) {
+  setData(html: string, text: string, other: OtherText) {
     this.text = text.replace(/\r\n?/g, '\n')
     const { body } = new DOMParser().parseFromString(html, 'text/html')
     // Only the data: nothing that could load or run something
@@ -184,11 +193,8 @@ class PreviewPage {
       return copy
     })
     this.data.replaceChildren(...elements)
-    const isOlder = current !== undefined
-    const comments = this.data.querySelector('#mrsf-comment-data')
-    if (isOlder) prepareComments(comments, current, this.text)
-    else prepareComments(comments, this.text)
-    document.body.classList.toggle('vmd-older-comments', isOlder)
+    prepareComments(this.data.querySelector('#mrsf-comment-data'), this.text, other)
+    document.body.classList.toggle('vmd-older-comments', other.current !== undefined)
     this.words.setData(this.data.querySelector('#mrsf-comment-data'), this.text)
     const isShown = !!elements.length
     if (isShown !== this.isShown) {
@@ -232,6 +238,6 @@ export function runPreviewScripts({ scripts, styles }: { scripts: string[]; styl
   }
 }
 
-export function setPreviewData(html: string, text: string, current?: string) {
-  page?.setData(html, text, current)
+export function setPreviewData(html: string, text: string, other: OtherText) {
+  page?.setData(html, text, other)
 }

@@ -63,13 +63,17 @@ export function isMisplaced(comment: PlacedComment, lines: string[]): boolean {
  * Tells which comments have lost their words. Sidemark nearly never does: when it does not find them, it
  * keeps the comment on the line with the same number.
  * See https://github.com/wictorwilen/MRSF/issues/43
+ *
+ * This is the only status that is not the one of Sidemark. The comments `inOlder` keep theirs: their words
+ * are in the older version of a diff, which is where to look.
  */
-export function markLost<T extends PlacedComment>(comments: T[], text: string): T[] {
+export function markLost<T extends PlacedComment>(comments: T[], text: string, inOlder: T[] = []): T[] {
   const now = withoutReturns(text)
   const lines = now.split('\n')
+  const found = new Set(inOlder.map(({ id }) => id).filter(Boolean))
   return comments.map((comment) =>
     // They may only have moved: Sidemark will find them
-    !comment.reply_to && isMisplaced(comment, lines) && !now.includes(wordsOf(comment.selected_text))
+    !comment.reply_to && !found.has(comment.id) && isMisplaced(comment, lines) && !now.includes(wordsOf(comment.selected_text))
       ? { ...comment, x_reanchor_status: 'orphaned' }
       : comment)
 }
