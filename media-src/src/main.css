@@ -83,6 +83,7 @@ body.vmd-table-nowrap .vditor-reset table th {
   font-family: none;
 }
 .vditor-panel:hover,
+.vditor-panel:focus-within,
 .vditor-panel_hover {
   opacity: 0.86;
   max-width: none;
@@ -91,6 +92,7 @@ body.vmd-table-nowrap .vditor-reset table th {
 }
 
 .vditor-panel:hover:after,
+.vditor-panel:focus-within:after,
 .vditor-panel_hover:after {
   display: none;
 }

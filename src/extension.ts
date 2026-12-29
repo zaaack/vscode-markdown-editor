@@ -1,5 +1,7 @@
 import * as vscode from 'vscode'
 import * as NodePath from 'path'
+import { saveAddedFiles } from './added-files'
+import { HeadingFollower, navigate, openMarkdownLink } from './links'
 const KeyVditorOptions = 'vditor.options'
 
 function debug(...args: any[]) {
@@ -41,50 +43,6 @@ function isWebviewEcho(
     lastSyncedToDoc !== undefined &&
     normalizeEol(e.document.getText()) === normalizeEol(lastSyncedToDoc)
   )
-}
-
-/**
- * Opens external URIs directly and resolves local links from the Markdown file.
- */
-async function openMarkdownLink(markdownFileUri: vscode.Uri, href: string) {
-  if (href.startsWith('mdc:')) {
-    href = href.slice(4)
-    href = href.replace(/^(https?):\/([^\/])/, '$1://$2')
-  }
-
-  if (/^https?:\/\//.test(href)) {
-    await vscode.commands.executeCommand('vscode.open', vscode.Uri.parse(href))
-    return
-  }
-
-  let localUri: vscode.Uri | undefined
-
-  if (/^[a-zA-Z]:[\\/]/.test(href)) {
-    localUri = vscode.Uri.file(href)
-  } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) {
-    await vscode.commands.executeCommand('vscode.open', vscode.Uri.parse(href))
-    return
-  } else {
-    const targetPath = NodePath.resolve(
-      NodePath.dirname(markdownFileUri.fsPath),
-      href
-    )
-    localUri = vscode.Uri.file(targetPath)
-  }
-
-  let fileStat: vscode.FileStat
-  try {
-    fileStat = await vscode.workspace.fs.stat(localUri)
-  } catch (error) {
-    return
-  }
-
-  if (fileStat.type === vscode.FileType.Directory) {
-    await vscode.commands.executeCommand('revealInExplorer', localUri)
-    return
-  }
-
-  await vscode.commands.executeCommand('vscode.open', localUri)
 }
 
 export function activate(context: vscode.ExtensionContext) {
@@ -531,20 +489,9 @@ class EditorPanel {
               console.error(error)
               showError(`Invalid image folder: ${assetsFolder}`)
             }
-            await Promise.all(
-              message.files.map(async (f: any) => {
-                const content = Buffer.from(f.base64, 'base64')
-                return vscode.workspace.fs.writeFile(
-                  vscode.Uri.file(NodePath.join(assetsFolder, f.name)),
-                  content
-                )
-              })
-            )
-            const files = message.files.map((f: any) =>
-              NodePath.relative(
-                NodePath.dirname(this._fsPath),
-                NodePath.join(assetsFolder, f.name)
-              ).replace(/\\/g, '/')
+            const paths = await saveAddedFiles(assetsFolder, message.files, showError)
+            const files = paths.map((path) =>
+              NodePath.relative(NodePath.dirname(this._fsPath), path).replace(/\\/g, '/')
             )
             this._panel.webview.postMessage({
               command: 'uploaded',
@@ -553,9 +500,12 @@ class EditorPanel {
             break
           }
           case 'open-link': {
-            await openMarkdownLink(this._uri, message.href)
+            await openMarkdownLink(this._uri, message.href, showError)
             break
           }
+          case 'navigate':
+            await navigate(message.isBack)
+            break
         }
       },
       null,
@@ -709,6 +659,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
     webviewPanel.title = NodePath.basename(uri.fsPath)
 
     const disposables: vscode.Disposable[] = []
+    const headings = new HeadingFollower(uri, webviewPanel, disposables)
     let isEditing = false
     // Echo-detection baseline for isWebviewEcho; refreshed in syncToEditor below.
     let lastSyncedToDoc: string | undefined = document.getText()
@@ -788,6 +739,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             options: EditorPanel.getVditorOptions(this.context),
             theme: vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark ? 'dark' : 'light',
           })
+          headings.start()
           break
         case 'save-options':
           this.context.globalState.update(KeyVditorOptions, message.options)
@@ -823,18 +775,8 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             console.error(error)
             showError(`Invalid image folder: ${assetsFolder}`)
           }
-          await Promise.all(
-            message.files.map(async (f: any) => {
-              const content = Buffer.from(f.base64, 'base64')
-              return vscode.workspace.fs.writeFile(
-                vscode.Uri.file(NodePath.join(assetsFolder, f.name)),
-                content
-              )
-            })
-          )
-          const files = message.files.map((f: any) =>
-            NodePath.relative(NodePath.dirname(uri.fsPath), NodePath.join(assetsFolder, f.name)).replace(/\\/g, '/')
-          )
+          const paths = await saveAddedFiles(assetsFolder, message.files, showError)
+          const files = paths.map((path) => NodePath.relative(NodePath.dirname(uri.fsPath), path).replace(/\\/g, '/'))
           webviewPanel.webview.postMessage({
             command: 'uploaded',
             files,
@@ -842,9 +784,12 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
           break
         }
         case 'open-link': {
-          await openMarkdownLink(uri, message.href)
+          await openMarkdownLink(uri, message.href, showError)
           break
         }
+        case 'navigate':
+          await navigate(message.isBack)
+          break
       }
     }, null, disposables)
 
