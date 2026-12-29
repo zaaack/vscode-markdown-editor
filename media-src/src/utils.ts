@@ -1,3 +1,4 @@
+import { leaveText, rememberPlace } from './link-history'
 import { keyboard } from '@testing-library/user-event/dist/keyboard'
 import $ from 'jquery'
 require('jquery-confirm')(window, $)
@@ -123,17 +124,18 @@ function slugifyHeading(text: string): string {
 }
 
 /**
- * Scrolls to the heading matching an in-page `#anchor` link. Returns true if a match
- * was found and scrolled to.
+ * Scrolls to the heading matching an `#anchor` link. Returns true if a match was found
+ * and scrolled to. `isArrival` tells that the link was in another file.
  */
-function scrollToHeadingAnchor(fragment: string): boolean {
+export function scrollToHeadingAnchor(fragment: string, isArrival = false): boolean {
   const target = decodeURIComponent(fragment).toLowerCase()
   const headings = document.querySelectorAll(
     '.vditor-reset h1, .vditor-reset h2, .vditor-reset h3, .vditor-reset h4, .vditor-reset h5, .vditor-reset h6'
   )
   for (const h of Array.from(headings)) {
     if (slugifyHeading(h.textContent || '') === target) {
-      h.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      if (!isArrival) rememberPlace(h as HTMLElement)
+      h.scrollIntoView({ block: 'start', behavior: isArrival ? 'auto' : 'smooth' })
       return true
     }
   }
@@ -176,6 +178,7 @@ export function fixLinkClick() {
     const now = Date.now()
     if (url === lastOpen.href && now - lastOpen.at < 500) return
     lastOpen = { href: url, at: now }
+    leaveText()
     vscode.postMessage({ command: 'open-link', href: url })
   }
   document.addEventListener('click', (e) => {

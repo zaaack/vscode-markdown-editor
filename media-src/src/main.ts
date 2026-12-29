@@ -8,6 +8,7 @@ import {
   fixPanelHover,
   handleToolbarClick,
   saveVditorOptions,
+  scrollToHeadingAnchor,
 } from './utils'
 
 import { merge } from 'lodash'
@@ -18,6 +19,7 @@ import { t, lang } from './lang'
 import { toolbar } from './toolbar'
 import { fixTableIr } from './fix-table-ir'
 import { initSearch } from './search'
+import { enterText, initLinkHistory } from './link-history'
 import './main.css'
 
 // Set to true only for local debugging of scroll-position persistence; verbose and
@@ -372,6 +374,23 @@ function initVditor(msg) {
   })
 }
 
+/** The user comes from a link with the name of this file. It may lead to a heading, once the text is shown. */
+function arrive(heading: string | undefined, isSameFile: boolean) {
+  if (!isSameFile) enterText()
+  if (!heading) return
+  const show = () => scrollToHeadingAnchor(heading, !isSameFile)
+  if (document.body.hasAttribute('data-vmd-ready')) {
+    show()
+    return
+  }
+  const observer = new MutationObserver(() => {
+    if (!document.body.hasAttribute('data-vmd-ready')) return
+    observer.disconnect()
+    show()
+  })
+  observer.observe(document.body, { attributeFilter: ['data-vmd-ready'] })
+}
+
 window.addEventListener('message', (e) => {
   const msg = e.data
   // console.log('msg from vscode', msg)
@@ -395,6 +414,10 @@ window.addEventListener('message', (e) => {
       } else {
         applyExternalContent(msg.content)
       }
+      break
+    }
+    case 'arrive': {
+      arrive(msg.heading, msg.isSameFile)
       break
     }
     case 'focus': {
@@ -426,6 +449,7 @@ window.addEventListener('message', (e) => {
 })
 
 fixLinkClick()
+initLinkHistory()
 fixCut()
 
 vscode.postMessage({ command: 'ready' })
