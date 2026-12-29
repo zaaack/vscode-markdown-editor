@@ -53,6 +53,13 @@ export function fixDarkTheme() {
     }
   })
 }
+/** Vditor places a panel while it is small: once it is open, it may go past the right side. */
+function keepInside(panel: HTMLElement) {
+  const { right } = panel.parentElement.getBoundingClientRect()
+  const hidden = panel.getBoundingClientRect().right - right
+  if (hidden > 0) panel.style.left = `${panel.offsetLeft - hidden}px`
+}
+
 // panel hover 加定时延迟
 export function fixPanelHover() {
   $('.vditor-panel').each((i, e) => {
@@ -61,7 +68,9 @@ export function fixPanelHover() {
       .on('mouseenter', (e) => {
         timer && clearTimeout(timer)
         e.currentTarget.classList.add('vditor-panel_hover')
+        keepInside(e.currentTarget)
       })
+      .on('focusin', (e) => keepInside(e.currentTarget))
       .on('mouseleave', (e) => {
         let el = e.currentTarget
         timer = setTimeout(() => {

@@ -20,6 +20,8 @@ import { toolbar } from './toolbar'
 import { fixTableIr } from './fix-table-ir'
 import { initSearch } from './search'
 import { enterText, initLinkHistory } from './link-history'
+import { nameOfAdded, targetOf } from './added-files'
+import { fixLinkTargets, readTargets } from './link-targets'
 import './main.css'
 
 // Set to true only for local debugging of scroll-position persistence; verbose and
@@ -319,6 +321,7 @@ function initVditor(msg) {
     toolbarConfig: { pin: true },
     ...defaultOptions,
     after() {
+      fixLinkTargets(vditor.vditor.lute)
       fixDarkTheme()
       handleToolbarClick()
       fixTableIr()
@@ -358,10 +361,7 @@ function initVditor(msg) {
             const d = new Date()
             return {
               base64: await fileToBase64(f),
-              name: `${format(new Date(), 'yyyyMMdd_HHmmss')}_${f.name}`.replace(
-                /[^\w-_.]+/,
-                '_'
-              ),
+              name: nameOfAdded(`${format(new Date(), 'yyyyMMdd_HHmmss')}_${f.name}`),
             }
           })
         )
@@ -396,6 +396,7 @@ window.addEventListener('message', (e) => {
   // console.log('msg from vscode', msg)
   switch (msg.command) {
     case 'update': {
+      readTargets(msg.content || '')
       if (msg.type === 'init') {
         if (msg.options && msg.options.useVscodeThemeColor) {
           document.body.setAttribute('data-use-vscode-theme-color', '1')
@@ -434,10 +435,10 @@ window.addEventListener('message', (e) => {
           const i = new Image()
           i.src = f
           i.onload = () => {
-            vditor.insertValue(`\n\n![](${f})\n\n`)
+            vditor.insertValue(`\n\n![](${targetOf(f)})\n\n`)
           }
           i.onerror = () => {
-            vditor.insertValue(`\n\n[${f.split('/').slice(-1)[0]}](${f})\n\n`)
+            vditor.insertValue(`\n\n[${f.split('/').slice(-1)[0]}](${targetOf(f)})\n\n`)
           }
         }
       })
