@@ -7,7 +7,7 @@
   "publisher": "zaaack",
   "private": true,
   "engines": {
-    "vscode": "^1.47.0"
+    "vscode": "^1.51.0"
   },
   "categories": [
     "Programming Languages",
@@ -23,6 +23,7 @@
   ],
   "activationEvents": [
     "onCommand:markdown-editor.openEditor",
+    "onCommand:markdown-editor.togglePreviewSync",
     "onWebviewPanel:markdown-editor",
     "onLanguage:markdown",
     "onCustomEditor:markdown-editor.customEditor"
@@ -32,11 +33,30 @@
     "url": "https://github.com/zaaack/vscode-markdown-editor.git"
   },
   "main": "out/extension.js",
+  "sidemark": {
+    "markdownEditors": [
+      {
+        "viewType": "markdown-editor.customEditor",
+        "revealCommand": "markdown-editor.revealLine"
+      }
+    ]
+  },
   "contributes": {
     "commands": [
       {
         "command": "markdown-editor.openEditor",
         "title": "Open with markdown editor",
+        "category": "markdown-editor"
+      },
+      {
+        "command": "markdown-editor.togglePreviewSync",
+        "title": "Toggle scroll sync with the markdown previews",
+        "category": "markdown-editor",
+        "icon": "$(split-vertical)"
+      },
+      {
+        "command": "markdown-editor.addComment",
+        "title": "Add Comment on Selection",
         "category": "markdown-editor"
       }
     ],
@@ -49,6 +69,19 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "markdown-editor.addComment",
+          "when": "markdown-editor.hasSidemark && activeCustomEditorId == 'markdown-editor.customEditor' || markdown-editor.hasSidemark && markdown-editor.isDiffActive || markdown-editor.hasSidemark && activeWebviewPanelId == 'markdown-editor'"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "markdown-editor.addComment",
+          "when": "markdown-editor.hasSidemark && vmdCanComment && webviewId =~ /^markdown-editor(\\.customEditor)?$/",
+          "group": "1_sidemark"
+        }
+      ],
       "explorer/context": [
         {
           "when": "resourceLangId == markdown || resourceExtname == .mdc",
@@ -61,6 +94,13 @@
           "when": "resourceLangId == markdown || resourceExtname == .mdc",
           "command": "markdown-editor.openEditor",
           "group": "1_open"
+        }
+      ],
+      "editor/title": [
+        {
+          "when": "activeCustomEditorId == markdown-editor.customEditor || markdown-editor.isDiffActive",
+          "command": "markdown-editor.togglePreviewSync",
+          "group": "navigation"
         }
       ]
     },
@@ -90,15 +130,61 @@
           "default": "assets",
           "description": "Save images to which folder when upload in markdown, default relative to the markdown file, you can set to project root via `${projectRoot}/assets`."
         },
+        "markdown-editor.additionalResourceFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "description": "Absolute paths of extra folders the editor may load local images from. By default it can only read the folder of the markdown file, the opened workspace folders and the image save folder from your user settings. Reopen the editor to apply."
+        },
         "markdown-editor.useVscodeThemeColor": {
           "type": "boolean",
           "default": true,
-          "description": "Use vscode theme's background color as the markdown editor's background color."
+          "description": "Use vscode theme's background color as the markdown editor's background color, when the content theme is \"Auto (VS Code)\". The other content themes have their own background."
+        },
+        "markdown-editor.previewExtensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "wictor.mrsf-vscode"
+          ],
+          "scope": "machine",
+          "description": "Extensions whose scripts for the markdown preview also run in the editor. They only know where the lines are, and cannot see or change the text: this is enough for those that show something next to the lines, such as the comments of Sidemark. Reopen the editor to apply."
         },
         "markdown-editor.showLineNumbers": {
           "type": "boolean",
           "default": true,
-          "description": "Show line numbers in the left gutter of the markdown editor."
+          "description": "Show the line numbers of the file on the left, in all modes. In the instant rendering and WYSIWYG modes, each block has the number of its first line. Reopen the editor to apply."
+        },
+        "markdown-editor.syncScroll": {
+          "type": "boolean",
+          "default": true,
+          "description": "Scroll the editor together with the text and diff views of the same file. The markdown previews follow too, as long as one of these views is visible."
+        },
+        "markdown-editor.previewSyncHeight": {
+          "type": "number",
+          "default": 80,
+          "minimum": 60,
+          "description": "Height in pixels, with its tab, of the small text view that the markdown previews follow. It is best with a single line of text."
+        },
+        "markdown-editor.stickyScroll": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Same as `editor.stickyScroll.enabled`.",
+            "Always.",
+            "Never."
+          ],
+          "default": "auto",
+          "description": "Keep the headings of the current section at the top of the editor, in the instant rendering and WYSIWYG modes. `editor.stickyScroll.maxLineCount` is the highest number of headings. Reopen the editor to apply."
         },
         "markdown-editor.defaultOpenOutline": {
           "type": "boolean",
@@ -117,6 +203,12 @@
         "command": "markdown-editor.openEditor",
         "mac": "cmd+shift+alt+m",
         "when": "editorTextFocus && (editorLangId == markdown || resourceExtname == .mdc)"
+      },
+      {
+        "command": "markdown-editor.addComment",
+        "key": "ctrl+alt+m ctrl+i",
+        "mac": "cmd+alt+m cmd+i",
+        "when": "markdown-editor.hasSidemark && activeCustomEditorId == 'markdown-editor.customEditor' || markdown-editor.hasSidemark && markdown-editor.isDiffActive || markdown-editor.hasSidemark && activeWebviewPanelId == 'markdown-editor'"
       }
     ]
   },
@@ -124,14 +216,16 @@
     "watch": "foy watch",
     "start": "foy watch",
     "build": "tsc -p ./ && pnpm --filter media-src build",
+    "test": "tsc -p ./ && node --test \"test/*.test.js\"",
     "pub": "foy build && npm version patch && vsce package && vsce publish && ovsx publish && git push origin main --tags"
   },
   "devDependencies": {
-    "@types/node": "^12.12.0",
-    "@types/vscode": "^1.47.0",
-    "esbuild": "^0.28.0",
+    "@types/node": "^22.20.8",
+    "@types/vscode": "~1.51.0",
+    "esbuild": "^0.28.2",
     "foy": "^0.2.5",
-    "ts-node": "9.1.1",
-    "typescript": "^4.2.2"
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3"
   }
 }
